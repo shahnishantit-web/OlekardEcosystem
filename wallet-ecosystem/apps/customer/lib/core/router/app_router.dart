@@ -209,6 +209,10 @@ final routerProvider = Provider<GoRouter>((ref) {
             ),
           ),
           GoRoute(
+            path: '/services/funeral/contributions',
+            builder: (_, __) => const FuneralContributionsScreen(),
+          ),
+          GoRoute(
             path: '/services/:categoryId',
             builder: (context, state) => ServiceProvidersScreen(
                 categoryId: state.pathParameters['categoryId']!),

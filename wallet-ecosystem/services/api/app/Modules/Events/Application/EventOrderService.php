@@ -61,6 +61,8 @@ final class EventOrderService
                 return $this->quoteShape($existing);
             }
 
+            $this->assertNoUnresolvedEventPurchase($eventId, $purchaserId);
+
             [$lines, $holds, $expiry] = $this->loadPricedHolds($event, $purchaserId, $holdIds);
             $request = new EventPricingRequest($eventId, (string) $event->organisation_id,
                 (string) $event->venue_country_code, (string) $event->currency_code,
@@ -116,6 +118,7 @@ final class EventOrderService
                 ->where('event_id', $eventId)->where('purchaser_actor_id', $purchaserId)->lockForUpdate()->first();
             abort_if($quote === null, 404, 'Quote was not found.');
             abort_unless($quote->status === 'quoted' && $quote->expires_at > now(), 409, 'Quote is expired or already used.');
+            $this->assertNoUnresolvedEventPurchase($eventId, $purchaserId);
             [$lines, $holds] = $this->loadPricedHolds($event, $purchaserId, json_decode((string) $quote->hold_ids, true, 512, JSON_THROW_ON_ERROR));
             $request = new EventPricingRequest($eventId, (string) $event->organisation_id,
                 (string) $event->venue_country_code, (string) $event->currency_code,
@@ -387,6 +390,33 @@ final class EventOrderService
             ->join('community_services.event_inventory_holds as h', 'h.id', '=', 'l.hold_id')
             ->where('l.order_id', $orderId)->where('h.status', 'held')->where('h.expires_at', '>', now())->count()
             === $this->db()->table('community_services.event_order_lines')->where('order_id', $orderId)->count();
+    }
+
+    /**
+     * A completed ticket does not prevent a later order. Only an unresolved
+     * payment order blocks new checkout. Event-row locking serializes this check
+     * with quote and order creation.
+     */
+    private function assertNoUnresolvedEventPurchase(string $eventId, string $purchaserId): void
+    {
+        $orders = $this->db()->table('community_services.event_orders as existing_order')
+            ->where('existing_order.event_id', $eventId)
+            ->where('existing_order.purchaser_actor_id', $purchaserId)
+            ->where('existing_order.order_state', 'awaiting_payment')
+            ->orderBy('existing_order.id')
+            ->get(['existing_order.id']);
+        foreach ($orders as $order) {
+            if ($this->holdsCurrentForOrder((string) $order->id)) {
+                abort(409, 'You already have a pending ticket purchase for this event. Complete or resolve it before starting another.');
+            }
+        }
+
+        $hasBlockedOrder = $this->db()->table('community_services.event_orders')
+            ->where('event_id', $eventId)
+            ->where('purchaser_actor_id', $purchaserId)
+            ->where('order_state', 'blocked_reconciliation')
+            ->exists();
+        abort_unless(! $hasBlockedOrder, 409, 'A previous ticket payment for this event is being reviewed. Contact support before trying again.');
     }
 
     private function categoryPrice(string $categoryId): int

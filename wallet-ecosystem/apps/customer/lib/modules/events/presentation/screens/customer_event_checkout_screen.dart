@@ -183,12 +183,27 @@ class _EventCheckoutScreenState extends State<EventCheckoutScreen>
   String? _errorMessage(DioException error) {
     final body = error.response?.data;
     if (body is Map) {
-      final message = body['message'] ?? body['error'];
+      final errorBody = body['error'];
+      if (errorBody is Map) {
+        final message = errorBody['message'];
+        if (message is String && message.isNotEmpty) return message;
+      }
+
+      final message =
+          body['message'] ?? (errorBody is String ? errorBody : null);
       if (message is String && message.isNotEmpty) return message;
       final errors = body['errors'];
       if (errors is Map && errors.isNotEmpty) {
         final first = errors.values.first;
         if (first is List && first.isNotEmpty) return first.first.toString();
+      }
+
+      final details = errorBody is Map ? errorBody['details'] : null;
+      if (details is List && details.isNotEmpty && details.first is Map) {
+        final detailMessage = details.first['message'];
+        if (detailMessage is String && detailMessage.isNotEmpty) {
+          return detailMessage;
+        }
       }
     }
     return null;

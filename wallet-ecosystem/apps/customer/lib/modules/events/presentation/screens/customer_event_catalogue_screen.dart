@@ -422,7 +422,7 @@ class _CustomerEventCatalogueScreenState
         'sports' => 'Sports',
         'club_game' => 'Club game',
         'business' => 'Business',
-        'arts' => 'Arts & culture',
+        'arts' => 'Art & Culture',
         'family' => 'Family',
         'other' => 'Other',
         _ => 'All events',
@@ -473,7 +473,7 @@ class _EventCategoryTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final categoryId = label == 'Arts & culture'
+    final categoryId = label == 'Art & Culture'
         ? 'arts'
         : label.toLowerCase().replaceAll(' ', '_');
     final style = EventCategoryStyle.resolve(
@@ -855,7 +855,7 @@ String _eventCategoryLabel(String category) => switch (category.toLowerCase()) {
       'sports' => 'Sports',
       'club_game' => 'Club game',
       'business' => 'Business',
-      'arts' => 'Arts & culture',
+      'arts' => 'Art & Culture',
       'family' => 'Family',
       _ => 'Other',
     };
@@ -958,6 +958,7 @@ class _CustomerEventDetailsScreenState
   String? _busyCategoryId;
   final _ticketSectionKey = GlobalKey();
   bool _ticketLookupComplete = false;
+  bool _ticketLookupFailed = false;
   bool _hasValidTicket = false;
   int _galleryPage = 0;
   final Map<String, int> _selectedPaidTickets = {};
@@ -969,7 +970,13 @@ class _CustomerEventDetailsScreenState
     _checkExistingTicket();
   }
 
-  Future<void> _checkExistingTicket() async {
+  Future<void> _checkExistingTicket({bool retry = false}) async {
+    if (retry && mounted) {
+      setState(() {
+        _ticketLookupComplete = false;
+        _ticketLookupFailed = false;
+      });
+    }
     try {
       final response = await widget.dio.get<Object?>('/v1/events/tickets');
       final body = response.data as Map<String, dynamic>;
@@ -984,10 +991,16 @@ class _CustomerEventDetailsScreenState
         setState(() {
           _hasValidTicket = ownsTicket;
           _ticketLookupComplete = true;
+          _ticketLookupFailed = false;
         });
       }
     } catch (_) {
-      if (mounted) setState(() => _ticketLookupComplete = true);
+      if (mounted) {
+        setState(() {
+          _ticketLookupComplete = true;
+          _ticketLookupFailed = true;
+        });
+      }
     }
   }
 
@@ -1097,15 +1110,15 @@ class _CustomerEventDetailsScreenState
     bool bookingClosed,
     bool soldOut,
   ) async {
-    if (_hasValidTicket) {
+    if (!_ticketLookupComplete || _ticketLookupFailed) return;
+    final hasPaidCategories =
+        categories.any((category) => category['allocation_type'] == 'paid');
+    if (_hasValidTicket && !hasPaidCategories) {
       context.go('/events/tickets');
       return;
     }
-    if (!_ticketLookupComplete ||
-        bookingOpensLater ||
-        bookingClosed ||
-        soldOut ||
-        categories.isEmpty) return;
+    if (bookingOpensLater || bookingClosed || soldOut || categories.isEmpty)
+      return;
     final paidSelection = Map<String, int>.from(_selectedPaidTickets);
     if (paidSelection.isNotEmpty) {
       final session = _checkoutSession ??=
@@ -1167,21 +1180,44 @@ class _CustomerEventDetailsScreenState
     final galleryImages = _galleryImages(event);
     final textScale = MediaQuery.textScalerOf(context).scale(16) / 16;
     final heroHeight = (390 + ((textScale - 1) * 144).clamp(0, 120)).toDouble();
-    final actionLabel = _hasValidTicket
-        ? 'View my ticket'
-        : soldOut
-            ? 'Sold out'
-            : bookingOpensLater
-                ? 'Booking opens ${_formatDate(salesStart)}'
-                : bookingClosed
-                    ? 'Registration closed'
-                    : categories.isEmpty
-                        ? 'Registration unavailable'
-                        : hasPaid
-                            ? 'Book tickets'
-                            : hasInvitation
-                                ? 'Accept invitation'
-                                : 'Register for free';
+    final visibleCategories = _hasValidTicket
+        ? categories
+            .where((category) => category['allocation_type'] == 'paid')
+            .toList()
+        : categories;
+    final canViewExistingTicket = _hasValidTicket && !hasPaid;
+    final purchaseUnavailable =
+        bookingOpensLater || bookingClosed || soldOut || categories.isEmpty;
+    final String actionLabel;
+    if (!_ticketLookupComplete) {
+      actionLabel = 'Checking ticket…';
+    } else if (_ticketLookupFailed) {
+      actionLabel = 'Retry ticket check';
+    } else if (_hasValidTicket && hasPaid && soldOut) {
+      actionLabel = 'Sold out';
+    } else if (_hasValidTicket && hasPaid && bookingOpensLater) {
+      actionLabel = 'Booking opens ${_formatDate(salesStart!)}';
+    } else if (_hasValidTicket && hasPaid && bookingClosed) {
+      actionLabel = 'Registration closed';
+    } else if (_hasValidTicket && hasPaid) {
+      actionLabel = 'Book more tickets';
+    } else if (_hasValidTicket) {
+      actionLabel = 'View my ticket';
+    } else if (soldOut) {
+      actionLabel = 'Sold out';
+    } else if (bookingOpensLater) {
+      actionLabel = 'Booking opens ${_formatDate(salesStart!)}';
+    } else if (bookingClosed) {
+      actionLabel = 'Registration closed';
+    } else if (categories.isEmpty) {
+      actionLabel = 'Registration unavailable';
+    } else if (hasPaid) {
+      actionLabel = 'Book tickets';
+    } else if (hasInvitation) {
+      actionLabel = 'Accept invitation';
+    } else {
+      actionLabel = 'Register for free';
+    }
 
     return Scaffold(
       extendBodyBehindAppBar: true,
@@ -1200,16 +1236,17 @@ class _CustomerEventDetailsScreenState
                 top: BorderSide(color: AppColors.outline, width: .7)),
           ),
           child: FilledButton(
-            onPressed: !_ticketLookupComplete ||
-                    bookingOpensLater ||
-                    bookingClosed ||
-                    soldOut ||
-                    categories.isEmpty
+            onPressed: !_ticketLookupComplete
                 ? null
-                : () => _primaryAction(event, categories, bookingOpensLater,
-                    bookingClosed, soldOut),
-            child:
-                Text(!_ticketLookupComplete ? 'Checking ticket…' : actionLabel),
+                : _ticketLookupFailed
+                    ? () => _checkExistingTicket(retry: true)
+                    : canViewExistingTicket
+                        ? () => context.go('/events/tickets')
+                        : purchaseUnavailable
+                            ? null
+                            : () => _primaryAction(event, categories,
+                                bookingOpensLater, bookingClosed, soldOut),
+            child: Text(actionLabel),
           ),
         ),
       ),
@@ -1473,157 +1510,219 @@ class _CustomerEventDetailsScreenState
             ),
           ),
           const SizedBox(height: 12),
-          ...categories.map((category) {
-            final categoryId = category['id'].toString();
-            final isBusy = _busyCategoryId == categoryId;
-            final isPaid = category['allocation_type'] == 'paid' &&
-                (category['price_minor'] as num? ?? 0) > 0;
-            final isInvitationOnly =
-                category['allocation_type'] == 'complimentary';
-            final available = (category['available_quantity'] as num?)?.toInt();
-            final soldOutCategory = available != null && available < 1;
-            final selectedQuantity = _selectedPaidTickets[categoryId] ?? 0;
-            final maximumQuantity = _maxSelectableQuantity(event, category);
-            final categoryUnavailable = soldOutCategory ||
-                bookingOpensLater ||
-                bookingClosed ||
-                soldOut;
-            final categoryPrice = isPaid
-                ? _formatMoney(
-                    (category['price_minor'] as num).toInt(),
-                    event['currency_code']?.toString() ?? 'BWP',
-                    (event['currency_precision'] as num?)?.toInt() ?? 2,
-                  )
-                : 'Free';
-            return Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
+          if (_hasValidTicket)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
               child: Card(
-                margin: const EdgeInsets.only(bottom: 12),
                 child: Padding(
                   padding: const EdgeInsets.all(16),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Expanded(
-                              child: Text(
-                                  category['name']?.toString() ?? 'Ticket',
-                                  style:
-                                      Theme.of(context).textTheme.titleMedium),
-                            ),
-                            const SizedBox(width: 8),
-                            Text(categoryPrice,
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .titleSmall
-                                    ?.copyWith(color: AppColors.primary)),
-                          ]),
-                      const SizedBox(height: 5),
                       Text(
-                        soldOutCategory
-                            ? 'Sold out'
-                            : bookingOpensLater
-                                ? 'Booking opens ' + _formatDate(salesStart!)
-                                : bookingClosed
-                                    ? 'Registration closed'
-                                    : isInvitationOnly
-                                        ? 'Invitation required'
-                                        : available == null
-                                            ? 'Available'
-                                            : available.toString() +
-                                                ' available',
-                        style: Theme.of(context)
-                            .textTheme
-                            .bodySmall
-                            ?.copyWith(color: AppColors.textSecondary),
+                        hasPaid &&
+                                !soldOut &&
+                                !bookingOpensLater &&
+                                !bookingClosed
+                            ? 'You already have a ticket for this event. You can place another order if you need more tickets.'
+                            : 'You already have a ticket for this event.',
+                        style: Theme.of(context).textTheme.titleSmall,
                       ),
-                      if (isPaid) ...[
-                        const SizedBox(height: 10),
-                        if (!categoryUnavailable && maximumQuantity < 1)
-                          Text('Order limit reached for this ticket type.',
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .bodySmall
-                                  ?.copyWith(color: AppColors.textSecondary))
-                        else if (!categoryUnavailable && maximumQuantity > 1)
-                          Row(children: [
-                            IconButton(
-                              tooltip:
-                                  'Remove one ' + category['name'].toString(),
-                              onPressed: selectedQuantity < 1 ||
-                                      _busyCategoryId != null
-                                  ? null
-                                  : () => _setPaidQuantity(
-                                      event, category, selectedQuantity - 1),
-                              icon: const Icon(Icons.remove_circle_outline),
-                            ),
-                            Text(selectedQuantity.toString(),
-                                style: Theme.of(context).textTheme.titleMedium),
-                            IconButton(
-                              tooltip: 'Add one ' + category['name'].toString(),
-                              onPressed: selectedQuantity >= maximumQuantity ||
-                                      _busyCategoryId != null
-                                  ? null
-                                  : () => _setPaidQuantity(
-                                      event, category, selectedQuantity + 1),
-                              icon: const Icon(Icons.add_circle_outline),
-                            ),
-                            const Spacer(),
-                            Text(_formatMoney(
-                                (category['price_minor'] as num).toInt() *
-                                    selectedQuantity,
-                                event['currency_code']?.toString() ?? 'BWP',
-                                (event['currency_precision'] as num?)
-                                        ?.toInt() ??
-                                    2)),
-                          ])
-                        else if (!categoryUnavailable)
-                          CheckboxListTile(
-                            contentPadding: EdgeInsets.zero,
-                            value: selectedQuantity > 0,
-                            onChanged: _busyCategoryId != null
-                                ? null
-                                : (checked) => _setPaidQuantity(
-                                    event, category, checked == true ? 1 : 0),
-                            title: Text(selectedQuantity == 0
-                                ? 'Select ticket'
-                                : 'Selected'),
-                            controlAffinity: ListTileControlAffinity.leading,
-                          ),
-                      ] else if (categories.length > 1) ...[
-                        const SizedBox(height: 12),
-                        SizedBox(
-                          width: double.infinity,
-                          child: FilledButton(
-                            onPressed:
-                                categoryUnavailable || _busyCategoryId != null
-                                    ? null
-                                    : isInvitationOnly
-                                        ? () => _openInvitation(event, category)
-                                        : () => _register(category),
-                            child: Text(soldOutCategory
-                                ? 'Sold out'
-                                : bookingOpensLater
-                                    ? 'Booking opens ' +
-                                        _formatDate(salesStart!)
-                                    : bookingClosed
-                                        ? 'Registration closed'
-                                        : isBusy
-                                            ? 'Registering...'
-                                            : isInvitationOnly
-                                                ? 'Accept invitation'
-                                                : 'Register for free'),
-                          ),
-                        ),
-                      ],
+                      const SizedBox(height: 8),
+                      OutlinedButton.icon(
+                        onPressed: () => context.go('/events/tickets'),
+                        icon: const Icon(Icons.confirmation_number_outlined),
+                        label: const Text('My Event Tickets'),
+                      ),
                     ],
                   ),
                 ),
               ),
-            );
-          }),
+            ),
+          if (!_ticketLookupComplete)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 24),
+              child: Center(child: CircularProgressIndicator()),
+            )
+          else if (_ticketLookupFailed)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                          'We couldn’t check whether you already have a ticket.'),
+                      const SizedBox(height: 10),
+                      OutlinedButton.icon(
+                        onPressed: () => _checkExistingTicket(retry: true),
+                        icon: const Icon(Icons.refresh_rounded),
+                        label: const Text('Try again'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            )
+          else
+            ...visibleCategories.map((category) {
+              final categoryId = category['id'].toString();
+              final isBusy = _busyCategoryId == categoryId;
+              final isPaid = category['allocation_type'] == 'paid' &&
+                  (category['price_minor'] as num? ?? 0) > 0;
+              final isInvitationOnly =
+                  category['allocation_type'] == 'complimentary';
+              final available =
+                  (category['available_quantity'] as num?)?.toInt();
+              final soldOutCategory = available != null && available < 1;
+              final selectedQuantity = _selectedPaidTickets[categoryId] ?? 0;
+              final maximumQuantity = _maxSelectableQuantity(event, category);
+              final categoryUnavailable = soldOutCategory ||
+                  bookingOpensLater ||
+                  bookingClosed ||
+                  soldOut;
+              final categoryPrice = isPaid
+                  ? _formatMoney(
+                      (category['price_minor'] as num).toInt(),
+                      event['currency_code']?.toString() ?? 'BWP',
+                      (event['currency_precision'] as num?)?.toInt() ?? 2,
+                    )
+                  : 'Free';
+              return Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Card(
+                  margin: const EdgeInsets.only(bottom: 12),
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                child: Text(
+                                    category['name']?.toString() ?? 'Ticket',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleMedium),
+                              ),
+                              const SizedBox(width: 8),
+                              Text(categoryPrice,
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .titleSmall
+                                      ?.copyWith(color: AppColors.primary)),
+                            ]),
+                        const SizedBox(height: 5),
+                        Text(
+                          soldOutCategory
+                              ? 'Sold out'
+                              : bookingOpensLater
+                                  ? 'Booking opens ' + _formatDate(salesStart!)
+                                  : bookingClosed
+                                      ? 'Registration closed'
+                                      : isInvitationOnly
+                                          ? 'Invitation required'
+                                          : available == null
+                                              ? 'Available'
+                                              : available.toString() +
+                                                  ' available',
+                          style: Theme.of(context)
+                              .textTheme
+                              .bodySmall
+                              ?.copyWith(color: AppColors.textSecondary),
+                        ),
+                        if (isPaid) ...[
+                          const SizedBox(height: 10),
+                          if (!categoryUnavailable && maximumQuantity < 1)
+                            Text('Order limit reached for this ticket type.',
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .bodySmall
+                                    ?.copyWith(color: AppColors.textSecondary))
+                          else if (!categoryUnavailable && maximumQuantity > 1)
+                            Row(children: [
+                              IconButton(
+                                tooltip:
+                                    'Remove one ' + category['name'].toString(),
+                                onPressed: selectedQuantity < 1 ||
+                                        _busyCategoryId != null
+                                    ? null
+                                    : () => _setPaidQuantity(
+                                        event, category, selectedQuantity - 1),
+                                icon: const Icon(Icons.remove_circle_outline),
+                              ),
+                              Text(selectedQuantity.toString(),
+                                  style:
+                                      Theme.of(context).textTheme.titleMedium),
+                              IconButton(
+                                tooltip:
+                                    'Add one ' + category['name'].toString(),
+                                onPressed: selectedQuantity >=
+                                            maximumQuantity ||
+                                        _busyCategoryId != null
+                                    ? null
+                                    : () => _setPaidQuantity(
+                                        event, category, selectedQuantity + 1),
+                                icon: const Icon(Icons.add_circle_outline),
+                              ),
+                              const Spacer(),
+                              Text(_formatMoney(
+                                  (category['price_minor'] as num).toInt() *
+                                      selectedQuantity,
+                                  event['currency_code']?.toString() ?? 'BWP',
+                                  (event['currency_precision'] as num?)
+                                          ?.toInt() ??
+                                      2)),
+                            ])
+                          else if (!categoryUnavailable)
+                            CheckboxListTile(
+                              contentPadding: EdgeInsets.zero,
+                              value: selectedQuantity > 0,
+                              onChanged: _busyCategoryId != null
+                                  ? null
+                                  : (checked) => _setPaidQuantity(
+                                      event, category, checked == true ? 1 : 0),
+                              title: Text(selectedQuantity == 0
+                                  ? 'Select ticket'
+                                  : 'Selected'),
+                              controlAffinity: ListTileControlAffinity.leading,
+                            ),
+                        ] else if (categories.length > 1) ...[
+                          const SizedBox(height: 12),
+                          SizedBox(
+                            width: double.infinity,
+                            child: FilledButton(
+                              onPressed: categoryUnavailable ||
+                                      _busyCategoryId != null
+                                  ? null
+                                  : isInvitationOnly
+                                      ? () => _openInvitation(event, category)
+                                      : () => _register(category),
+                              child: Text(soldOutCategory
+                                  ? 'Sold out'
+                                  : bookingOpensLater
+                                      ? 'Booking opens ' +
+                                          _formatDate(salesStart!)
+                                      : bookingClosed
+                                          ? 'Registration closed'
+                                          : isBusy
+                                              ? 'Registering...'
+                                              : isInvitationOnly
+                                                  ? 'Accept invitation'
+                                                  : 'Register for free'),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            }),
           const SizedBox(height: 28),
         ],
       ),

@@ -408,6 +408,14 @@ class _CustomerEventTicketsScreenState
                         overflow: TextOverflow.ellipsis,
                         style: Theme.of(context).textTheme.titleMedium,
                       ),
+                      const SizedBox(height: 4),
+                      Text(
+                        _ticketPositionLabel(ticket),
+                        style:
+                            Theme.of(context).textTheme.labelMedium?.copyWith(
+                                  color: AppColors.textSecondary,
+                                ),
+                      ),
                       if (status != 'valid') ...[
                         const SizedBox(height: 5),
                         _StatusPill(status: status),
@@ -563,6 +571,14 @@ class _TicketDetailScreenState extends ConsumerState<_TicketDetailScreen> {
               ),
               const SizedBox(height: 10),
               Center(child: _StatusPill(status: status)),
+              const SizedBox(height: 8),
+              Text(
+                _ticketPositionLabel(_ticket),
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                      color: AppColors.textSecondary,
+                    ),
+              ),
               const SizedBox(height: 22),
               if (canShowQr)
                 LayoutBuilder(builder: (context, constraints) {
@@ -683,13 +699,27 @@ class _TicketDetailScreenState extends ConsumerState<_TicketDetailScreen> {
   }
 }
 
+String _ticketPositionLabel(Map<String, dynamic> ticket) {
+  final number = (ticket['ticket_number'] as num?)?.toInt() ?? 1;
+  final count = (ticket['ticket_count'] as num?)?.toInt() ?? 1;
+  return count > 1 ? 'Ticket $number of $count' : 'Ticket';
+}
+
 String _ticketLocation(Map<String, dynamic> ticket) {
+  final address = ticket['venue_address']?.toString().trim() ?? '';
   final venue = ticket['venue_name']?.toString().trim() ?? '';
   final city = ticket['venue_city']?.toString().trim() ?? '';
-  if (venue.isEmpty && city.isEmpty) return 'Venue details to be confirmed';
-  if (venue.isEmpty) return city;
-  if (city.isEmpty) return venue;
-  return '$venue \u00B7 $city';
+  final confirmedAddress = address.isNotEmpty &&
+      !address.toLowerCase().contains('organiser will share') &&
+      !address.toLowerCase().contains('to be confirmed');
+  if (confirmedAddress) return address;
+
+  final confirmedVenue =
+      venue.isNotEmpty && !venue.toLowerCase().contains('to be confirmed');
+  if (confirmedVenue && city.isNotEmpty) return '$venue \u00B7 $city';
+  if (confirmedVenue) return venue;
+  if (city.isNotEmpty) return city;
+  return 'Location not provided';
 }
 
 class _TicketMessage extends StatelessWidget {

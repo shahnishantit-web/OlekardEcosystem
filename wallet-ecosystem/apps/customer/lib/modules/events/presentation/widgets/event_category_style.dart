@@ -43,10 +43,12 @@ class EventCategoryStyle {
           const Color(0xFFDDD6FE)
         ),
       'arts' => (
-          const Color(0xFFFFE4D6),
-          const Color(0xFF9A3412),
-          const Color(0xFF4A251A),
-          const Color(0xFFFDBA9A)
+          // Rich royal lavender keeps Arts distinct from business and sports
+          // while retaining the soft pastel surface used by category tiles.
+          const Color(0xFFC4B5FD),
+          const Color(0xFF312E81),
+          const Color(0xFF30204C),
+          const Color(0xFFDDD6FE)
         ),
       'family' => (
           const Color(0xFFE4F2D3),
