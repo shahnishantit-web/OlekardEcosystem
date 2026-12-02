@@ -21,7 +21,7 @@ class BiometricService {
   Future<bool> authenticate() async {
     try {
       return await _auth.authenticate(
-        localizedReason: 'Use biometrics to log in to Agent Portal',
+        localizedReason: 'Use biometrics to log in to OleKard Agent',
         options: const AuthenticationOptions(
           stickyAuth: true,
           biometricOnly: false,

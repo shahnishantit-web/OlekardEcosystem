@@ -24,6 +24,7 @@ use App\Modules\Platform\Domain\Contracts\AuditServiceInterface;
 use App\Modules\Platform\Domain\Contracts\EventPublisherInterface;
 use App\Modules\Platform\Domain\ValueObjects\AuditEventData;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Hash;
 
 /**
@@ -78,11 +79,13 @@ final class CredentialService
                 'failed_attempt_count' => 0,
             ]);
 
-            $this->events->publish(new PinCreatedEvent(
+            $event = new PinCreatedEvent(
                 userId:        $cmd->userId,
                 actorId:       $cmd->userId,
                 correlationId: $cmd->correlationId,
-            ));
+            );
+            $this->events->publish($event);
+            Event::dispatch($event);
 
             $this->audit->record(new AuditEventData(
                 action:        'identity.credential.pin-created',
@@ -125,13 +128,18 @@ final class CredentialService
 
         DB::connection('platform')->transaction(function () use ($cmd, $credential, $newHash): void {
             $this->credentials->updateHash($credential->id, $newHash);
+            // Replacing a temporary onboarding PIN promotes the credential to
+            // a normal customer PIN and releases the forced-change API gate.
+            $this->credentials->updateStatus($credential->id, 'active');
             $this->credentials->resetFailed($credential->id);
 
-            $this->events->publish(new PinChangedEvent(
+            $event = new PinChangedEvent(
                 userId:        $cmd->userId,
                 actorId:       $cmd->userId,
                 correlationId: $cmd->correlationId,
-            ));
+            );
+            $this->events->publish($event);
+            Event::dispatch($event);
 
             $this->audit->record(new AuditEventData(
                 action:        'identity.credential.pin-changed',
@@ -190,11 +198,13 @@ final class CredentialService
             $this->credentials->resetFailed($credential->id);
             $this->credentials->updateStatus($credential->id, 'active');
 
-            $this->events->publish(new PinResetEvent(
+            $event = new PinResetEvent(
                 userId:        $userId,
                 actorId:       $userId,
                 correlationId: $cmd->correlationId,
-            ));
+            );
+            $this->events->publish($event);
+            Event::dispatch($event);
 
             $this->audit->record(new AuditEventData(
                 action:        'identity.credential.pin-reset',

@@ -13,12 +13,25 @@ export interface Template {
 }
 export interface Delivery {
     id: string;
+    notification_id?: string | null;
     recipient: string;
     channel: string;
     event: string;
+    correlation_id: string | null;
     status: string;
     timestamp: string;
     attempt_count: number;
+    last_attempt_at: string | null;
+    provider_reference?: string | null;
+    subject?: string | null;
+    body?: string | null;
+    content_redacted?: boolean;
+    poc_preview?: boolean;
+    message_preview_label?: string | null;
+    poc_preview_expires_at?: string | null;
+    poc_preview_expired?: boolean;
+    error_code: string | null;
+    error_message: string | null;
 }
 export interface Rule {
     template_id: string;

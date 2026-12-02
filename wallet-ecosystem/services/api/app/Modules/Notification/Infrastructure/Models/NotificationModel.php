@@ -18,6 +18,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property NotificationCategory $category
  * @property bool $mandatory
  * @property string $recipient_id
+ * @property string|null $recipient_label
  * @property string $subject
  * @property string $body
  * @property NotificationStatus $status
@@ -44,6 +45,10 @@ final class NotificationModel extends Model
         'category',
         'mandatory',
         'recipient_id',
+        'recipient_label',
+        'audit_only',
+        'poc_content_ciphertext',
+        'poc_content_expires_at',
         'subject',
         'body',
         'deep_link',
@@ -58,6 +63,8 @@ final class NotificationModel extends Model
         'category' => NotificationCategory::class,
         'status' => NotificationStatus::class,
         'mandatory' => 'boolean',
+        'audit_only' => 'boolean',
+        'poc_content_expires_at' => 'datetime',
         'read_at' => 'datetime',
         'created_at' => 'datetime',
         'updated_at' => 'datetime',

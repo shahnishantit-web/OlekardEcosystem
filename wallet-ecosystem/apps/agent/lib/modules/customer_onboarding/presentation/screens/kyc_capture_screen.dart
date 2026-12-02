@@ -37,7 +37,10 @@ class _KycCaptureScreenState extends ConsumerState<KycCaptureScreen> {
           .initiateKyc(widget.customerId);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('KYC review has been initiated.')),
+        const SnackBar(
+          content: Text(
+              'Follow-up recorded. The customer must complete KYC in the Customer app.'),
+        ),
       );
       context.pop();
     } on DioException catch (e) {
@@ -52,7 +55,7 @@ class _KycCaptureScreenState extends ConsumerState<KycCaptureScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Initiate Customer KYC')),
+      appBar: AppBar(title: const Text('Customer KYC Follow-up')),
       body: Column(
         children: [
           const OfflineBanner(),
@@ -65,7 +68,7 @@ class _KycCaptureScreenState extends ConsumerState<KycCaptureScreen> {
                   Text(widget.customerName, style: AppTypography.titleLarge),
                   const SizedBox(height: AppSpacing.md),
                   const Text(
-                    'Start the KYC review for this linked customer. The current service starts the review workflow; document capture and upload are handled outside this Agent API.',
+                    'This records an agent follow-up only; it does not collect identity documents or submit a KYC case. Ask the customer to open the OleKard Customer app, verify their phone, set a PIN, then complete and submit KYC. A reviewer must approve the case before the account becomes active.',
                     style: AppTypography.bodyMedium,
                   ),
                   const Spacer(),
@@ -75,7 +78,7 @@ class _KycCaptureScreenState extends ConsumerState<KycCaptureScreen> {
                     const SizedBox(height: AppSpacing.md),
                   ],
                   PrimaryButton(
-                    label: 'Initiate KYC Review',
+                    label: 'Record KYC Follow-up',
                     isLoading: _isSubmitting,
                     onPressed: _submit,
                     icon: Icons.verified_user_outlined,

@@ -11,6 +11,7 @@ use App\Modules\Identity\Domain\Services\RuntimeSecurityPolicy;
 use App\Modules\Identity\Domain\Services\SessionService;
 use Closure;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Lcobucci\Clock\SystemClock;
 use Lcobucci\JWT\Configuration;
 use Lcobucci\JWT\Signer\Ecdsa\Sha256;
@@ -60,6 +61,32 @@ final class IdentityAuthMiddleware
         $request->attributes->set('identity.actor_type', $claims['actor_type'] ?? 'customer');
         $request->attributes->set('identity.device_id', $claims['device_id'] ?? '');
         $request->attributes->set('identity.permissions', (array) ($claims['permissions'] ?? []));
+
+        // Agent-created accounts use a temporary PIN. Until it is replaced,
+        // the bearer token may only change the PIN or end the session.
+        $temporaryPin = DB::connection('identity')->table('identity.credentials')
+            ->where('user_id', $claims['sub'])
+            ->where('credential_type', 'pin')
+            ->where('status', 'temporary')
+            ->exists();
+        if ($temporaryPin) {
+            $path = trim($request->path(), '/');
+            $allowed = str_ends_with($path, 'auth/pin/change')
+                || str_ends_with($path, 'auth/logout');
+            if (! $allowed) {
+                return response()->json([
+                    'success' => false,
+                    'data' => null,
+                    'error' => [
+                        'code' => 'PIN_CHANGE_REQUIRED',
+                        'message' => 'Change your temporary PIN before continuing.',
+                        'details' => [],
+                    ],
+                    'correlation_id' => $request->header('X-Correlation-ID'),
+                    'meta' => null,
+                ], 403, ['X-Correlation-ID' => $request->header('X-Correlation-ID', '')]);
+            }
+        }
 
         // FR-E03-045: Block requests from blocked devices
         $deviceId = (string) ($claims['device_id'] ?? '');

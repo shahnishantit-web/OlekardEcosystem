@@ -97,7 +97,7 @@ abstract class AppLocalizations {
   /// Application title
   ///
   /// In en, this message translates to:
-  /// **'Agent Portal'**
+  /// **'OleKard Agent'**
   String get appTitle;
 }
 

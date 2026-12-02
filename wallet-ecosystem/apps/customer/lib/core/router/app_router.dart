@@ -47,19 +47,32 @@ import '../security/secure_storage_service.dart';
 
 final routerProvider = Provider<GoRouter>((ref) {
   // Refresh redirects without replacing the Navigator and its active PIN sheet.
-  final authenticated = ValueNotifier(ref.read(authProvider).isAuthenticated);
-  ref.listen(authProvider.select((state) => state.isAuthenticated), (_, next) {
-    authenticated.value = next;
+  final authRedirectState = ValueNotifier((
+    ref.read(authProvider).isAuthenticated,
+    ref.read(authProvider).mustChangePin,
+  ));
+  ref.listen(
+      authProvider.select(
+          (state) => (state.isAuthenticated, state.mustChangePin)), (_, next) {
+    authRedirectState.value = next;
   });
 
   final router = GoRouter(
     initialLocation: '/',
-    refreshListenable: authenticated,
+    refreshListenable: authRedirectState,
     redirect: (context, state) async {
-      final isAuthenticated = ref.read(authProvider).isAuthenticated;
+      final authState = ref.read(authProvider);
+      final isAuthenticated = authState.isAuthenticated;
+      const forcedPinPath = '/security/first-login-pin';
       // Event Operations has its own admin actor session and must not reuse or
       // depend on the customer's wallet session.
       if (state.matchedLocation.startsWith('/events/operations')) return null;
+      if (isAuthenticated && authState.mustChangePin) {
+        return state.matchedLocation == forcedPinPath ? null : forcedPinPath;
+      }
+      if (isAuthenticated && state.matchedLocation == forcedPinPath) {
+        return '/home';
+      }
       final isAuthRoute = state.matchedLocation.startsWith('/login') ||
           state.matchedLocation.startsWith('/register') ||
           state.matchedLocation.startsWith('/forgot-pin') ||
@@ -139,6 +152,10 @@ final routerProvider = Provider<GoRouter>((ref) {
           path: '/withdraw',
           builder: (_, __) =>
               const MoneyFlowScreen(kind: MoneyFlowKind.withdrawal)),
+      GoRoute(
+        path: '/security/first-login-pin',
+        builder: (_, __) => const ChangePinScreen(forceChange: true),
+      ),
       // Main shell with bottom nav
       ShellRoute(
         builder: (context, state, child) => MainShell(child: child),
@@ -266,7 +283,7 @@ final routerProvider = Provider<GoRouter>((ref) {
   );
   ref.onDispose(() {
     router.dispose();
-    authenticated.dispose();
+    authRedirectState.dispose();
   });
   return router;
 });

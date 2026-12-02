@@ -92,7 +92,7 @@ class _CustomerAppState extends ConsumerState<CustomerApp> {
     final router = ref.watch(routerProvider);
 
     return MaterialApp.router(
-      title: 'OleKard Wallet',
+      title: 'OleKard',
       theme: AppTheme.light,
       routerConfig: router,
       debugShowCheckedModeBanner: false,

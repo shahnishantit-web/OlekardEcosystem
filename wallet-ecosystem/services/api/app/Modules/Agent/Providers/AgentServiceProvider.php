@@ -10,6 +10,8 @@ use App\Modules\Agent\Domain\Contracts\VirusScannerContract;
 use App\Modules\Agent\Infrastructure\Stubs\LaravelDiskAgentDocumentStorage;
 use App\Modules\Agent\Infrastructure\Stubs\NullVirusScanner;
 use App\Modules\Agent\Infrastructure\Stubs\StubAgentKycProvider;
+use App\Modules\Agent\Infrastructure\Listeners\ActivateAgentCustomerAfterKycApprovalListener;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\ServiceProvider;
 
 final class AgentServiceProvider extends ServiceProvider
@@ -25,5 +27,6 @@ final class AgentServiceProvider extends ServiceProvider
     {
         $this->loadMigrationsFrom(__DIR__.'/../Infrastructure/Migrations');
         $this->loadRoutesFrom(base_path('routes/modules/agent.php'));
+        Event::listen('Kyc.Case.Approved', ActivateAgentCustomerAfterKycApprovalListener::class);
     }
 }

@@ -39,8 +39,8 @@ class CustomerStatusScreen extends ConsumerWidget {
               ),
               data: (status) => _StatusBody(
                 status: status,
-                onInitiateKyc: () => context
-                    .push('/customers/${status.customerId}/kyc', extra: {
+                onInitiateKyc: () =>
+                    context.push('/customers/${status.customerId}/kyc', extra: {
                   'customer_name': status.customerName,
                 }),
               ),
@@ -99,8 +99,14 @@ class _StatusBody extends StatelessWidget {
                 children: [
                   Text(
                     status.isKycPending
-                        ? 'KYC Under Review'
-                        : 'KYC Not Submitted',
+                        ? (status.kycStatus == 'under_review'
+                            ? 'KYC Under Review'
+                            : 'KYC In Progress')
+                        : status.needsCustomerAction
+                            ? (status.kycStatus == 'needs_info'
+                                ? 'More Information Required'
+                                : 'KYC Needs Attention')
+                            : 'KYC Not Started',
                     style: AppTypography.titleSmall.copyWith(
                       color: status.isKycPending
                           ? AppColors.warning
@@ -110,14 +116,16 @@ class _StatusBody extends StatelessWidget {
                   const SizedBox(height: AppSpacing.xs),
                   Text(
                     status.isKycPending
-                        ? 'Identity documents have been submitted and are being reviewed.'
-                        : 'Identity documents have not been submitted. Initiate KYC to activate this account.',
+                        ? 'The customer should complete or track identity verification in the OleKard Customer app.'
+                        : status.needsCustomerAction
+                            ? 'The customer must review the KYC feedback and update their information or documents in the Customer app.'
+                            : 'The customer must verify their phone, set a PIN, and submit KYC in the Customer app. Account activation follows reviewer approval.',
                     style: AppTypography.bodySmall,
                   ),
-                  if (!status.isKycPending) ...[
+                  if (status.kycStatus == 'not_started') ...[
                     const SizedBox(height: AppSpacing.md),
                     PrimaryButton(
-                      label: 'Initiate KYC',
+                      label: 'Record KYC Follow-up',
                       onPressed: onInitiateKyc,
                       icon: Icons.camera_alt_outlined,
                     ),

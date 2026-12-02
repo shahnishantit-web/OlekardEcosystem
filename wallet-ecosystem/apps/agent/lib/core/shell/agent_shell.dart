@@ -23,11 +23,6 @@ class AgentShell extends StatelessWidget {
       label: 'Transactions',
     ),
     NavigationDestination(
-      icon: Icon(Icons.notifications_outlined),
-      selectedIcon: Icon(Icons.notifications),
-      label: 'Activity',
-    ),
-    NavigationDestination(
       icon: Icon(Icons.person_outline),
       selectedIcon: Icon(Icons.person),
       label: 'Account',
@@ -37,10 +32,9 @@ class AgentShell extends StatelessWidget {
   static int _indexForLocation(String loc) {
     if (loc.startsWith('/customers')) { return 1; }
     if (loc.startsWith('/transactions')) { return 2; }
-    if (loc.startsWith('/notifications')) { return 3; }
     if (loc.startsWith('/profile') ||
         loc.startsWith('/change-pin') ||
-        loc.startsWith('/security')) { return 4; }
+        loc.startsWith('/security')) { return 3; }
     return 0; // /dashboard
   }
 
@@ -53,8 +47,6 @@ class AgentShell extends StatelessWidget {
       case 2:
         context.go('/transactions');
       case 3:
-        context.go('/notifications');
-      case 4:
         context.go('/profile');
     }
   }

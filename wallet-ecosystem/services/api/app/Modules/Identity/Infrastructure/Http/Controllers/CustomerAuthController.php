@@ -74,14 +74,17 @@ final class CustomerAuthController extends Controller
         }
 
         try {
-            $challenge = $this->registration->initiateRegistration(new RegisterUserCommand(
-                actorType:      'CUSTOMER',
-                correlationId:  $correlationId,
-                idempotencyKey: $idempotencyKey,
-                ipHash:         $ipHash,
-                mobileNumber:   $phone,
-                email:          null,
-            ));
+            $existingUser = $this->users->findByMobile($phone);
+            $challenge = $existingUser !== null && $existingUser->status === 'pending_kyc'
+                ? $this->registration->initiateAgentCustomerActivation($phone, $correlationId, $ipHash)
+                : $this->registration->initiateRegistration(new RegisterUserCommand(
+                    actorType:      'CUSTOMER',
+                    correlationId:  $correlationId,
+                    idempotencyKey: $idempotencyKey,
+                    ipHash:         $ipHash,
+                    mobileNumber:   $phone,
+                    email:          null,
+                ));
 
             // Upsert profile with supplied name — handles async listener race.
             DB::connection('profile')->table('profile.user_profiles')->upsert(
@@ -91,11 +94,12 @@ final class CustomerAuthController extends Controller
                     'first_name'    => $firstName ?: null,
                     'last_name'     => $lastName ?: null,
                     'mobile_number' => $phone,
+                    'email'         => $existingUser?->email,
                     'created_at'    => now(),
                     'updated_at'    => now(),
                 ],
                 ['user_id'],
-                ['first_name', 'last_name', 'mobile_number', 'updated_at'],
+                ['first_name', 'last_name', 'mobile_number', 'email', 'updated_at'],
             );
 
             return response()->json([
@@ -345,12 +349,18 @@ final class CustomerAuthController extends Controller
             $profile = DB::connection('profile')->table('profile.user_profiles')
                 ->where('user_id', $session->userId)
                 ->first();
+            $mustChangePin = DB::connection('identity')->table('identity.credentials')
+                ->where('user_id', $session->userId)
+                ->where('credential_type', 'pin')
+                ->where('status', 'temporary')
+                ->exists();
 
             return response()->json([
                 'success'       => true,
                 'access_token'  => $session->accessToken,
                 'refresh_token' => $session->refreshToken,
                 'expires_in'    => $session->expiresIn,
+                'must_change_pin' => $mustChangePin,
                 'customer'      => $this->buildCustomerPayload($session->userId, $phone, $profile),
             ], 200, ['X-Correlation-ID' => $correlationId]);
         } catch (DeviceVerificationRequiredException $e) {
@@ -381,6 +391,17 @@ final class CustomerAuthController extends Controller
     /** @param object|null $profile */
     private function buildCustomerPayload(string $userId, string $phone, mixed $profile): array
     {
+        $latestKycStatus = DB::connection('kyc')->table('kyc.kyc_cases')
+            ->where('user_id', $userId)
+            ->orderByDesc('created_at')
+            ->value('status');
+        $customerKycStatus = match ($latestKycStatus) {
+            'approved' => 'approved',
+            'rejected' => 'rejected',
+            null => 'none',
+            default => 'pending',
+        };
+
         return [
             'id'         => $userId,
             'phone'      => $phone,
@@ -388,7 +409,7 @@ final class CustomerAuthController extends Controller
             'first_name' => $profile?->first_name ?? 'Customer',
             'last_name'  => $profile?->last_name ?? 'User',
             'avatar_url' => null,
-            'kyc_status' => 'none',
+            'kyc_status' => $customerKycStatus,
             'locale'     => 'en',
             'created_at' => $profile
                 ? \Carbon\Carbon::parse($profile->created_at)->toIso8601String()

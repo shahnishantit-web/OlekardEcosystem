@@ -10,6 +10,7 @@ class Customer {
   final KycStatus kycStatus;
   final String locale;
   final DateTime createdAt;
+  final bool mustChangePin;
 
   const Customer({
     required this.id,
@@ -21,6 +22,7 @@ class Customer {
     required this.kycStatus,
     required this.locale,
     required this.createdAt,
+    this.mustChangePin = false,
   });
 
   String get fullName => '$firstName $lastName';

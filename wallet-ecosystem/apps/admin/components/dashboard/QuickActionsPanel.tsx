@@ -9,34 +9,48 @@ import {
   RefreshCw,
   Percent,
   ArrowRight,
+  CalendarDays,
+  Building2,
+  HeartHandshake,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
+import { useAuth } from '@/lib/auth/context';
 
 interface QuickAction {
   label: string;
   href: string;
   icon: LucideIcon;
+  permissions: string[];
 }
 
 const QUICK_ACTIONS: QuickAction[] = [
-  { label: 'Manage customers',    href: '/admin-portal/users',        icon: Users },
-  { label: 'Review KYC requests', href: '/kyc',                       icon: ClipboardList },
-  { label: 'Manage agents',       href: '/agents',                    icon: UserCheck },
-  { label: 'View transactions',   href: '/admin-portal/transactions', icon: ArrowLeftRight },
-  { label: 'Reconciliation',      href: '/reconciliation/batches',    icon: RefreshCw },
-  { label: 'Fee rules',           href: '/fees/rules',                icon: Percent },
+  { label: 'Manage customers', href: '/admin-portal/users', icon: Users, permissions: ['adminapp.users.read', 'admin.read'] },
+  { label: 'Review KYC requests', href: '/kyc', icon: ClipboardList, permissions: ['adminapp.kyc.review'] },
+  { label: 'Manage agents', href: '/agents', icon: UserCheck, permissions: ['adminapp.agents.manage'] },
+  { label: 'View transactions', href: '/admin-portal/transactions', icon: ArrowLeftRight, permissions: ['adminapp.transactions.read', 'payment.history.read.platform'] },
+  { label: 'Reconciliation', href: '/reconciliation/batches', icon: RefreshCw, permissions: ['adminapp.reconciliation.read'] },
+  { label: 'Fee rules', href: '/fees/rules', icon: Percent, permissions: ['fees.rules.view', 'fees.rules.create'] },
+  { label: 'Manage events', href: '/community/events', icon: CalendarDays, permissions: ['events.event.create', 'events.event.read', 'events.event.review', 'events.event.publish'] },
+  { label: 'Organisation onboarding', href: '/organisations/onboarding', icon: Building2, permissions: ['organisation.registry.read', 'organisation.registry.request', 'organisation.registry.review', 'organisation.registry.approve'] },
+  { label: 'Funeral assistance', href: '/community/funeral-assistance', icon: HeartHandshake, permissions: ['community.funeral.manage', 'community.funeral.review', 'community.funeral.report'] },
 ];
 
 export function QuickActionsPanel() {
+  const { hasPermission } = useAuth();
+  const isPlatformAdmin = hasPermission('admin.read') || hasPermission('adminapp.*');
+  const actions = isPlatformAdmin
+    ? QUICK_ACTIONS
+    : QUICK_ACTIONS.filter((action) => action.permissions.some(hasPermission));
+
   return (
     <div className="bg-ok-card-bg border border-ok-card-border rounded-[11px] p-4 flex flex-col">
       <div className="mb-3">
-        <h2 className="text-sm font-semibold text-text-primary">Quick actions</h2>
-        <p className="text-xs text-text-secondary mt-0.5">Frequently used operations</p>
+        <h2 className="text-sm font-semibold text-text-primary">{isPlatformAdmin ? 'Quick actions' : 'Your tasks'}</h2>
+        <p className="text-xs text-text-secondary mt-0.5">{isPlatformAdmin ? 'Frequently used operations' : 'Available from your assigned permissions'}</p>
       </div>
 
-      <ul className="flex flex-col gap-1.5">
-        {QUICK_ACTIONS.map(({ label, href, icon: Icon }) => (
+      {actions.length > 0 ? <ul className="flex flex-col gap-1.5">
+        {actions.map(({ label, href, icon: Icon }) => (
           <li key={href}>
             <Link
               href={href}
@@ -54,7 +68,9 @@ export function QuickActionsPanel() {
             </Link>
           </li>
         ))}
-      </ul>
+      </ul> : <p className="rounded-md border border-dashed border-ok-border px-3 py-4 text-sm text-text-secondary">
+        No dashboard shortcuts are enabled for this account. Use the menu to open an available module.
+      </p>}
     </div>
   );
 }

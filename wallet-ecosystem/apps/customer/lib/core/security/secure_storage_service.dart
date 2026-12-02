@@ -7,6 +7,7 @@ class SecureStorageService {
   static const _eventOpsRefreshTokenKey = 'event_ops_refresh_token';
   static const _pendingFuneralInvitationKey =
       'pending_funeral_invitation_token';
+  static const _pinChangeRequiredKey = 'pin_change_required';
   // v11 uses Android KeyStore-backed AES-GCM encryption by default.
   static const _androidOptions = AndroidOptions();
   static const _iosOptions = IOSOptions(
@@ -145,6 +146,29 @@ class SecureStorageService {
     }
     try {
       await _storage.write(key: 'pin_hash', value: hash);
+    } catch (_) {}
+  }
+
+  Future<bool> readPinChangeRequired() async {
+    if (kIsWeb) {
+      final prefs = await SharedPreferences.getInstance();
+      return prefs.getBool(_pinChangeRequiredKey) ?? false;
+    }
+    try {
+      return await _storage.read(key: _pinChangeRequiredKey) == 'true';
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> writePinChangeRequired(bool required) async {
+    if (kIsWeb) {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_pinChangeRequiredKey, required);
+      return;
+    }
+    try {
+      await _storage.write(key: _pinChangeRequiredKey, value: '$required');
     } catch (_) {}
   }
 

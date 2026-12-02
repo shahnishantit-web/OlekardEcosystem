@@ -26,6 +26,7 @@ class _CustomerRegistrationFormScreenState
   final _nationalIdCtrl = TextEditingController();
   final _emailCtrl = TextEditingController();
   bool _isLoading = false;
+  String _idType = 'national_id';
   String? _errorMessage;
 
   @override
@@ -50,6 +51,7 @@ class _CustomerRegistrationFormScreenState
         lastName: _lastNameCtrl.text.trim(),
         phoneNumber: _phoneCtrl.text.trim(),
         nationalId: _nationalIdCtrl.text.trim(),
+        idType: _idType,
         email: _emailCtrl.text.trim().isEmpty ? null : _emailCtrl.text.trim(),
       );
       final result = await ref
@@ -59,10 +61,7 @@ class _CustomerRegistrationFormScreenState
       if (mounted) context.go('/onboarding/result', extra: result);
     } on DioException catch (e) {
       setState(() {
-        _errorMessage =
-            (e.response?.data as Map<String, dynamic>?)?['message']
-                    as String? ??
-                'Registration failed. Please try again.';
+        _errorMessage = _registrationErrorMessage(e);
       });
     } finally {
       if (mounted) setState(() => _isLoading = false);
@@ -91,9 +90,7 @@ class _CustomerRegistrationFormScreenState
                       ),
                       textCapitalization: TextCapitalization.words,
                       validator: (v) =>
-                          (v == null || v.trim().isEmpty)
-                              ? 'Required'
-                              : null,
+                          (v == null || v.trim().isEmpty) ? 'Required' : null,
                     ),
                     const SizedBox(height: AppSpacing.md),
                     TextFormField(
@@ -104,9 +101,7 @@ class _CustomerRegistrationFormScreenState
                       ),
                       textCapitalization: TextCapitalization.words,
                       validator: (v) =>
-                          (v == null || v.trim().isEmpty)
-                              ? 'Required'
-                              : null,
+                          (v == null || v.trim().isEmpty) ? 'Required' : null,
                     ),
                     const SizedBox(height: AppSpacing.md),
                     TextFormField(
@@ -114,12 +109,17 @@ class _CustomerRegistrationFormScreenState
                       decoration: const InputDecoration(
                         labelText: 'Phone Number',
                         prefixIcon: Icon(Icons.phone),
-                        hintText: '+267XXXXXXXX',
+                        hintText: '71200000',
+                        helperText:
+                            'Botswana country code +267 is added automatically for local numbers.',
                       ),
                       keyboardType: TextInputType.phone,
                       validator: (v) {
                         if (v == null || v.trim().isEmpty) return 'Required';
-                        if (!RegExp(r'^\+?\d{8,15}$').hasMatch(v.trim())) {
+                        final normalized =
+                            CustomerProfile.normalizePhoneNumber(v.trim());
+                        if (!RegExp(r'^\+[1-9]\d{6,14}$')
+                            .hasMatch(normalized)) {
                           return 'Enter a valid phone number';
                         }
                         return null;
@@ -129,13 +129,26 @@ class _CustomerRegistrationFormScreenState
                     TextFormField(
                       controller: _nationalIdCtrl,
                       decoration: const InputDecoration(
-                        labelText: 'National ID',
+                        labelText: 'ID or passport number',
                         prefixIcon: Icon(Icons.credit_card),
                       ),
                       validator: (v) =>
-                          (v == null || v.trim().isEmpty)
-                              ? 'Required'
-                              : null,
+                          (v == null || v.trim().isEmpty) ? 'Required' : null,
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                    DropdownButtonFormField<String>(
+                      value: _idType,
+                      decoration: const InputDecoration(
+                          labelText: 'Identity document type'),
+                      items: const [
+                        DropdownMenuItem(
+                            value: 'national_id', child: Text('National ID')),
+                        DropdownMenuItem(
+                            value: 'passport', child: Text('Passport')),
+                      ],
+                      onChanged: (value) {
+                        if (value != null) setState(() => _idType = value);
+                      },
                     ),
                     const SizedBox(height: AppSpacing.md),
                     TextFormField(
@@ -156,8 +169,34 @@ class _CustomerRegistrationFormScreenState
                     ),
                     if (_errorMessage != null) ...[
                       const SizedBox(height: AppSpacing.md),
-                      Text(_errorMessage!,
-                          style: const TextStyle(color: AppColors.error)),
+                      Semantics(
+                        liveRegion: true,
+                        child: Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(AppSpacing.md),
+                          decoration: BoxDecoration(
+                            color: AppColors.errorLight,
+                            borderRadius:
+                                BorderRadius.circular(AppSpacing.borderRadius),
+                            border: Border.all(color: AppColors.error),
+                          ),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Icon(Icons.error_outline,
+                                  color: AppColors.error),
+                              const SizedBox(width: AppSpacing.sm),
+                              Expanded(
+                                child: Text(
+                                  _errorMessage!,
+                                  style: AppTypography.bodyMedium
+                                      .copyWith(color: AppColors.error),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
                     ],
                     const SizedBox(height: AppSpacing.xl),
                     PrimaryButton(
@@ -173,5 +212,43 @@ class _CustomerRegistrationFormScreenState
         ],
       ),
     );
+  }
+
+  String _registrationErrorMessage(DioException exception) {
+    final response = exception.response?.data;
+    if (response is Map) {
+      final error = response['error'];
+      if (error is Map) {
+        final code = error['code'] as String?;
+        if (code == 'PHONE_ALREADY_REGISTERED') {
+          return 'This phone number already has an OleKard account. Ask the customer to sign in or continue with that account; a second account cannot be created for the same number.';
+        }
+
+        final details = error['details'];
+        if (details is List && details.isNotEmpty && details.first is Map) {
+          final detail = details.first as Map;
+          final field = detail['field'] as String?;
+          if (field == 'phone') {
+            return 'Enter an 8-digit Botswana phone number or a valid international phone number.';
+          }
+          final detailMessage = detail['message'] as String?;
+          if (detailMessage != null && detailMessage.isNotEmpty) {
+            return detailMessage;
+          }
+        }
+
+        final message = error['message'] as String?;
+        if (message != null &&
+            message.isNotEmpty &&
+            message != 'The given data was invalid.') {
+          return message;
+        }
+      }
+
+      final message = response['message'] as String?;
+      if (message != null && message.isNotEmpty) return message;
+    }
+
+    return 'Registration failed. Check the customer details and try again.';
   }
 }

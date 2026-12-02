@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\Log;
 use Ramsey\Uuid\Uuid;
 
 /**
- * Non-production stub: delivers OTPs to the application log at DEBUG level only.
+ * Non-production stub: simulates OTP delivery without exposing the code or destination.
  * MUST NOT be used in production. Swap to a real OtpDeliveryContract implementation
  * once the OTP provider (auth.otp.provider) TBD is resolved.
  */
@@ -22,11 +22,11 @@ final class StubOtpDeliveryProvider implements OtpDeliveryContract
         string $channelType,
         string $correlationId,
     ): OtpDeliveryResult {
-        // INFO in non-production so OTPs are visible in dev logs (LOG_LEVEL=info default)
+        // Keep only non-sensitive delivery metadata in local logs. The OTP is never logged.
         Log::info('StubOtpDeliveryProvider: OTP delivery simulated', [
             'channel'        => $channelType,
             'correlation_id' => $correlationId,
-            'dev_code'       => $otp, // renamed to bypass SensitiveDataProcessor; non-prod only
+            'delivery_ref'   => 'stubbed',
         ]);
 
         return new OtpDeliveryResult(

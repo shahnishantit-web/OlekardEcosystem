@@ -6,7 +6,7 @@ OleKard customer Flutter application.
 
 The app does not select an API host in Dart code. Supply `API_BASE_URL` at build/run time with a Flutter config file or `--dart-define`.
 
-Run the Flutter Web preview against the local API:
+Run the Flutter Web preview against the POC API:
 
 ```powershell
 flutter run -d chrome --dart-define-from-file=config/local.web.json
@@ -19,7 +19,7 @@ flutter run --dart-define-from-file=config/local.android-emulator.json
 flutter build apk --debug --dart-define-from-file=config/local.android-emulator.json
 ```
 
-For another environment or a physical device, provide a config file with a reachable API origin, or pass `--dart-define=API_BASE_URL=<api-origin>`. Do not put credentials in these config files.
+The Android device and emulator config files also point to the POC API. For another environment, provide a config file with a reachable API origin, or pass `--dart-define=API_BASE_URL=<api-origin>`. Do not put credentials in these config files.
 
 ## Getting Started
 

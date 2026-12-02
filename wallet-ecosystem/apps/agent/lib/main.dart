@@ -103,7 +103,7 @@ class _AgentAppState extends ConsumerState<AgentApp> {
     final router = ref.watch(routerProvider);
 
     return MaterialApp.router(
-      title: 'Agent Portal',
+      title: 'OleKard Agent',
       theme: AppTheme.light,
       darkTheme: AppTheme.dark,
       themeMode: ThemeMode.system,

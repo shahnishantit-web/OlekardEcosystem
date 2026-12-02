@@ -5,6 +5,7 @@ class CustomerRegistrationRequestDto {
   final String lastName;
   final String phoneNumber;
   final String nationalId;
+  final String idType;
   final String? email;
 
   const CustomerRegistrationRequestDto({
@@ -12,6 +13,7 @@ class CustomerRegistrationRequestDto {
     required this.lastName,
     required this.phoneNumber,
     required this.nationalId,
+    required this.idType,
     this.email,
   });
 
@@ -19,8 +21,9 @@ class CustomerRegistrationRequestDto {
       CustomerRegistrationRequestDto(
         firstName: p.firstName,
         lastName: p.lastName,
-        phoneNumber: p.phoneNumber,
+        phoneNumber: p.normalizedPhoneNumber,
         nationalId: p.nationalId,
+        idType: p.idType,
         email: p.email,
       );
 
@@ -28,7 +31,7 @@ class CustomerRegistrationRequestDto {
         'first_name': firstName,
         'last_name': lastName,
         'phone': phoneNumber,
-        'id_type': 'national_id',
+        'id_type': idType,
         'id_number': nationalId,
         if (email != null) 'email': email,
       };
@@ -39,12 +42,14 @@ class RegistrationResultDto {
   final String phone;
   final String status;
   final String customerName;
+  final String? temporaryPin;
 
   const RegistrationResultDto({
     required this.customerId,
     required this.phone,
     required this.status,
     required this.customerName,
+    this.temporaryPin,
   });
 
   factory RegistrationResultDto.fromJson(Map<String, dynamic> json) {
@@ -54,6 +59,7 @@ class RegistrationResultDto {
       status: json['status'] as String,
       customerName:
           '${json['first_name'] ?? ''} ${json['last_name'] ?? ''}'.trim(),
+      temporaryPin: json['temporary_pin'] as String?,
     );
   }
 
@@ -62,5 +68,6 @@ class RegistrationResultDto {
         phone: phone,
         status: status,
         customerName: customerName,
+        temporaryPin: temporaryPin,
       );
 }

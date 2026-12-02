@@ -43,11 +43,24 @@ class AuthRepositoryImpl implements AuthRepository {
 
   @override
   Future<void> logout() async {
+    // Remove local credentials before making the best-effort server request.
+    // The app must remain signed out even if the API is offline or slow.
+    final accessToken = await _storage.getAccessToken();
+    await _storage.clearAuthTokens();
+    AuthInterceptor.clearCachedTokens();
+
+    if (accessToken == null || accessToken.isEmpty) return;
+
     try {
-      await _dio.post<void>('/v1/auth/logout');
-    } finally {
-      await _storage.clearAuthTokens();
-      AuthInterceptor.clearCachedTokens();
+      await _dio.post<void>(
+        '/v1/auth/logout',
+        options: Options(
+          headers: {'Authorization': 'Bearer $accessToken'},
+        ),
+      );
+    } catch (_) {
+      // Local sign-out is authoritative for this device; server revocation is
+      // best-effort when connectivity is unavailable.
     }
   }
 

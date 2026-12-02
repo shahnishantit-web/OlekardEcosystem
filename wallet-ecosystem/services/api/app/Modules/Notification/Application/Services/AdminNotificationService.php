@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace App\Modules\Notification\Application\Services;
 
 use App\Modules\Notification\Domain\DTO\CreateNotificationCommand;
+use App\Modules\Notification\Domain\Enums\NotificationCategory;
 use App\Modules\Notification\Infrastructure\Models\NotificationDeliveryModel;
 use App\Modules\Notification\Infrastructure\Models\NotificationTemplateModel;
 use App\Modules\Platform\Domain\Contracts\AuditServiceInterface;
 use App\Modules\Platform\Domain\ValueObjects\AuditEventData;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Crypt;
 use Ramsey\Uuid\Uuid;
 
 final class AdminNotificationService
@@ -55,8 +57,17 @@ final class AdminNotificationService
         });
     }
 
-    public function log(array $filters): array
+    public function log(array $filters, bool $canViewMessageContent = false): array
     {
+        $pocPreviewEnabled = (bool) config('notification_audit.poc_auth_message_preview_enabled', false)
+            && ! app()->environment('production');
+        if ($pocPreviewEnabled) {
+            DB::connection('notification')->table('notification.notifications')
+                ->whereNotNull('poc_content_ciphertext')
+                ->where('poc_content_expires_at', '<=', now())
+                ->update(['poc_content_ciphertext' => null, 'poc_content_expires_at' => null]);
+        }
+
         $query = NotificationDeliveryModel::query()->with('notification')->orderByDesc('created_at')->orderByDesc('id');
         if (! empty($filters['channel'])) {
             $query->where('channel', $filters['channel']);
@@ -75,8 +86,51 @@ final class AdminNotificationService
         }
         $page = $query->paginate(25, ['*'], 'page', $filters['page'] ?? 1);
 
-        return ['data' => array_map(static fn ($d) => ['id' => $d->id, 'recipient' => $d->notification?->recipient_id, 'channel' => $d->channel->value, 'event' => $d->notification?->source_event_type,
-            'status' => $d->status->value, 'timestamp' => $d->created_at?->toIso8601String(), 'last_attempt_at' => $d->last_attempt_at?->toIso8601String(), 'attempt_count' => $d->attempt_count], $page->items()),
+        return ['data' => array_map(static function ($d) use ($canViewMessageContent, $pocPreviewEnabled): array {
+            $notification = $d->notification;
+            $category = $notification?->category;
+            $isSecurity = $category instanceof NotificationCategory
+                ? $category === NotificationCategory::Security
+                : $category === NotificationCategory::Security->value;
+            // Security notification bodies are restricted to platform administrators.
+            // POC codes are retained only in a short-lived encrypted preview field.
+            $contentRedacted = $notification !== null
+                && $isSecurity
+                && ! $canViewMessageContent;
+            $pocPreview = null;
+            if ($canViewMessageContent && $pocPreviewEnabled
+                && $notification?->poc_content_ciphertext !== null
+                && $notification->poc_content_expires_at?->isFuture()) {
+                try {
+                    $decoded = json_decode(Crypt::decryptString($notification->poc_content_ciphertext), true, 512, JSON_THROW_ON_ERROR);
+                    $pocPreview = is_array($decoded) ? $decoded : null;
+                } catch (\Throwable) {
+                    $pocPreview = null;
+                }
+            }
+
+            return [
+                'id' => $d->id,
+                'notification_id' => $notification?->id,
+                'recipient' => $notification?->recipient_label ?? $notification?->recipient_id ?? 'Not linked to an account',
+                'channel' => $d->channel->value,
+                'event' => $notification?->notification_type ?? $notification?->source_event_type,
+                'correlation_id' => $notification?->correlation_id,
+                'status' => $d->status->value,
+                'timestamp' => $d->created_at?->toIso8601String(),
+                'last_attempt_at' => $d->last_attempt_at?->toIso8601String(),
+                'attempt_count' => $d->attempt_count,
+                'provider_reference' => $d->provider_ref,
+                'subject' => $contentRedacted ? null : ($pocPreview['subject'] ?? $notification?->subject),
+                'body' => $contentRedacted ? null : ($pocPreview['body'] ?? $notification?->body),
+                'content_redacted' => $contentRedacted,
+                'poc_preview' => $pocPreview !== null,
+                'message_preview_label' => $pocPreview['label'] ?? null,
+                'poc_preview_expires_at' => $pocPreview !== null ? $notification?->poc_content_expires_at?->toIso8601String() : null,
+                'error_code' => $d->error_code,
+                'error_message' => $d->error_message,
+            ];
+        }, $page->items()),
             'meta' => ['current_page' => $page->currentPage(), 'last_page' => $page->lastPage(), 'total' => $page->total()]];
     }
 
@@ -85,6 +139,7 @@ final class AdminNotificationService
         return DB::connection('notification')->transaction(function () use ($id, $actor, $correlation): array {
             DB::connection('notification')->select('SELECT pg_advisory_xact_lock(hashtextextended(?, 0))', ['notification-delivery:'.$id]);
             $delivery = NotificationDeliveryModel::whereKey($id)->lockForUpdate()->firstOrFail();
+            abort_unless($delivery->channel->value !== 'system', 409, 'System delivery records cannot be retried.');
             abort_unless(in_array($delivery->status->value, ['failed', 'permanently_failed'], true), 409, 'Only failed deliveries can be retried.');
             $delivery->status = 'queued';
             $delivery->next_retry_at = null;

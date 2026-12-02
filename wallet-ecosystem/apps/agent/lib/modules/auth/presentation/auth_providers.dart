@@ -111,9 +111,20 @@ class AuthNotifier extends StateNotifier<AuthState> {
 
   Future<void> logout() async {
     _authOperationGeneration++;
-    await _repository.logout();
     SessionEventBus.instance.fireLogout();
     state = const AuthState(status: AuthStateEnum.unauthenticated);
+    try {
+      await _repository.logout();
+    } catch (_) {
+      // A failed or unreachable logout endpoint must not keep the agent signed in.
+    } finally {
+      try {
+        await _storage.clearAuthTokens();
+      } catch (_) {
+        // The router has already moved to the signed-out state.
+      }
+      AuthInterceptor.clearCachedTokens();
+    }
   }
 
   /// Alias for [logout] — used by ProfileScreen.

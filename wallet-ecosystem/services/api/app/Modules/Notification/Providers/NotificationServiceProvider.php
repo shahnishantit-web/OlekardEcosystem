@@ -11,6 +11,8 @@ use App\Modules\Identity\Domain\Contracts\IdentityModuleContract;
 use App\Modules\Identity\Domain\Events\DeviceSuspiciousDetectedEvent;
 use App\Modules\Identity\Domain\Events\NewDeviceDetectedEvent;
 use App\Modules\Identity\Domain\Events\PinChangedEvent;
+use App\Modules\Identity\Domain\Events\PinCreatedEvent;
+use App\Modules\Identity\Domain\Events\PinResetEvent;
 use App\Modules\Notification\Application\Listeners\AccountFrozenAmlListener;
 use App\Modules\Notification\Application\Listeners\BillPaymentCompletedListener;
 use App\Modules\Notification\Application\Listeners\CommissionCreditedListener;
@@ -101,6 +103,8 @@ final class NotificationServiceProvider extends ServiceProvider
         // Security events — all handled by SecurityAlertListener
         Event::listen(NewDeviceDetectedEvent::class, SecurityAlertListener::class);
         Event::listen(PinChangedEvent::class, SecurityAlertListener::class);
+        Event::listen(PinCreatedEvent::class, SecurityAlertListener::class);
+        Event::listen(PinResetEvent::class, SecurityAlertListener::class);
         Event::listen(DeviceSuspiciousDetectedEvent::class, SecurityAlertListener::class);
     }
 

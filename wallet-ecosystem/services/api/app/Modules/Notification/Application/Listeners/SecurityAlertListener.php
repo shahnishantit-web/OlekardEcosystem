@@ -7,6 +7,8 @@ namespace App\Modules\Notification\Application\Listeners;
 use App\Modules\Identity\Domain\Events\DeviceSuspiciousDetectedEvent;
 use App\Modules\Identity\Domain\Events\NewDeviceDetectedEvent;
 use App\Modules\Identity\Domain\Events\PinChangedEvent;
+use App\Modules\Identity\Domain\Events\PinCreatedEvent;
+use App\Modules\Identity\Domain\Events\PinResetEvent;
 use App\Modules\Notification\Application\Services\NotificationService;
 use App\Modules\Notification\Domain\DTO\CreateNotificationCommand;
 use App\Modules\Notification\Domain\Enums\NotificationCategory;
@@ -38,6 +40,10 @@ final class SecurityAlertListener implements ShouldQueue
             $this->handleNewDevice($event);
         } elseif ($event instanceof PinChangedEvent) {
             $this->handlePinChanged($event);
+        } elseif ($event instanceof PinCreatedEvent) {
+            $this->handlePinLifecycle($event, 'security.pin_created');
+        } elseif ($event instanceof PinResetEvent) {
+            $this->handlePinLifecycle($event, 'security.pin_reset');
         } elseif ($event instanceof DeviceSuspiciousDetectedEvent) {
             $this->handleSuspiciousActivity($event);
         } else {
@@ -79,6 +85,20 @@ final class SecurityAlertListener implements ShouldQueue
                 'support_ref' => 'SUPPORT-' . strtoupper(substr($event->correlationId(), 0, 8)),
             ],
             correlationId:    $event->correlationId(),
+        ));
+    }
+
+    private function handlePinLifecycle(PinCreatedEvent|PinResetEvent $event, string $notificationType): void
+    {
+        $this->notificationService->createFromEvent(new CreateNotificationCommand(
+            sourceEventId: $event->correlationId(),
+            sourceEventType: $event::class,
+            notificationType: $notificationType,
+            category: NotificationCategory::Security,
+            mandatory: true,
+            recipientId: $event->aggregateId(),
+            variables: ['occurred_at' => now()->toIso8601String()],
+            correlationId: $event->correlationId(),
         ));
     }
 

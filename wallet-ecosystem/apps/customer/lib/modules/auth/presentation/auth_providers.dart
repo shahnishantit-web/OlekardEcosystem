@@ -31,6 +31,7 @@ class AuthState {
   final String? otpReference;
   final String? challengeToken;
   final String? registrationToken;
+  final bool mustChangePin;
 
   const AuthState({
     required this.status,
@@ -39,6 +40,7 @@ class AuthState {
     this.otpReference,
     this.challengeToken,
     this.registrationToken,
+    this.mustChangePin = false,
   });
 
   bool get isAuthenticated => status == AuthStateEnum.authenticated;
@@ -50,6 +52,7 @@ class AuthState {
     String? otpReference,
     String? challengeToken,
     String? registrationToken,
+    bool? mustChangePin,
   }) =>
       AuthState(
         status: status ?? this.status,
@@ -58,6 +61,7 @@ class AuthState {
         otpReference: otpReference ?? this.otpReference,
         challengeToken: challengeToken ?? this.challengeToken,
         registrationToken: registrationToken ?? this.registrationToken,
+        mustChangePin: mustChangePin ?? this.mustChangePin,
       );
 }
 
@@ -103,8 +107,12 @@ class AuthNotifier extends StateNotifier<AuthState> {
   Future<void> checkAuthState() async {
     const storage = SecureStorageService();
     final token = await storage.readAccessToken();
+    final mustChangePin = await storage.readPinChangeRequired();
     if (token != null) {
-      state = state.copyWith(status: AuthStateEnum.authenticated);
+      state = state.copyWith(
+        status: AuthStateEnum.authenticated,
+        mustChangePin: mustChangePin,
+      );
     } else {
       state = state.copyWith(status: AuthStateEnum.unauthenticated);
     }
@@ -189,9 +197,11 @@ class AuthNotifier extends StateNotifier<AuthState> {
       );
       const storage = SecureStorageService();
       await storage.writePinHash(localPinHash);
+      await storage.writePinChangeRequired(false);
       state = state.copyWith(
         status: AuthStateEnum.authenticated,
         customer: customer,
+        mustChangePin: false,
       );
       await _registerPushToken();
     } catch (e) {
@@ -246,9 +256,11 @@ class AuthNotifier extends StateNotifier<AuthState> {
       // successful authentication; a cached hash must never replace PIN input.
       final pinHash = await _pinService.hashPin(pin);
       await storage.writePinHash(pinHash);
+      await storage.writePinChangeRequired(customer.mustChangePin);
       state = state.copyWith(
         status: AuthStateEnum.authenticated,
         customer: customer,
+        mustChangePin: customer.mustChangePin,
       );
       await _registerPushToken();
     } catch (e) {
@@ -266,6 +278,11 @@ class AuthNotifier extends StateNotifier<AuthState> {
     SessionEventBus.instance.fireLogout();
     state = const AuthState(status: AuthStateEnum.unauthenticated);
     _ref.invalidateSelf();
+  }
+
+  Future<void> completeRequiredPinChange() async {
+    await const SecureStorageService().writePinChangeRequired(false);
+    state = state.copyWith(mustChangePin: false);
   }
 
   void requireReauth() {

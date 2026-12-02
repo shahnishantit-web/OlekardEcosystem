@@ -6,12 +6,14 @@ class AuthResponseDto {
   final String refreshToken;
   final int expiresIn;
   final Map<String, dynamic> customerData;
+  final bool mustChangePin;
 
   const AuthResponseDto({
     required this.accessToken,
     required this.refreshToken,
     required this.expiresIn,
     required this.customerData,
+    this.mustChangePin = false,
   });
 
   factory AuthResponseDto.fromJson(Map<String, dynamic> json) {
@@ -20,6 +22,7 @@ class AuthResponseDto {
       refreshToken: json['refresh_token'] as String,
       expiresIn: json['expires_in'] as int,
       customerData: json['customer'] as Map<String, dynamic>,
+      mustChangePin: json['must_change_pin'] == true,
     );
   }
 
@@ -45,6 +48,7 @@ class AuthResponseDto {
       kycStatus: kycStatus,
       locale: customerData['locale'] as String? ?? 'en',
       createdAt: DateTime.parse(customerData['created_at'] as String),
+      mustChangePin: mustChangePin,
     );
   }
 }

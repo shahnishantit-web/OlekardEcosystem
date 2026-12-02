@@ -2,6 +2,7 @@ import 'package:wallet_agent/modules/customer_onboarding/domain/entities/custome
 
 abstract class CustomerOnboardingRepository {
   Future<RegistrationResult> registerCustomer(CustomerProfile profile);
+  Future<List<CustomerSearchResult>> searchCustomers(String query);
   Future<void> initiateKyc(String customerId);
   Future<CustomerStatus> getCustomerStatus(String customerId);
 }
@@ -23,5 +24,10 @@ class CustomerStatus {
 
   bool get isKycVerified => kycStatus == 'verified';
   bool get isKycPending =>
-      kycStatus == 'pending' || kycStatus == 'under_review';
+      kycStatus == 'pending' ||
+      kycStatus == 'initiated' ||
+      kycStatus == 'documents_submitted' ||
+      kycStatus == 'under_review';
+  bool get needsCustomerAction =>
+      kycStatus == 'rejected' || kycStatus == 'needs_info';
 }

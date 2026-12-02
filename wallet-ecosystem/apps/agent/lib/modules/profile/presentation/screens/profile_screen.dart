@@ -33,8 +33,8 @@ class ProfileScreen extends ConsumerWidget {
                           Text(agent.fullName, style: AppTypography.titleLarge),
                           const SizedBox(height: AppSpacing.xs),
                           Text(agent.phoneNumber,
-                              style: AppTypography.bodyMedium.copyWith(
-                                  color: AppColors.onSurfaceVariant)),
+                              style: AppTypography.bodyMedium
+                                  .copyWith(color: AppColors.onSurfaceVariant)),
                           if (agent.email != null)
                             Text(agent.email!,
                                 style: AppTypography.bodyMedium.copyWith(
@@ -76,22 +76,24 @@ class ProfileScreen extends ConsumerWidget {
   Future<void> _confirmSignOut(BuildContext context, WidgetRef ref) async {
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (_) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         title: const Text('Sign Out'),
         content: const Text('Are you sure you want to sign out?'),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => Navigator.of(dialogContext).pop(false),
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
             child: const Text('Sign Out'),
           ),
         ],
       ),
     );
     if (confirmed == true) {
+      // The auth-state listener redirects to /login. Avoid a second imperative
+      // navigation here, which can race GoRouter while it replaces the shell.
       await ref.read(authNotifierProvider.notifier).signOut();
     }
   }

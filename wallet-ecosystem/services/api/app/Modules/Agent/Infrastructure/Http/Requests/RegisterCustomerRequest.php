@@ -21,6 +21,7 @@ final class RegisterCustomerRequest extends FormRequest
             'last_name'  => ['required', 'string', 'max:100'],
             'id_type'    => ['required', 'string', 'in:national_id,passport'],
             'id_number'  => ['required', 'string', 'max:50'],
+            'email'      => ['nullable', 'email:rfc', 'max:255'],
         ];
     }
 }

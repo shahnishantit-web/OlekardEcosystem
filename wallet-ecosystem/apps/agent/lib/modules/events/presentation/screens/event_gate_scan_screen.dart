@@ -643,6 +643,48 @@ class _EventGateScanScreenState extends ConsumerState<EventGateScanScreen> {
                           MobileScanner(
                             controller: _scanner,
                             onDetect: _onDetected,
+                            errorBuilder: (context, error, child) => ColoredBox(
+                              color: AppColors.background,
+                              child: Center(
+                                child: Padding(
+                                  padding: const EdgeInsets.all(AppSpacing.md),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Icon(
+                                        Icons.no_photography_outlined,
+                                        size: 34,
+                                        color: AppColors.warning,
+                                      ),
+                                      const SizedBox(height: AppSpacing.xs),
+                                      const Text(
+                                        'Camera scanner unavailable',
+                                        textAlign: TextAlign.center,
+                                        style: AppTypography.titleMedium,
+                                      ),
+                                      const SizedBox(height: AppSpacing.xs),
+                                      Text(
+                                        'Allow camera access in device settings, or enter the ticket credential manually.',
+                                        textAlign: TextAlign.center,
+                                        style: AppTypography.bodySmall.copyWith(
+                                          color: AppColors.textSecondary,
+                                        ),
+                                      ),
+                                      const SizedBox(height: AppSpacing.xs),
+                                      TextButton.icon(
+                                        onPressed: () => setState(() {
+                                          _manualCredentialExpanded = true;
+                                          _inputError = null;
+                                        }),
+                                        icon:
+                                            const Icon(Icons.keyboard_outlined),
+                                        label: const Text('Enter credential'),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
                           ),
                           Positioned(
                             left: AppSpacing.sm,

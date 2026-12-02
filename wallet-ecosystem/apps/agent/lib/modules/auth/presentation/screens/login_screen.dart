@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:wallet_agent/core/security/biometric_service.dart';
@@ -12,6 +13,7 @@ import 'package:wallet_agent/shared/widgets/primary_button.dart';
 import 'package:wallet_agent/modules/auth/presentation/auth_providers.dart';
 
 final _biometricServiceProvider = Provider((_) => BiometricService());
+const _apiBaseUrl = String.fromEnvironment('API_BASE_URL');
 
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
@@ -50,8 +52,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       // The server verifies the raw PIN. A client-side bcrypt hash cannot be
       // replayed as authentication evidence; biometric session recovery needs
       // a separate Identity refresh contract.
-      final pinHash =
-          await ref.read(secureStorageServiceProvider).getPinHash();
+      final pinHash = await ref.read(secureStorageServiceProvider).getPinHash();
       if (pinHash != null && mounted) {
         setState(() => _errorMessage = 'Enter your PIN to continue.');
       }
@@ -72,7 +73,21 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       setState(() => _errorMessage = 'Enter your 6-digit PIN.');
       return;
     }
+    if (_apiBaseUrl.trim().isEmpty) {
+      setState(() {
+        _errorMessage =
+            'Agent service is not configured. Launch with the local API config.';
+      });
+      return;
+    }
     _submitLogin(pin: _enteredPin);
+  }
+
+  String? _normalizedPhone() {
+    var digits = _phoneController.text.replaceAll(RegExp(r'\D'), '');
+    if (digits.startsWith('267')) digits = digits.substring(3);
+    if (digits.length != 8) return null;
+    return '+267$digits';
   }
 
   Future<void> _submitLogin({required String pin}) async {
@@ -85,7 +100,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     });
     try {
       await ref.read(authNotifierProvider.notifier).login(
-            phone: _phoneController.text.trim(),
+            phone: _normalizedPhone()!,
             pin: pin,
           );
       if (mounted) context.go('/dashboard');
@@ -95,17 +110,26 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       if (statusCode == 423) {
         final unlockAt = data?['unlock_at'] as String?;
         setState(() {
-          _lockoutUntil =
-              unlockAt != null ? DateTime.parse(unlockAt) : null;
+          _lockoutUntil = unlockAt != null ? DateTime.parse(unlockAt) : null;
           _errorMessage =
               data?['message'] as String? ?? 'Account locked. Try again later.';
         });
-      } else {
+      } else if (e.response == null) {
+        setState(() {
+          _errorMessage =
+              'Unable to reach the Agent service. Check the API address and connection.';
+        });
+      } else if (statusCode == 401 || statusCode == 422) {
         final remaining = data?['attempts_remaining'] as int?;
         setState(() {
           _errorMessage = remaining != null && remaining < 3
               ? 'Incorrect PIN — $remaining attempts remaining.'
               : 'Invalid phone or PIN.';
+        });
+      } else {
+        setState(() {
+          _errorMessage =
+              'Agent service returned an error. Please retry shortly.';
         });
       }
     } finally {
@@ -130,9 +154,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     children: [
                       const SizedBox(height: AppSpacing.xl),
                       Center(
-                        child: Image.asset(
-                          'assets/branding/olekard-logo.png',
-                          semanticLabel: 'OleKard',
+                        child: SvgPicture.asset(
+                          'assets/branding/olekard-agent.svg',
+                          semanticsLabel: 'OleKard Agent',
                           width: 210,
                           height: 58,
                           fit: BoxFit.contain,
@@ -141,8 +165,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       const SizedBox(height: AppSpacing.md),
                       Text(
                         'Agent Login',
-                        style:
-                            Theme.of(context).textTheme.displayMedium,
+                        style: Theme.of(context).textTheme.displayMedium,
                       ),
                       const SizedBox(height: AppSpacing.xs),
                       Text(
@@ -158,16 +181,22 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         decoration: const InputDecoration(
                           labelText: 'Phone Number',
                           prefixIcon: Icon(Icons.phone),
-                          hintText: '+267 XX XXX XXX',
+                          prefixText: '+267 ',
+                          hintText: '71000002',
                         ),
                         onChanged: (_) => setState(() {
                           _errorMessage = null;
                           _lockoutUntil = null;
                         }),
-                        validator: (v) =>
-                            (v == null || v.trim().isEmpty)
-                                ? 'Phone number is required'
-                                : null,
+                        validator: (v) {
+                          if (v == null || v.trim().isEmpty) {
+                            return 'Phone number is required';
+                          }
+                          if (_normalizedPhone() == null) {
+                            return 'Enter an 8-digit Botswana phone number';
+                          }
+                          return null;
+                        },
                       ),
                       const SizedBox(height: AppSpacing.xl),
                       const Text(
@@ -184,8 +213,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       ),
                       if (_lockoutUntil != null)
                         Padding(
-                          padding:
-                              const EdgeInsets.only(top: AppSpacing.sm),
+                          padding: const EdgeInsets.only(top: AppSpacing.sm),
                           child: Text(
                             'Locked until ${_lockoutUntil!.toLocal()}',
                             style: const TextStyle(

@@ -66,13 +66,27 @@ ENV XDEBUG_MODE=coverage
 # Lean production image; no dev tools or Xdebug
 FROM base AS prod
 
-RUN chown -R www-data:www-data /var/www/html/storage \
+RUN apk add --no-cache --virtual .redis-build-deps $PHPIZE_DEPS \
+    && pecl install redis \
+    && docker-php-ext-enable redis \
+    && apk del .redis-build-deps \
+    && php --ri redis
+
+RUN mkdir -p /var/www/html/bootstrap/cache /var/www/html/storage/framework/cache/data /var/www/html/storage/framework/sessions /var/www/html/storage/framework/views /var/www/html/storage/logs \
+    && chown -R www-data:www-data /var/www/html/storage \
     && chown -R www-data:www-data /var/www/html/bootstrap/cache
+
+RUN mkdir -p /var/www/html/bootstrap/cache \
+             /var/www/html/storage/framework/cache/data \
+             /var/www/html/storage/framework/sessions \
+             /var/www/html/storage/framework/views \
+             /var/www/html/storage/logs \
+    && chown -R www-data:www-data /var/www/html/storage /var/www/html/bootstrap/cache    
 
 EXPOSE 8080
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
-    CMD curl -f http://localhost:8000/health || exit 1
+    CMD curl -f http://120.0.0.1:8000/health || exit 1
 
 USER www-data
 

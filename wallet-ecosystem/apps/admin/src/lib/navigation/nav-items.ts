@@ -68,7 +68,15 @@ export const NAV_SECTIONS: NavSection[] = [
   {
     title: 'Workspace',
     items: [
-      { href: '/dashboard', label: 'Overview', icon: LayoutDashboard, requiredPermission: 'adminapp.dashboard.operational' },
+      { href: '/dashboard', label: 'Overview', icon: LayoutDashboard, requiredPermissions: [
+        'adminapp.dashboard.operational', 'admin.read', 'adminapp.users.read',
+        'adminapp.kyc.review', 'adminapp.agents.manage', 'adminapp.wallets.read',
+        'adminapp.transactions.read', 'events.event.create', 'events.event.read',
+        'events.event.review', 'events.event.publish', 'organisation.registry.read',
+        'organisation.registry.request', 'organisation.registry.review',
+        'organisation.registry.approve', 'community.funeral.manage',
+        'community.funeral.review', 'community.funeral.report',
+      ] },
       {
         kind: 'group', label: 'Dashboards', icon: TrendingUp, items: [
           { href: '/financial-dashboard', label: 'Financial Dashboard', icon: TrendingUp, requiredPermission: 'adminapp.dashboard.financial' },

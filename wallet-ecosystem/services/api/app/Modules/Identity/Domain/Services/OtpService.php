@@ -12,7 +12,9 @@ use App\Modules\Identity\Domain\Exceptions\OtpRateLimitException;
 use App\Modules\Identity\Domain\ValueObjects\OtpChallengeType;
 use App\Modules\Identity\Infrastructure\Cache\IdentityRedisKeys;
 use App\Modules\Identity\Infrastructure\Models\OtpChallenge;
+use App\Modules\Notification\Application\Services\NotificationAuditLogService;
 use Illuminate\Support\Facades\Redis;
+use Illuminate\Support\Facades\Log;
 
 final class OtpService implements OtpServiceContract
 {
@@ -21,11 +23,12 @@ final class OtpService implements OtpServiceContract
         private readonly OtpDeliveryContract $delivery,
         private readonly ConfigurationSecurityService $config,
         private readonly IdentityMetrics $metrics,
+        private readonly NotificationAuditLogService $notificationAudit,
     ) {}
 
     /**
      * Generate a new OTP challenge, invalidating any existing pending challenge of the same type.
-     * OTP plaintext is delivered to the destination and then discarded — never stored, logged, or returned.
+     * POC previews may retain an encrypted, expiring copy when explicitly enabled outside production.
      */
     public function generate(
         string $identifier,
@@ -55,7 +58,13 @@ final class OtpService implements OtpServiceContract
         ]);
 
         $channelType = $this->resolveChannelType($identifier);
-        $this->delivery->deliver($identifier, $plainOtp, $channelType, $correlationId);
+        try {
+            $deliveryResult = $this->delivery->deliver($identifier, $plainOtp, $channelType, $correlationId);
+        } catch (\Throwable $exception) {
+            $this->writeOtpAudit($identifier, $userId, $challengeType->value, $channelType, $correlationId, null, failed: true, demoCode: $plainOtp);
+            throw $exception;
+        }
+        $this->writeOtpAudit($identifier, $userId, $challengeType->value, $channelType, $correlationId, $deliveryResult, demoCode: $plainOtp);
         $this->metrics->otpSent($channelType, $challengeType->value);
 
         // Plaintext OTP is no longer referenced after delivery
@@ -140,7 +149,13 @@ final class OtpService implements OtpServiceContract
         $updated = $this->challenges->updateForResend($challengeId, $otpHash, $newExpiry);
 
         $channelType = $this->resolveChannelType($challenge->identifier);
-        $this->delivery->deliver($challenge->identifier, $plainOtp, $channelType, $correlationId);
+        try {
+            $deliveryResult = $this->delivery->deliver($challenge->identifier, $plainOtp, $channelType, $correlationId);
+        } catch (\Throwable $exception) {
+            $this->writeOtpAudit($challenge->identifier, $challenge->user_id, $challenge->challenge_type, $channelType, $correlationId, null, failed: true, demoCode: $plainOtp);
+            throw $exception;
+        }
+        $this->writeOtpAudit($challenge->identifier, $challenge->user_id, $challenge->challenge_type, $channelType, $correlationId, $deliveryResult, demoCode: $plainOtp);
         $this->metrics->otpSent($channelType, $challenge->challenge_type);
 
         $this->incrementHourlySendCounter($challenge->identifier);
@@ -164,6 +179,22 @@ final class OtpService implements OtpServiceContract
     private function resolveChannelType(string $identifier): string
     {
         return str_contains($identifier, '@') ? 'email' : 'sms';
+    }
+
+    private function writeOtpAudit(string $identifier, ?string $userId, string $challengeType, string $channel, string $correlationId, ?\App\Modules\Identity\Domain\Contracts\OtpDeliveryResult $result, bool $failed = false, ?string $demoCode = null): void
+    {
+        try {
+            $this->notificationAudit->recordOtpAttempt($identifier, $userId, $challengeType, $channel, $correlationId, $result, $failed, $demoCode);
+        } catch (\Throwable $exception) {
+            // The notification store may be temporarily unavailable; keep authentication usable
+            // and emit only safe metadata so the missing audit write can be investigated.
+            Log::error('identity.otp.delivery_audit_failed', [
+                'challenge_type' => $challengeType,
+                'channel' => $channel,
+                'correlation_id' => $correlationId,
+                'exception_class' => $exception::class,
+            ]);
+        }
     }
 
     private function enforceHourlySendLimit(string $identifier): void

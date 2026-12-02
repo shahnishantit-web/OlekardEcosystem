@@ -49,7 +49,8 @@ function periodFromParam(param: string | null): MetricChartPeriod {
 }
 
 export function AdminDashboardPage() {
-  const { authenticatedClient, isAuthenticated } = useAuth();
+  const { authenticatedClient, isAuthenticated, hasPermission } = useAuth();
+  const isPlatformAdmin = hasPermission('admin.read') || hasPermission('adminapp.*');
   const searchParams = useSearchParams();
   const router = useRouter();
   const [period, setPeriod] = useState<MetricChartPeriod>(() =>
@@ -106,11 +107,12 @@ export function AdminDashboardPage() {
   }, [authenticatedClient]);
 
   useEffect(() => {
+    if (!isPlatformAdmin) return;
     void fetchUsers();
     void fetchWallets();
     void fetchTx();
     void fetchKyc();
-  }, [fetchUsers, fetchWallets, fetchTx, fetchKyc]);
+  }, [isPlatformAdmin, fetchUsers, fetchWallets, fetchTx, fetchKyc]);
 
   function handlePeriodChange(value: MetricChartPeriod) {
     setPeriod(value);
@@ -123,7 +125,7 @@ export function AdminDashboardPage() {
     return (
       <ErrorState
         title="Unauthorized"
-        message="You must be signed in as an administrator to view the dashboard."
+        message="Sign in to view the dashboard available to your account."
       />
     );
   }
@@ -136,12 +138,16 @@ export function AdminDashboardPage() {
           <p className="text-xs font-semibold uppercase tracking-widest text-text-secondary/60 mb-1">
             OPERATIONS / DASHBOARD
           </p>
-          <h1 className="text-2xl font-bold text-text-primary">Business overview</h1>
+          <h1 className="text-2xl font-bold text-text-primary">
+            {isPlatformAdmin ? 'Business overview' : 'Your workspace'}
+          </h1>
           <p className="text-sm text-text-secondary mt-1">
-            Key metrics and activity across the OleKard ecosystem
+            {isPlatformAdmin
+              ? 'Key metrics and activity across the OleKard ecosystem'
+              : 'Your dashboard shows shortcuts for the modules assigned to your account.'}
           </p>
         </div>
-        <div className="flex items-center gap-3 shrink-0">
+        {isPlatformAdmin && <div className="flex items-center gap-3 shrink-0">
           <select
             value={period}
             onChange={(e) => handlePeriodChange(e.target.value as MetricChartPeriod)}
@@ -158,11 +164,11 @@ export function AdminDashboardPage() {
           >
             ↗ Export report
           </Link>
-        </div>
+        </div>}
       </div>
 
       {/* KPI grid — 2 cols on mobile, 4 cols on sm+ */}
-      <section aria-label="Key metrics" className="mb-4">
+      {isPlatformAdmin && <section aria-label="Key metrics" className="mb-4">
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
           <KpiCard
             label="Total Users"
@@ -193,17 +199,17 @@ export function AdminDashboardPage() {
             onRetry={fetchKyc}
           />
         </div>
-      </section>
+      </section>}
 
       {/* Chart + activity row */}
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.7fr)_minmax(270px,0.85fr)] gap-4 mb-4">
+      {isPlatformAdmin && <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.7fr)_minmax(270px,0.85fr)] gap-4 mb-4">
         <MetricChart period={period} />
         <ActivityFeed />
-      </div>
+      </div>}
 
       {/* Transactions + quick actions row */}
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.7fr)_minmax(270px,0.85fr)] gap-4">
-        <RecentTransactionsTable />
+      <div className={isPlatformAdmin ? 'grid grid-cols-1 lg:grid-cols-[minmax(0,1.7fr)_minmax(270px,0.85fr)] gap-4' : 'grid grid-cols-1 gap-4'}>
+        {isPlatformAdmin && <RecentTransactionsTable />}
         <QuickActionsPanel />
       </div>
     </PageContainer>

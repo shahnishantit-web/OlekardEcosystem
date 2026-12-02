@@ -43,9 +43,12 @@ final class AdminNotificationController extends Controller
 
     public function log(Request $request): JsonResponse
     {
-        $input = $request->validate(['channel' => 'sometimes|in:email,sms,push,in_app', 'status' => 'sometimes|in:sent,failed,bounced,queued,delivered,permanently_failed', 'from' => 'sometimes|date_format:Y-m-d', 'to' => ['sometimes', 'date_format:Y-m-d', ...($request->filled('from') ? ['after_or_equal:from'] : [])], 'page' => 'sometimes|integer|min:1|max:100000']);
+        $input = $request->validate(['channel' => 'sometimes|in:email,sms,push,in_app,system', 'status' => 'sometimes|in:sent,failed,bounced,queued,delivered,permanently_failed', 'from' => 'sometimes|date_format:Y-m-d', 'to' => ['sometimes', 'date_format:Y-m-d', ...($request->filled('from') ? ['after_or_equal:from'] : [])], 'page' => 'sometimes|integer|min:1|max:100000']);
+        $permissions = (array) $request->attributes->get('identity.permissions', []);
+        $canViewMessageContent = in_array('admin.read', $permissions, true)
+            || in_array('adminapp.*', $permissions, true);
 
-        return response()->json($this->service->log($input));
+        return response()->json($this->service->log($input, $canViewMessageContent));
     }
 
     public function retry(Request $request, string $id): JsonResponse

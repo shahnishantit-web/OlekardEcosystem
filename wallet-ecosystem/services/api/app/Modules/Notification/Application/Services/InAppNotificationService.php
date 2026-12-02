@@ -16,7 +16,7 @@ final class InAppNotificationService
         bool    $unreadOnly = false,
         ?string $category = null,
     ): LengthAwarePaginator {
-        $query = NotificationModel::where('recipient_id', $userId)
+        $query = NotificationModel::where('recipient_id', $userId)->where('audit_only', false)
             ->orderBy('created_at', 'desc');
 
         if ($unreadOnly) {
@@ -32,14 +32,14 @@ final class InAppNotificationService
 
     public function getUnreadCount(string $userId): int
     {
-        return NotificationModel::where('recipient_id', $userId)
+        return NotificationModel::where('recipient_id', $userId)->where('audit_only', false)
             ->whereNull('read_at')
             ->count();
     }
 
     public function markRead(string $userId, ?array $ids, bool $markAll): int
     {
-        $query = NotificationModel::where('recipient_id', $userId)
+        $query = NotificationModel::where('recipient_id', $userId)->where('audit_only', false)
             ->whereNull('read_at');
 
         if ($markAll) {
@@ -57,6 +57,7 @@ final class InAppNotificationService
     {
         return NotificationModel::where('id', $id)
             ->where('recipient_id', $userId)
+            ->where('audit_only', false)
             ->firstOrFail();
     }
 }

@@ -34,6 +34,25 @@ class CustomerOnboardingRepositoryImpl implements CustomerOnboardingRepository {
   }
 
   @override
+  Future<List<CustomerSearchResult>> searchCustomers(String query) async {
+    final response = await _dio.get<Map<String, dynamic>>(
+      '/v1/agents/$agentId/customers',
+      queryParameters: {'search': query, 'per_page': 50},
+    );
+    final rows = response.data?['data'] as List<dynamic>? ?? const [];
+    return rows.map((row) {
+      final data = row as Map<String, dynamic>;
+      return CustomerSearchResult(
+        customerId: data['id'] as String,
+        customerName:
+            '${data['first_name'] ?? ''} ${data['last_name'] ?? ''}'.trim(),
+        phoneNumber: data['phone'] as String? ?? '',
+        status: data['status'] as String? ?? 'unknown',
+      );
+    }).toList(growable: false);
+  }
+
+  @override
   Future<CustomerStatus> getCustomerStatus(String customerId) async {
     final response = await _dio.get<Map<String, dynamic>>(
       '/v1/agents/$agentId/customers/$customerId',

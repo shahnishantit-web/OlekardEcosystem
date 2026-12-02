@@ -16,6 +16,7 @@ use App\Modules\Identity\Domain\Events\UserRegisteredEvent;
 use App\Modules\Identity\Domain\Exceptions\IdentifierAlreadyRegisteredException;
 use App\Modules\Identity\Domain\Exceptions\OtpInvalidOrExpiredException;
 use App\Modules\Identity\Domain\ValueObjects\OtpChallengeType;
+use App\Modules\Identity\Domain\ValueObjects\CredentialType;
 use App\Modules\Identity\Infrastructure\Models\OtpChallenge;
 use App\Modules\Platform\Domain\Contracts\AuditServiceInterface;
 use App\Modules\Platform\Domain\Contracts\EventPublisherInterface;
@@ -98,6 +99,62 @@ final class RegistrationService
                 resourceId:    $user->id,
                 afterState:    ['status' => 'pending_verification', 'masked_identifier' => $maskedIdentifier],
                 ipAddress:     $cmd->ipHash,
+            ));
+
+            return $challenge;
+        });
+    }
+
+    /**
+     * Start phone verification for an account pre-created by an Agent.
+     * This deliberately accepts only uncredentialed pending_kyc customers with
+     * an Agent relationship; normal duplicate registrations remain rejected.
+     */
+    public function initiateAgentCustomerActivation(
+        string $mobileNumber,
+        string $correlationId,
+        string $ipHash,
+    ): OtpChallenge {
+        $user = $this->users->findByMobile($mobileNumber);
+        if ($user === null
+            || $user->actor_type !== 'CUSTOMER'
+            || $user->status !== 'pending_kyc'
+            || DB::connection('identity')->table('identity.credentials')
+                ->where('user_id', $user->id)
+                ->where('credential_type', CredentialType::PIN->value)
+                ->exists()
+            || ! DB::connection('platform')->table('agent.agent_customer_relationships')
+                ->where('customer_id', $user->id)
+                ->exists()) {
+            throw IdentifierAlreadyRegisteredException::make();
+        }
+
+        return DB::connection('platform')->transaction(function () use ($user, $mobileNumber, $correlationId, $ipHash): OtpChallenge {
+            $challenge = $this->otpService->generate(
+                identifier: $mobileNumber,
+                challengeType: OtpChallengeType::REGISTRATION,
+                userId: $user->id,
+                correlationId: $correlationId,
+            );
+
+            $this->events->publish(new RegistrationOtpRequestedEvent(
+                userId: $user->id,
+                actorId: null,
+                correlationId: $correlationId,
+                challengeId: $challenge->id,
+                channelType: 'sms',
+                maskedDestination: $this->maskIdentifier($mobileNumber),
+            ));
+
+            $this->audit->record(new AuditEventData(
+                action: 'identity.agent-customer.activation-otp-requested',
+                actorType: 'CUSTOMER',
+                resourceType: 'identity.user',
+                correlationId: $correlationId,
+                outcome: 'success',
+                resourceId: $user->id,
+                afterState: ['status' => 'pending_kyc', 'masked_identifier' => $this->maskIdentifier($mobileNumber)],
+                ipAddress: $ipHash,
             ));
 
             return $challenge;

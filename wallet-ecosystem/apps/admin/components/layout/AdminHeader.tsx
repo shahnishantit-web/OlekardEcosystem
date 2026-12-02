@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useRef, useEffect } from 'react';
-import { Bell, Search, ChevronDown, LogOut } from 'lucide-react';
+import { Bell, Search, ChevronDown, LogOut, RefreshCw } from 'lucide-react';
 import { Breadcrumbs } from './Breadcrumbs';
 import { useBreadcrumbs } from '@/lib/hooks/useBreadcrumbs';
 import { useAuth } from '@/lib/auth/context';
@@ -61,6 +61,16 @@ export function AdminHeader({ onSidebarToggle, sidebarCollapsed }: AdminHeaderPr
 
       {/* Right controls */}
       <div className="flex items-center gap-1 ml-auto shrink-0">
+        <button
+          type="button"
+          onClick={() => window.location.reload()}
+          aria-label="Refresh current page data"
+          title="Refresh current page data"
+          className="p-2 rounded-lg text-text-secondary hover:text-text-primary hover:bg-ok-hover-bg transition-colors"
+        >
+          <RefreshCw size={16} aria-hidden="true" />
+        </button>
+
         {/* Search */}
         <form
           action="/admin-portal/users"

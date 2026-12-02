@@ -6,7 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:wallet_agent/core/theme/design_tokens.dart';
 import 'package:wallet_agent/shared/widgets/offline_banner.dart';
 import 'package:wallet_agent/shared/widgets/primary_button.dart';
-import 'package:wallet_agent/modules/customer_onboarding/domain/repositories/customer_onboarding_repository.dart';
+import 'package:wallet_agent/modules/customer_onboarding/domain/entities/customer_profile.dart';
 import 'package:wallet_agent/modules/customer_onboarding/presentation/customer_onboarding_providers.dart';
 
 class CustomerLookupScreen extends ConsumerStatefulWidget {
@@ -20,8 +20,9 @@ class CustomerLookupScreen extends ConsumerStatefulWidget {
 class _CustomerLookupScreenState extends ConsumerState<CustomerLookupScreen> {
   final _searchController = TextEditingController();
   bool _isLoading = false;
+  bool _hasSearched = false;
   String? _errorMessage;
-  CustomerStatus? _result;
+  List<CustomerSearchResult> _results = const [];
 
   @override
   void dispose() {
@@ -31,22 +32,26 @@ class _CustomerLookupScreenState extends ConsumerState<CustomerLookupScreen> {
 
   Future<void> _search() async {
     final query = _searchController.text.trim();
-    if (query.isEmpty) return;
+    if (query.length < 3) {
+      setState(() => _errorMessage = 'Enter at least 3 characters to search.');
+      return;
+    }
     setState(() {
       _isLoading = true;
+      _hasSearched = true;
       _errorMessage = null;
-      _result = null;
+      _results = const [];
     });
     try {
-      // Search by phone returns a customer ID; use it to get status
-      final status = await ref
+      final results = await ref
           .read(customerOnboardingRepositoryProvider)
-          .getCustomerStatus(query);
-      setState(() => _result = status);
+          .searchCustomers(query);
+      if (mounted) setState(() => _results = results);
     } on DioException catch (e) {
+      if (!mounted) return;
       setState(() {
-        _errorMessage = e.response?.statusCode == 404
-            ? 'No customer found with this phone number.'
+        _errorMessage = e.response?.statusCode == 422
+            ? 'Enter at least 3 characters to search.'
             : 'Search failed. Please try again.';
       });
     } finally {
@@ -61,26 +66,26 @@ class _CustomerLookupScreenState extends ConsumerState<CustomerLookupScreen> {
       body: Column(
         children: [
           const OfflineBanner(),
-          Padding(
-            padding: const EdgeInsets.all(AppSpacing.md),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.all(AppSpacing.md),
               children: [
                 Semantics(
-                  label: 'Search customer by phone number',
+                  label: 'Search customer by phone number or name',
                   child: TextField(
                     controller: _searchController,
                     keyboardType: TextInputType.phone,
                     decoration: InputDecoration(
-                      labelText: 'Phone number',
-                      hintText: 'e.g. +267 71 234 567',
+                      labelText: 'Phone number or name',
+                      hintText: 'Search linked customers',
                       prefixIcon: const Icon(Icons.search),
                       suffixIcon: IconButton(
                         icon: const Icon(Icons.clear),
                         onPressed: () {
                           _searchController.clear();
                           setState(() {
-                            _result = null;
+                            _results = const [];
+                            _hasSearched = false;
                             _errorMessage = null;
                           });
                         },
@@ -101,13 +106,24 @@ class _CustomerLookupScreenState extends ConsumerState<CustomerLookupScreen> {
                   Text(_errorMessage!,
                       style: const TextStyle(color: AppColors.error)),
                 ],
-                if (_result != null) ...[
+                if (_results.isNotEmpty) ...[
                   const SizedBox(height: AppSpacing.lg),
-                  _CustomerResultCard(
-                    status: _result!,
-                    onViewDetails: () =>
-                        context.push('/customers/${_result!.customerId}/status'),
-                  ),
+                  Text('Customers (${_results.length})',
+                      style: AppTypography.titleMedium),
+                  const SizedBox(height: AppSpacing.sm),
+                  for (final customer in _results)
+                    _CustomerResultCard(
+                      customer: customer,
+                      onViewDetails: () => context
+                          .push('/customers/${customer.customerId}/status'),
+                    ),
+                ] else if (_hasSearched &&
+                    !_isLoading &&
+                    _errorMessage == null) ...[
+                  const SizedBox(height: AppSpacing.lg),
+                  Text('No linked customers match this search.',
+                      style: AppTypography.bodyMedium
+                          .copyWith(color: AppColors.onSurfaceVariant)),
                 ],
               ],
             ),
@@ -119,71 +135,55 @@ class _CustomerLookupScreenState extends ConsumerState<CustomerLookupScreen> {
 }
 
 class _CustomerResultCard extends StatelessWidget {
-  final CustomerStatus status;
+  final CustomerSearchResult customer;
   final VoidCallback onViewDetails;
 
   const _CustomerResultCard({
-    required this.status,
+    required this.customer,
     required this.onViewDetails,
   });
 
-  /// Returns "FirstName L." masking the full last name to initial only.
   String _maskedName(String fullName) {
     final parts = fullName.trim().split(RegExp(r'\s+'));
-    if (parts.length < 2) return parts.first;
-    final lastName = parts.last;
-    final firstName = parts.first;
-    return '$firstName ${lastName[0]}.';
+    if (parts.length < 2) return fullName;
+    return '${parts.first} ${parts.last[0]}.';
   }
 
-  /// Masks middle digits: "+26771234567" → "+267 71 *** 567".
   String _maskedPhone(String phone) {
     final digits = phone.replaceAll(RegExp(r'\D'), '');
     if (digits.length < 7) return '***';
     final prefix = phone.substring(0, phone.length - 7);
-    final last3 = digits.substring(digits.length - 3);
-    return '$prefix *** $last3';
+    return '$prefix *** ${digits.substring(digits.length - 3)}';
   }
 
   @override
   Widget build(BuildContext context) {
+    final active =
+        customer.status == 'active' || customer.status == 'kyc_verified';
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(AppSpacing.md),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(_maskedName(status.customerName), style: AppTypography.titleLarge),
+            Text(_maskedName(customer.customerName),
+                style: AppTypography.titleLarge),
             const SizedBox(height: AppSpacing.xs),
-            Text(
-              _maskedPhone(status.phoneNumber),
-              style: AppTypography.bodyMedium
-                  .copyWith(color: AppColors.onSurfaceVariant),
+            Text(_maskedPhone(customer.phoneNumber),
+                style: AppTypography.bodyMedium
+                    .copyWith(color: AppColors.onSurfaceVariant)),
+            const SizedBox(height: AppSpacing.sm),
+            Chip(
+              label: Text('Status: ${customer.status.replaceAll('_', ' ')}'),
+              backgroundColor: (active ? AppColors.success : AppColors.warning)
+                  .withValues(alpha: 0.1),
+              side: BorderSide(
+                  color: active ? AppColors.success : AppColors.warning),
             ),
             const SizedBox(height: AppSpacing.sm),
-            Row(
-              children: [
-                _StatusChip(
-                  label: 'Account: ${status.accountStatus}',
-                  color: status.accountStatus == 'active'
-                      ? AppColors.success
-                      : AppColors.warning,
-                ),
-                const SizedBox(width: AppSpacing.sm),
-                _StatusChip(
-                  label: 'KYC: ${status.kycStatus}',
-                  color: status.isKycVerified
-                      ? AppColors.success
-                      : status.isKycPending
-                          ? AppColors.warning
-                          : AppColors.error,
-                ),
-              ],
-            ),
-            const SizedBox(height: AppSpacing.md),
             OutlinedButton.icon(
               icon: const Icon(Icons.info_outline),
-              label: const Text('View Details'),
+              label: const Text('View onboarding status'),
               onPressed: onViewDetails,
               style: OutlinedButton.styleFrom(
                 minimumSize: const Size.fromHeight(AppSpacing.minTouchTarget),
@@ -192,24 +192,6 @@ class _CustomerResultCard extends StatelessWidget {
           ],
         ),
       ),
-    );
-  }
-}
-
-class _StatusChip extends StatelessWidget {
-  final String label;
-  final Color color;
-
-  const _StatusChip({required this.label, required this.color});
-
-  @override
-  Widget build(BuildContext context) {
-    return Chip(
-      label: Text(label,
-          style: AppTypography.labelSmall.copyWith(color: color)),
-      backgroundColor: color.withValues(alpha: 0.1),
-      side: BorderSide(color: color, width: 1),
-      padding: EdgeInsets.zero,
     );
   }
 }

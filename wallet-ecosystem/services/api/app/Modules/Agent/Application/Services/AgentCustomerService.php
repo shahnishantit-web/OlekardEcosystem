@@ -10,11 +10,14 @@ use App\Modules\Agent\Domain\Exceptions\KycAlreadyCompletedException;
 use App\Modules\Agent\Domain\Exceptions\SearchQueryTooShortException;
 use App\Modules\Agent\Domain\Exceptions\UnauthorizedCustomerAccessException;
 use App\Modules\Agent\Infrastructure\Models\AgentCustomerRelationshipModel;
+use App\Modules\Notification\Application\Services\NotificationAuditLogService;
 use App\Modules\Agent\Infrastructure\Models\AgentModel;
 use App\Modules\Platform\Domain\Contracts\ConfigurationServiceInterface;
 use App\Modules\Platform\Domain\Contracts\IdempotencyServiceInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\ValidationException;
 use Ramsey\Uuid\Uuid;
 
 final class AgentCustomerService
@@ -155,13 +158,25 @@ final class AgentCustomerService
             throw new UnauthorizedCustomerAccessException();
         }
 
-        $status = (string) $customer->customer_status;
+        $accountStatus = DB::connection('identity')
+            ->table('identity.users')
+            ->where('id', $customerId)
+            ->value('status') ?? (string) $customer->customer_status;
+
+        $latestKycStatus = DB::connection('kyc')
+            ->table('kyc.kyc_cases')
+            ->where('user_id', $customerId)
+            ->orderByDesc('created_at')
+            ->value('status');
+
         return [
             'id' => $customer->customer_id,
             'name' => trim($customer->first_name . ' ' . $customer->last_name),
             'phone' => $customer->mobile_number,
-            'account_status' => $status,
-            'kyc_status' => $status === 'kyc_verified' ? 'verified' : 'pending',
+            'account_status' => $accountStatus,
+            'kyc_status' => $customer->customer_status === 'kyc_verified'
+                ? 'verified'
+                : ($latestKycStatus ?? 'not_started'),
         ];
     }
 
@@ -177,6 +192,8 @@ final class AgentCustomerService
 
         $cached = $this->idempotency->findCompletedResponse($storeKey, $actorId);
         if ($cached !== null) {
+            // Temporary PINs are deliberately excluded from idempotency storage.
+            // A replay can confirm the account, but must never recover its secret.
             return array_merge(['_replay' => true], $cached['body'] ?? []);
         }
 
@@ -201,15 +218,64 @@ final class AgentCustomerService
             throw new DuplicatePhoneException();
         }
 
+        if (! empty($data['email']) && DB::connection('identity')->table('identity.users')->where('email', $data['email'])->exists()) {
+            $exception = ValidationException::withMessages(['email' => 'This email address is already registered.']);
+            $this->idempotency->recordFailure($lock, $exception);
+            throw $exception;
+        }
+
+        $customerRoleId = DB::connection('identity')
+            ->table('identity.roles')
+            ->where('slug', 'customer')
+            ->whereNull('deleted_at')
+            ->value('id');
+
+        if ($customerRoleId === null) {
+            throw new \RuntimeException('The customer role is not configured.');
+        }
+
         $customerId = Uuid::uuid7()->toString();
+        $temporaryPin = $this->generateTemporaryPin();
 
         DB::connection('identity')->table('identity.users')->insert([
             'id'            => $customerId,
             'mobile_number' => $data['phone'],
+            'email'         => $data['email'] ?? null,
             'status'        => 'pending_kyc',
+            'default_role_id' => $customerRoleId,
             'actor_type'    => 'CUSTOMER',
             'created_at'    => now(),
             'updated_at'    => now(),
+        ]);
+
+        // Create a one-time credential the customer can use to enter the app.
+        // Only the Argon2id hash is persisted; the raw PIN is returned on this
+        // response once and is never included in logs or the idempotency record.
+        DB::connection('identity')->table('identity.credentials')->insert([
+            'id'                   => Uuid::uuid7()->toString(),
+            'user_id'              => $customerId,
+            'credential_type'      => 'pin',
+            'credential_hash'      => Hash::driver('argon2id')->make($temporaryPin),
+            'status'               => 'temporary',
+            'failed_attempt_count' => 0,
+            'created_at'           => now(),
+            'updated_at'           => now(),
+        ]);
+
+        // Match the trusted customer-app fingerprint used by OTP registration,
+        // so first sign-in can proceed directly to the mandatory PIN change.
+        $deviceFingerprint = hash('sha256', 'mobile-customer-' . $data['phone']);
+        DB::connection('identity')->table('identity.devices')->insert([
+            'id'                  => Uuid::uuid7()->toString(),
+            'user_id'             => $customerId,
+            'device_fingerprint'  => $deviceFingerprint,
+            'device_name'         => 'Customer App (registered)',
+            'platform'            => 'mobile',
+            'status'              => 'trusted',
+            'trusted_at'          => now(),
+            'last_seen_at'        => now(),
+            'created_at'          => now(),
+            'updated_at'          => now(),
         ]);
 
         $result = DB::connection('platform')->transaction(function () use (
@@ -255,12 +321,37 @@ final class AgentCustomerService
                 'status'     => 'pending_kyc',
             ];
 
-            $this->idempotency->recordResponse($lock, 201, $response);
+            $this->idempotency->recordResponse($lock, 201, $response + [
+                'temporary_pin_issued' => true,
+            ]);
 
-            return $response;
+            return $response + ['temporary_pin' => $temporaryPin];
         });
 
+        if (isset($result['temporary_pin'])) {
+            try {
+                app(NotificationAuditLogService::class)->recordTemporaryPinIssued(
+                    $result['id'],
+                    $correlationId,
+                    (string) $result['temporary_pin'],
+                );
+            } catch (\Throwable $exception) {
+                // Registration has already committed and the PIN must not be logged.
+                \Illuminate\Support\Facades\Log::error('agent.customer.temporary_pin_audit_failed', [
+                    'customer_id' => $result['id'],
+                    'correlation_id' => $correlationId,
+                    'exception_class' => $exception::class,
+                ]);
+            }
+        }
+
         return $result;
+    }
+
+    private function generateTemporaryPin(): string
+    {
+        // Fixed temporary PIN requested for the current POC onboarding flow.
+        return '111111';
     }
 
     // T090 ————————————————————————————————————————————————

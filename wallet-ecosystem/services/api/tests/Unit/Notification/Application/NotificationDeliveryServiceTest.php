@@ -21,7 +21,7 @@ final class NotificationDeliveryServiceTest extends TestCase
 {
     use DatabaseTransactions;
 
-    public function test_marketing_opted_out_creates_no_delivery_rows_and_dispatches_no_jobs(): void
+    public function test_marketing_opted_out_is_logged_as_not_dispatched_and_dispatches_no_jobs(): void
     {
         Queue::fake();
 
@@ -48,9 +48,13 @@ final class NotificationDeliveryServiceTest extends TestCase
 
         $service->dispatchToChannels($notification);
 
-        $this->assertDatabaseMissing('notification.notification_deliveries', [
+        $this->assertDatabaseHas('notification.notification_deliveries', [
             'notification_id' => $notification->id,
-        ]);
+            'channel' => 'system',
+            'status' => 'failed',
+            'error_code' => 'NO_CHANNELS_ENABLED',
+        ], 'notification');
+        $this->assertSame(NotificationStatus::Failed, $notification->fresh()->status);
 
         Queue::assertNothingPushed();
     }

@@ -73,7 +73,7 @@ class _AgentLoginShell extends StatelessWidget {
               const SizedBox(height: 48),
               Text('OleKard Agent', style: theme.textTheme.headlineLarge),
               const SizedBox(height: 8),
-              Text('Agent portal sign in', style: theme.textTheme.bodyMedium),
+              Text('OleKard Agent sign in', style: theme.textTheme.bodyMedium),
               const SizedBox(height: 32),
               TextFormField(
                 decoration: const InputDecoration(

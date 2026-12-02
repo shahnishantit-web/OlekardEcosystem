@@ -20,7 +20,10 @@ const notificationEventLabels: Record<string, string> = {
     'transaction.reversed': 'Transaction Reversed',
     'security.new_device': 'New Device Sign-in',
     'security.password_changed': 'PIN Changed',
+    'security.pin_created': 'PIN Set Up',
+    'security.pin_reset': 'PIN Reset',
     'security.suspicious_activity': 'Suspicious Activity Alert',
+    'identity.temporary_pin_issued': 'First Login PIN Issued',
     'security.account_frozen_aml': 'Account Restriction Notice',
     'support.dispute_refunded': 'Dispute Refund Processed',
     'support.case_escalated': 'Support Case Escalated',
@@ -34,7 +37,22 @@ const notificationEventLabels: Record<string, string> = {
     'integration.webhook.dead_lettered': 'Integration Event Needs Attention',
 };
 
+const otpEventLabels: Record<string, string> = {
+    registration: 'Account Registration Verification Code',
+    login: 'Sign-in Verification Code',
+    device_verification: 'Device Verification Code',
+    pin_reset: 'Forgot PIN Verification Code',
+    pin_unblock: 'PIN Unlock Verification Code',
+    mfa_enrollment: 'Multi-factor Setup Verification Code',
+    step_up: 'Additional Security Verification Code',
+    email_change: 'Email Change Verification Code',
+    mobile_change: 'Phone Number Change Verification Code',
+};
+
 export function notificationEventLabel(event: string): string {
+    if (event.startsWith('identity.otp.')) {
+        return otpEventLabels[event.slice('identity.otp.'.length)] ?? 'Identity Verification Code';
+    }
     return notificationEventLabels[event] ?? event.split(/[._]+/).filter(Boolean)
         .map(part => part.charAt(0).toUpperCase() + part.slice(1)).join(' ');
 }
@@ -57,6 +75,9 @@ const notificationEventDescriptions: Record<string, string> = {
     'transaction.reversed': 'Notifies the wallet owner when a transaction reversal is recorded.',
     'security.new_device': 'Alerts a customer after a new device is detected signing in to their account.',
     'security.password_changed': 'Confirms a PIN change and advises the account owner what to do if it was unexpected.',
+    'security.pin_created': 'Confirms that a PIN was set up for the account.',
+    'security.pin_reset': 'Confirms that the account PIN was reset.',
+    'identity.temporary_pin_issued': 'Records that a temporary first sign-in PIN was issued through the agent registration flow. The PIN value is never included.',
     'security.suspicious_activity': 'Alerts the account owner when suspicious account activity is detected.',
     'security.account_frozen_aml': 'Notifies the account owner when an account restriction is applied.',
     'support.dispute_refunded': 'Confirms that a refund related to a support dispute has been processed.',
@@ -72,6 +93,9 @@ const notificationEventDescriptions: Record<string, string> = {
 };
 
 export function notificationEventDescription(event: string): string {
+    if (event.startsWith('identity.otp.')) {
+        return 'Records an attempted verification-code delivery. The code and message contents are never included in the log.';
+    }
     return notificationEventDescriptions[event]
         ?? `Explains the ${notificationEventLabel(event).toLowerCase()} notification and when it is sent.`;
 }

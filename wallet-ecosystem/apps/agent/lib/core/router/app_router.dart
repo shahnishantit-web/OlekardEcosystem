@@ -43,13 +43,20 @@ final _rootNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'root');
 final _shellNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'shell');
 
 final routerProvider = Provider<GoRouter>((ref) {
-  final authState = ref.watch(authNotifierProvider);
+  // Keep one router instance for the lifetime of the app. Watching auth state
+  // directly here recreates GoRouter on every transition and can leave nested
+  // routes (including Profile during sign-out) on a stale navigation stack.
+  final authStatus = ValueNotifier(ref.read(authNotifierProvider).status);
+  ref.listen<AuthState>(authNotifierProvider, (_, next) {
+    authStatus.value = next.status;
+  });
 
-  return GoRouter(
+  final router = GoRouter(
     navigatorKey: _rootNavigatorKey,
     initialLocation: '/',
+    refreshListenable: authStatus,
     redirect: (context, state) {
-      final status = authState.status;
+      final status = authStatus.value;
       final loc = state.matchedLocation;
 
       final isAuthScreen = loc == '/login' || loc.startsWith('/forgot-pin');
@@ -296,4 +303,11 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
     ],
   );
+
+  ref.onDispose(() {
+    router.dispose();
+    authStatus.dispose();
+  });
+
+  return router;
 });
