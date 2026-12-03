@@ -14,7 +14,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Str;
 
-/** Writes safe audit records, with optional encrypted and expiring POC message previews. */
+/** Writes safe delivery audit records and optional temporary-PIN POC previews. OTP content is never retained. */
 final class NotificationAuditLogService
 {
     public function recordOtpAttempt(
@@ -25,17 +25,9 @@ final class NotificationAuditLogService
         string $correlationId,
         ?OtpDeliveryResult $result,
         bool $failed = false,
-        ?string $demoCode = null,
     ): void {
         $delivered = ! $failed && $result?->delivered === true;
         $type = 'identity.otp.'.str_replace('-', '_', $challengeType);
-        $preview = $this->pocPreviewEnabled() && $demoCode !== null
-            ? [
-                'subject' => 'OleKard verification code',
-                'body' => 'Your OleKard verification code is '.$demoCode.'. Use it to complete the requested verification. If you did not request it, ignore this message.',
-                'label' => strtoupper($channel).' POC message preview',
-            ]
-            : null;
         $this->record(
             notificationType: $type,
             sourceEventType: 'Identity.OtpChallenge',
@@ -49,7 +41,6 @@ final class NotificationAuditLogService
             errorMessage: $delivered ? null : 'The verification message could not be delivered.',
             subject: 'Verification code delivery',
             body: 'A verification code delivery attempt was recorded. The code and message content are excluded from this log.',
-            pocContent: $preview,
         );
     }
 

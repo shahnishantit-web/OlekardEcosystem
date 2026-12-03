@@ -61,7 +61,10 @@ class AuthInterceptor extends Interceptor {
     RequestInterceptorHandler handler,
   ) async {
     final token = await _storage.readAccessToken();
-    if (token != null) {
+    final hasExplicitAuthorization = options.headers.keys.any(
+      (key) => key.toLowerCase() == 'authorization',
+    );
+    if (token != null && !hasExplicitAuthorization) {
       options.headers['Authorization'] = 'Bearer $token';
     }
     if (pendingStepUpToken != null) {

@@ -8,7 +8,6 @@ import '../../modules/auth/presentation/screens/register_screen.dart';
 import '../../modules/auth/presentation/screens/funeral_invitation_screen.dart';
 import '../../modules/auth/presentation/screens/otp_verification_screen.dart';
 import '../../modules/auth/presentation/screens/profile_setup_screen.dart';
-import '../../modules/auth/presentation/screens/pin_creation_screen.dart';
 import '../../modules/auth/presentation/screens/forgot_pin_screen.dart';
 import '../../modules/auth/presentation/screens/pin_reset_screen.dart';
 import '../../modules/home/presentation/screens/home_screen.dart';
@@ -126,17 +125,19 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
           path: '/register/profile',
           builder: (_, __) => const ProfileSetupScreen()),
-      GoRoute(
-          path: '/register/pin', builder: (_, __) => const PinCreationScreen()),
       GoRoute(path: '/forgot-pin', builder: (_, __) => const ForgotPinScreen()),
       GoRoute(
           path: '/forgot-pin/otp',
           builder: (_, __) => const OtpVerificationScreen()),
       GoRoute(
           path: '/forgot-pin/new-pin',
-          builder: (_, state) => PinResetScreen(
-                challengeId: state.extra as String?,
-              )),
+          builder: (_, state) {
+            final extra = state.extra as Map<String, dynamic>? ?? const {};
+            return PinResetScreen(
+              challengeId: extra['challenge_id'] as String?,
+              phone: extra['phone'] as String? ?? '',
+            );
+          }),
       GoRoute(
           path: '/step-up-pin', builder: (_, __) => const StepUpPinScreen()),
       // Full-screen financial routes (outside shell)

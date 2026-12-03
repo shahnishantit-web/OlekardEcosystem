@@ -41,38 +41,48 @@ class HomeScreen extends ConsumerWidget {
           data: (summary) => ListView(
             padding: const EdgeInsets.fromLTRB(20, 4, 20, 28),
             children: [
-              Text('Your wallet',
+              Text(
+                  summary.primaryWallet == null
+                      ? 'Welcome to OleKard'
+                      : 'Your wallet',
                   style: Theme.of(context).textTheme.headlineSmall),
               const SizedBox(height: 5),
-              Text('A clear view of your money and activity.',
+              Text(
+                  summary.primaryWallet == null
+                      ? 'Your account and community services in one place.'
+                      : 'A clear view of your money and activity.',
                   style: Theme.of(context)
                       .textTheme
                       .bodyMedium
                       ?.copyWith(color: AppColors.textSecondary)),
               const SizedBox(height: 18),
-              WalletSummaryCard(wallet: summary.primaryWallet),
-              const SizedBox(height: 24),
-              Text('Quick actions',
-                  style: Theme.of(context).textTheme.titleLarge),
-              const SizedBox(height: 12),
-              Row(children: [
-                _Shortcut(
-                    icon: Icons.add_rounded,
-                    label: 'Add money',
-                    onTap: () => context.push('/add-money')),
-                _Shortcut(
-                    icon: Icons.north_east_rounded,
-                    label: 'Send',
-                    onTap: () => context.push('/send')),
-                _Shortcut(
-                    icon: Icons.south_west_rounded,
-                    label: 'Withdraw',
-                    onTap: () => context.push('/withdraw')),
-                _Shortcut(
-                    icon: Icons.qr_code_2_rounded,
-                    label: 'Receive',
-                    onTap: () => context.push('/receive')),
-              ]),
+              if (summary.primaryWallet case final wallet?) ...[
+                WalletSummaryCard(wallet: wallet),
+                const SizedBox(height: 24),
+                Text('Quick actions',
+                    style: Theme.of(context).textTheme.titleLarge),
+                const SizedBox(height: 12),
+                Row(children: [
+                  _Shortcut(
+                      icon: Icons.add_rounded,
+                      label: 'Add money',
+                      onTap: () => context.push('/add-money')),
+                  _Shortcut(
+                      icon: Icons.north_east_rounded,
+                      label: 'Send',
+                      onTap: () => context.push('/send')),
+                  _Shortcut(
+                      icon: Icons.south_west_rounded,
+                      label: 'Withdraw',
+                      onTap: () => context.push('/withdraw')),
+                  _Shortcut(
+                      icon: Icons.qr_code_2_rounded,
+                      label: 'Receive',
+                      onTap: () => context.push('/receive')),
+                ]),
+              ] else ...[
+                _WalletSetupCard(walletPending: summary.walletPending),
+              ],
               const SizedBox(height: 24),
               Consumer(builder: (context, eventRef, _) {
                 final eventsAsync = eventRef.watch(homeUpcomingEventsProvider);
@@ -148,6 +158,59 @@ class HomeScreen extends ConsumerWidget {
       ),
     );
   }
+}
+
+class _WalletSetupCard extends StatelessWidget {
+  const _WalletSetupCard({required this.walletPending});
+
+  final bool walletPending;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.all(AppSpacing.md),
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: AppColors.outline),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 48,
+              height: 48,
+              decoration: BoxDecoration(
+                color: AppColors.primaryLight,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: const Icon(Icons.account_balance_wallet_outlined,
+                  color: AppColors.primary),
+            ),
+            const SizedBox(width: AppSpacing.md),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    walletPending
+                        ? 'Wallet setup in progress'
+                        : 'Wallet temporarily unavailable',
+                    style: AppTypography.label
+                        .copyWith(color: AppColors.textPrimary),
+                  ),
+                  const SizedBox(height: AppSpacing.xs),
+                  Text(
+                    walletPending
+                        ? 'Your account is ready. Wallet access will appear after verification is complete.'
+                        : 'Your other OleKard services are available while we reconnect to your wallet.',
+                    style: AppTypography.caption
+                        .copyWith(color: AppColors.textSecondary),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
 }
 
 class _Shortcut extends StatelessWidget {

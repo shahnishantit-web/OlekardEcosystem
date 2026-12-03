@@ -73,6 +73,7 @@ use App\Modules\Identity\Infrastructure\Repositories\EloquentSessionRepository;
 use App\Modules\Identity\Infrastructure\Repositories\EloquentUserRepository;
 use App\Modules\Identity\Infrastructure\Repositories\EloquentUserRoleRepository;
 use App\Modules\Identity\Infrastructure\Security\IpHasher;
+use App\Modules\Identity\Infrastructure\Adapters\PocMailpitOtpDeliveryProvider;
 use App\Modules\Identity\Infrastructure\Stubs\StubAdminEmailVerificationMailer;
 use App\Modules\Identity\Infrastructure\Stubs\StubAdminPasswordResetMailer;
 use App\Modules\Identity\Infrastructure\Stubs\StubBiometricAssertionProvider;
@@ -98,9 +99,18 @@ final class IdentityServiceProvider extends ServiceProvider
         $this->app->singleton(IdentityModuleContract::class, IdentityModule::class);
         $this->app->singleton(ActorStepUpVerifierContract::class, IdentityModule::class);
 
-        // OTP delivery: StubOtpDeliveryProvider in non-production environments
-        // Swap to a concrete provider when auth.otp.provider TBD is resolved
-        $this->app->bind(OtpDeliveryContract::class, StubOtpDeliveryProvider::class);
+        // Mailpit is a POC-only transport for explicitly mapped demo SMS destinations.
+        // Production always retains the configured stub/provider binding.
+        $this->app->bind(OtpDeliveryContract::class, function ($app): OtpDeliveryContract {
+            $allowed = (array) config('mailpit_sms.allowed_environments', []);
+            if ((bool) config('mailpit_sms.enabled', false)
+                && ! $app->environment('production')
+                && $app->environment($allowed)) {
+                return $app->make(PocMailpitOtpDeliveryProvider::class);
+            }
+
+            return $app->make(StubOtpDeliveryProvider::class);
+        });
 
         // Biometric assertion: TBD-004 abstraction boundary — do NOT choose an SDK here
         $this->app->bind(BiometricAssertionContract::class, StubBiometricAssertionProvider::class);

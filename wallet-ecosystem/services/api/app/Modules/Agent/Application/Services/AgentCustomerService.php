@@ -350,8 +350,10 @@ final class AgentCustomerService
 
     private function generateTemporaryPin(): string
     {
-        // Fixed temporary PIN requested for the current POC onboarding flow.
-        return '111111';
+        // Shared POC default for customers registered by either app.
+        $pin = (string) config('identity_poc.default_temporary_pin', '111111');
+
+        return preg_match('/^\d{6}$/', $pin) === 1 ? $pin : '111111';
     }
 
     // T090 ————————————————————————————————————————————————

@@ -101,6 +101,49 @@ final class CredentialService
         });
     }
 
+    /** Create the fixed POC onboarding PIN while requiring replacement at first sign-in. */
+    public function createTemporaryPin(CreatePinCommand $cmd): void
+    {
+        if (preg_match('/^\d{6}$/', $cmd->pin) !== 1) {
+            throw new PinComplexityException('Temporary PIN configuration is invalid.');
+        }
+
+        if ($this->credentials->findByUserAndType($cmd->userId, 'pin') !== null) {
+            throw new \DomainException('PIN already set for this user.');
+        }
+
+        $hash = Hash::driver('argon2id')->make($cmd->pin);
+        DB::connection('platform')->transaction(function () use ($cmd, $hash): void {
+            $this->credentials->create([
+                'user_id' => $cmd->userId,
+                'credential_type' => 'pin',
+                'credential_hash' => $hash,
+                'status' => 'temporary',
+                'failed_attempt_count' => 0,
+            ]);
+
+            $event = new PinCreatedEvent(
+                userId: $cmd->userId,
+                actorId: $cmd->userId,
+                correlationId: $cmd->correlationId,
+            );
+            $this->events->publish($event);
+            Event::dispatch($event);
+
+            $this->audit->record(new AuditEventData(
+                action: 'identity.credential.pin-created',
+                actorType: 'CUSTOMER',
+                resourceType: 'identity.credential',
+                correlationId: $cmd->correlationId,
+                outcome: 'success',
+                actorId: $cmd->userId,
+                resourceId: $cmd->userId,
+                afterState: ['credential_type' => 'pin', 'status' => 'temporary'],
+                ipAddress: $cmd->ipHash,
+            ));
+        });
+    }
+
     // -------------------------------------------------------------------------
     // T107: changePin — requires current PIN verification
     // -------------------------------------------------------------------------

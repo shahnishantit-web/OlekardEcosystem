@@ -1,14 +1,27 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+
 import '../../../../core/theme/design_tokens.dart';
 import '../../../../shared/widgets/pin_pad_widget.dart';
+import '../../../../shared/widgets/primary_button.dart';
 import '../auth_providers.dart';
+import '../../data/repositories/auth_repository_impl.dart';
+
+enum _ResetStep { verificationCode, newPin, confirmPin }
 
 class PinResetScreen extends ConsumerStatefulWidget {
   final String? challengeId;
+  final String phone;
 
-  const PinResetScreen({super.key, required this.challengeId});
+  const PinResetScreen({
+    super.key,
+    required this.challengeId,
+    required this.phone,
+  });
 
   @override
   ConsumerState<PinResetScreen> createState() => _PinResetScreenState();
@@ -16,51 +29,114 @@ class PinResetScreen extends ConsumerStatefulWidget {
 
 class _PinResetScreenState extends ConsumerState<PinResetScreen> {
   final _otpController = TextEditingController();
+  _ResetStep _step = _ResetStep.verificationCode;
+  String? _challengeId;
   String? _newPin;
   String? _error;
   bool _isLoading = false;
+  int _resendSeconds = 60;
+  Timer? _resendTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _challengeId = widget.challengeId;
+    _startResendCountdown();
+  }
 
   @override
   void dispose() {
+    _resendTimer?.cancel();
     _otpController.dispose();
     super.dispose();
   }
 
+  void _startResendCountdown() {
+    _resendTimer?.cancel();
+    setState(() => _resendSeconds = 60);
+    _resendTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) return timer.cancel();
+      if (_resendSeconds <= 1) {
+        timer.cancel();
+        setState(() => _resendSeconds = 0);
+      } else {
+        setState(() => _resendSeconds--);
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
-    final confirming = _newPin != null;
+    final (title, subtitle) = switch (_step) {
+      _ResetStep.verificationCode => (
+          'Verify your phone',
+          'Enter the 6-digit code sent to ${_maskedPhone(widget.phone)}.'
+        ),
+      _ResetStep.newPin => ('Choose a new PIN', 'Enter a private 6-digit PIN.'),
+      _ResetStep.confirmPin => ('Confirm your new PIN', 'Enter it once more.'),
+    };
+
     return Scaffold(
       appBar: AppBar(title: const Text('Reset PIN')),
-      body: Padding(
-        padding: const EdgeInsets.all(AppSpacing.lg),
+      body: SafeArea(
         child: ListView(
+          padding: const EdgeInsets.all(AppSpacing.lg),
           children: [
-            const Text(
-              'Enter the verification code sent to your phone, then choose a new 6-digit PIN.',
-              style: AppTypography.body,
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: AppSpacing.lg),
-            TextField(
-              controller: _otpController,
-              keyboardType: TextInputType.number,
-              textInputAction: TextInputAction.done,
-              decoration: const InputDecoration(labelText: 'Verification code'),
-            ),
-            const SizedBox(height: AppSpacing.lg),
-            Text(
-              confirming ? 'Confirm your new PIN' : 'Enter your new PIN',
-              style: AppTypography.title,
-              textAlign: TextAlign.center,
-            ),
             const SizedBox(height: AppSpacing.md),
-            if (_isLoading)
-              const Center(child: CircularProgressIndicator())
-            else
-              PinPadWidget(onCompleted: _onPin),
+            Text(title,
+                style: AppTypography.headline, textAlign: TextAlign.center),
+            const SizedBox(height: AppSpacing.sm),
+            Text(subtitle,
+                style: AppTypography.body, textAlign: TextAlign.center),
+            const SizedBox(height: AppSpacing.xl),
+            if (_step == _ResetStep.verificationCode) ...[
+              TextField(
+                controller: _otpController,
+                enabled: !_isLoading,
+                keyboardType: TextInputType.number,
+                textInputAction: TextInputAction.done,
+                maxLength: 6,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                decoration: const InputDecoration(
+                  labelText: 'Verification code',
+                  hintText: '6-digit code',
+                  prefixIcon: Icon(Icons.verified_user_outlined),
+                ),
+                onChanged: (_) => setState(() => _error = null),
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              if (_resendSeconds > 0)
+                Text('You can request another code in ${_resendSeconds}s.',
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.bodySmall)
+              else
+                TextButton(
+                  onPressed: _isLoading ? null : _resendCode,
+                  child: const Text('Resend verification code'),
+                ),
+              const SizedBox(height: AppSpacing.md),
+              PrimaryButton(
+                label: 'Continue',
+                isLoading: _isLoading,
+                onPressed: _isLoading ? null : _continueWithCode,
+              ),
+            ] else ...[
+              if (_isLoading)
+                const Center(child: CircularProgressIndicator())
+              else
+                PinPadWidget(onCompleted: _onPinEntered),
+            ],
             if (_error != null) ...[
               const SizedBox(height: AppSpacing.md),
-              Text(_error!, style: const TextStyle(color: AppColors.error)),
+              Container(
+                padding: const EdgeInsets.all(AppSpacing.md),
+                decoration: BoxDecoration(
+                  color: AppColors.errorBg,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text(_error!,
+                    style: const TextStyle(color: AppColors.error)),
+              ),
             ],
           ],
         ),
@@ -68,11 +144,45 @@ class _PinResetScreenState extends ConsumerState<PinResetScreen> {
     );
   }
 
-  Future<void> _onPin(String pin) async {
-    if (_newPin == null) {
+  void _continueWithCode() {
+    final otp = _otpController.text.trim();
+    if (otp.length != 6) {
+      setState(() => _error = 'Enter the 6-digit verification code.');
+      return;
+    }
+    setState(() {
+      _error = null;
+      _step = _ResetStep.newPin;
+    });
+  }
+
+  Future<void> _resendCode() async {
+    setState(() {
+      _isLoading = true;
+      _error = null;
+    });
+    try {
+      _challengeId =
+          await ref.read(authRepositoryProvider).initiatePinReset(widget.phone);
+      _otpController.clear();
+      _startResendCountdown();
+      if (_challengeId == null) {
+        setState(() => _error =
+            'If an account exists for this number, a new code has been sent.');
+      }
+    } catch (error) {
+      setState(() => _error = _errorMessage(error));
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  Future<void> _onPinEntered(String pin) async {
+    if (_step == _ResetStep.newPin) {
       setState(() {
         _newPin = pin;
         _error = null;
+        _step = _ResetStep.confirmPin;
       });
       return;
     }
@@ -80,16 +190,19 @@ class _PinResetScreenState extends ConsumerState<PinResetScreen> {
     if (_newPin != pin) {
       setState(() {
         _newPin = null;
-        _error = 'PINs do not match. Please enter your new PIN again.';
+        _error = 'PINs do not match. Enter your new PIN again.';
+        _step = _ResetStep.newPin;
       });
       return;
     }
 
-    final challengeId = widget.challengeId;
-    final otp = _otpController.text.trim();
-    if (challengeId == null || otp.isEmpty) {
-      setState(() =>
-          _error = 'Unable to reset PIN. Request a new code and try again.');
+    if (_challengeId == null) {
+      setState(() {
+        _newPin = null;
+        _error =
+            'If an account exists for this number, a code has been sent. Check the number and try again.';
+        _step = _ResetStep.verificationCode;
+      });
       return;
     }
 
@@ -98,32 +211,36 @@ class _PinResetScreenState extends ConsumerState<PinResetScreen> {
       _error = null;
     });
     try {
-      await ref.read(authRepositoryProvider).completePinReset(
-            challengeId: challengeId,
-            otp: otp,
+      await ref.read(authProvider.notifier).completePinReset(
+            challengeId: _challengeId!,
+            otp: _otpController.text.trim(),
             newPin: pin,
           );
-      if (mounted) {
-        setState(() {
-          _newPin = null;
-          _otpController.clear();
-        });
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-              content:
-                  Text('PIN updated successfully. Sign in with your new PIN.')),
-        );
-        context.go('/login');
-      }
-    } catch (_) {
-      if (mounted) {
-        setState(() {
-          _newPin = null;
-          _error = 'PIN reset failed. Check the code and try again.';
-        });
-      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+            content: Text('PIN updated. Sign in with your new PIN.')),
+      );
+      context.go('/login');
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _newPin = null;
+        _step = _ResetStep.newPin;
+        _error = _errorMessage(error);
+      });
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
+  }
+
+  String _maskedPhone(String phone) {
+    if (phone.length < 5) return phone;
+    return '${phone.substring(0, phone.length - 4)}••••';
+  }
+
+  String _errorMessage(Object error) {
+    if (error is AuthException) return error.message;
+    return 'PIN reset could not be completed. Check the code and try again.';
   }
 }

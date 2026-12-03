@@ -16,6 +16,7 @@ const ADMINAPP_PERMISSION_MAP: Record<string, string> = {
     '/integrations': 'integrations.manage',
     '/notifications/templates': 'notifications.templates.read',
     '/notifications/log': 'notifications.log.read',
+    '/notifications/mailpit': 'notifications.mailpit.read',
     '/notifications/rules': 'notifications.rules.read',
     '/kyc': 'adminapp.kyc.review',
     '/agents': 'adminapp.agents.manage',

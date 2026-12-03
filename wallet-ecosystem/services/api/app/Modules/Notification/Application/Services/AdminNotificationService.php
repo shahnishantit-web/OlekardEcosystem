@@ -92,13 +92,14 @@ final class AdminNotificationService
             $isSecurity = $category instanceof NotificationCategory
                 ? $category === NotificationCategory::Security
                 : $category === NotificationCategory::Security->value;
+            $isOtp = str_starts_with((string) ($notification?->notification_type ?? ''), 'identity.otp.');
             // Security notification bodies are restricted to platform administrators.
-            // POC codes are retained only in a short-lived encrypted preview field.
+            // Temporary PIN POC previews may be retained briefly; OTP content is never retained.
             $contentRedacted = $notification !== null
                 && $isSecurity
                 && ! $canViewMessageContent;
             $pocPreview = null;
-            if ($canViewMessageContent && $pocPreviewEnabled
+            if (! $isOtp && $canViewMessageContent && $pocPreviewEnabled
                 && $notification?->poc_content_ciphertext !== null
                 && $notification->poc_content_expires_at?->isFuture()) {
                 try {

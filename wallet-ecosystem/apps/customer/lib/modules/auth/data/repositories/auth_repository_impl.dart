@@ -7,7 +7,8 @@ import '../../../../core/security/secure_storage_service.dart';
 
 class AuthException implements Exception {
   final String message;
-  const AuthException(this.message);
+  final String? code;
+  const AuthException(this.message, {this.code});
 
   @override
   String toString() => message;
@@ -67,18 +68,12 @@ class AuthRepositoryImpl implements AuthRepository {
   @override
   Future<Customer> completeRegistration({
     required String registrationToken,
-    required String pin,
     String? email,
   }) async {
     try {
       final res = await _dio.post(
         '/v1/customer/auth/register/complete',
-        data: {
-          // The API currently names this field pin_hash but expects the raw
-          // PIN and hashes it server-side in CredentialService.
-          'pin_hash': pin,
-          if (email != null) 'email': email,
-        },
+        data: {if (email != null) 'email': email},
         options:
             Options(headers: {'Authorization': 'Bearer $registrationToken'}),
       );
@@ -230,10 +225,15 @@ class AuthRepositoryImpl implements AuthRepository {
       );
       throw ValidationException(fields);
     }
-    throw AuthException(message is String
-        ? message
-        : e.message?.contains('API_BASE_URL is not configured') == true
-            ? e.message!
-            : 'Unable to authenticate. Please try again.');
+    throw AuthException(
+      message is String
+          ? message
+          : e.message?.contains('API_BASE_URL is not configured') == true
+              ? e.message!
+              : 'Unable to authenticate. Please try again.',
+      code: error is Map && error['code'] is String
+          ? error['code'] as String
+          : null,
+    );
   }
 }

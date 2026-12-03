@@ -172,6 +172,29 @@ class SecureStorageService {
     } catch (_) {}
   }
 
+  /// Clears customer authentication material after PIN recovery while keeping
+  /// device identity and unrelated Event Operations credentials intact.
+  Future<void> clearCustomerAuthSession() async {
+    const keys = [
+      'access_token',
+      'refresh_token',
+      'pin_hash',
+      _pinChangeRequiredKey
+    ];
+    if (kIsWeb) {
+      final prefs = await SharedPreferences.getInstance();
+      for (final key in keys) {
+        await prefs.remove(key);
+      }
+      return;
+    }
+    try {
+      for (final key in keys) {
+        await _storage.delete(key: key);
+      }
+    } catch (_) {}
+  }
+
   Future<String?> readDeviceId() async {
     if (kIsWeb) {
       final prefs = await SharedPreferences.getInstance();

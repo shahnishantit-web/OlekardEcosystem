@@ -100,4 +100,4 @@ export function notificationEventDescription(event: string): string {
         ?? `Explains the ${notificationEventLabel(event).toLowerCase()} notification and when it is sent.`;
 }
 
-export function NotificationNav() { const { hasPermission } = useAuth(); return <nav aria-label="Notification management" className="flex flex-wrap gap-4 mb-6 text-sm">{[['templates', 'Templates'], ['log', 'Delivery log'], ['rules', 'Rules']].map(([path, label]) => hasPermission('notifications.' + path + '.read') && <Link key={path} className="underline" href={'/notifications/' + path}>{label}</Link>)}</nav>; }
+export function NotificationNav() { const { hasPermission } = useAuth(); return <nav aria-label="Notification management" className="flex flex-wrap gap-4 mb-6 text-sm">{[['templates', 'Templates'], ['log', 'Delivery log'], ['rules', 'Rules']].map(([path, label]) => hasPermission('notifications.' + path + '.read') && <Link key={path} className="underline" href={'/notifications/' + path}>{label}</Link>)}{hasPermission('notifications.mailpit.read') && <Link className="underline" href="/notifications/mailpit">Mailpit inbox</Link>}</nav>; }

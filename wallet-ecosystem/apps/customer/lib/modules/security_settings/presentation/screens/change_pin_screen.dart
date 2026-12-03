@@ -45,7 +45,7 @@ class _ChangePinScreenState extends ConsumerState<ChangePinScreen> {
       _Step.current => (
           widget.forceChange ? 'Temporary PIN' : 'Current PIN',
           widget.forceChange
-              ? 'Enter the temporary 6-digit PIN provided by your agent.'
+              ? 'Enter your temporary 6-digit PIN. For this POC, use 111111.'
               : 'Enter your current 6-digit PIN'
         ),
       _Step.newPin => ('New PIN', 'Enter your new 6-digit PIN'),

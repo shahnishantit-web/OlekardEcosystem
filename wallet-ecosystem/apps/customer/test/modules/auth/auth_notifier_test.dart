@@ -22,9 +22,11 @@ class _Repository extends Fake implements AuthRepository {
   );
   String? lastOtp;
   String? lastChallenge;
-  String? lastPinHash;
   String? lastLoginPin;
   String? lastRegistrationToken;
+  String? lastResetChallenge;
+  String? lastResetOtp;
+  String? lastResetPin;
   var loginCalls = 0;
   var loggedOut = false;
   var rejectOtp = false;
@@ -49,12 +51,29 @@ class _Repository extends Fake implements AuthRepository {
 
   @override
   Future<Customer> completeRegistration(
-      {required String registrationToken,
-      required String pin,
-      String? email}) async {
+      {required String registrationToken, String? email}) async {
     lastRegistrationToken = registrationToken;
-    lastPinHash = pin;
-    return customer;
+    return Customer(
+      id: customer.id,
+      phone: customer.phone,
+      firstName: customer.firstName,
+      lastName: customer.lastName,
+      kycStatus: customer.kycStatus,
+      locale: customer.locale,
+      createdAt: customer.createdAt,
+      mustChangePin: true,
+    );
+  }
+
+  @override
+  Future<void> completePinReset({
+    required String challengeId,
+    required String otp,
+    required String newPin,
+  }) async {
+    lastResetChallenge = challengeId;
+    lastResetOtp = otp;
+    lastResetPin = newPin;
   }
 
   @override
@@ -120,27 +139,55 @@ void main() {
   });
   tearDown(() => container.dispose());
 
-  test(
-      'registration preserves OTP and registration tokens through PIN creation',
+  test('registration creates a temporary PIN and requires replacement',
       () async {
     final notifier = container.read(authProvider.notifier);
     await notifier.initiateRegistration(
         phone: '+26771000001', firstName: 'Test', lastName: 'Customer');
     await notifier.verifyOtp('123456');
-    await notifier.completeRegistration('Test', 'Customer');
-    await notifier.setPin('735291');
+    await notifier.completeRegistration();
     expect(states.map((s) => s.status), [
       AuthStateEnum.unauthenticated,
       AuthStateEnum.registering,
       AuthStateEnum.otpPending,
       AuthStateEnum.profileSetup,
-      AuthStateEnum.pinCreation,
+      AuthStateEnum.authenticating,
       AuthStateEnum.authenticated,
     ]);
     expect(repository.lastOtp, '123456');
     expect(repository.lastRegistrationToken, 'registration-token');
-    expect(repository.lastPinHash, '735291');
-    expect(container.read(authProvider).customer, repository.customer);
+    expect(container.read(authProvider).mustChangePin, isTrue);
+    expect(container.read(authProvider).customer?.mustChangePin, isTrue);
+  });
+
+  test('PIN reset clears stale local session and PIN data', () async {
+    FlutterSecureStorage.setMockInitialValues({
+      'access_token': 'old-access-token',
+      'refresh_token': 'old-refresh-token',
+      'pin_hash': 'old-pin-hash',
+      'pin_change_required': 'true',
+      'device_id': 'customer-device',
+      'event_ops_access_token': 'event-ops-session',
+    });
+
+    await container.read(authProvider.notifier).completePinReset(
+          challengeId: 'pin-reset-challenge',
+          otp: '999999',
+          newPin: '735291',
+        );
+
+    expect(repository.lastResetChallenge, 'pin-reset-challenge');
+    expect(repository.lastResetOtp, '999999');
+    expect(repository.lastResetPin, '735291');
+    expect(container.read(authProvider).isAuthenticated, isFalse);
+    expect(await const SecureStorageService().readAccessToken(), isNull);
+    expect(await const SecureStorageService().readRefreshToken(), isNull);
+    expect(await const SecureStorageService().readPinHash(), isNull);
+    expect(await const SecureStorageService().readPinChangeRequired(), isFalse);
+    expect(
+        await const SecureStorageService().readDeviceId(), 'customer-device');
+    expect(await const SecureStorageService().readEventOpsAccessToken(),
+        'event-ops-session');
   });
 
   test('rejected OTP retains its reference and does not advance registration',

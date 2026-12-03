@@ -28,7 +28,9 @@ final class OtpService implements OtpServiceContract
 
     /**
      * Generate a new OTP challenge, invalidating any existing pending challenge of the same type.
-     * POC previews may retain an encrypted, expiring copy when explicitly enabled outside production.
+     * Registration and PIN recovery can use deterministic POC codes only in
+     * explicitly allowed nonproduction environments. Other challenge types
+     * always use a cryptographically secure random code.
      */
     public function generate(
         string $identifier,
@@ -41,7 +43,7 @@ final class OtpService implements OtpServiceContract
         // One active challenge per type+identifier at a time
         $this->challenges->invalidateExisting($identifier, $challengeType->value);
 
-        $plainOtp = $this->generatePlainOtp();
+        $plainOtp = $this->generatePlainOtp($challengeType);
         $otpHash  = hash('sha256', $plainOtp);
         $ttl      = $this->config->getOtpTtl();
         $expiresAt = now()->addSeconds($ttl);
@@ -61,10 +63,10 @@ final class OtpService implements OtpServiceContract
         try {
             $deliveryResult = $this->delivery->deliver($identifier, $plainOtp, $channelType, $correlationId);
         } catch (\Throwable $exception) {
-            $this->writeOtpAudit($identifier, $userId, $challengeType->value, $channelType, $correlationId, null, failed: true, demoCode: $plainOtp);
+            $this->writeOtpAudit($identifier, $userId, $challengeType->value, $channelType, $correlationId, null, failed: true);
             throw $exception;
         }
-        $this->writeOtpAudit($identifier, $userId, $challengeType->value, $channelType, $correlationId, $deliveryResult, demoCode: $plainOtp);
+        $this->writeOtpAudit($identifier, $userId, $challengeType->value, $channelType, $correlationId, $deliveryResult);
         $this->metrics->otpSent($channelType, $challengeType->value);
 
         // Plaintext OTP is no longer referenced after delivery
@@ -141,7 +143,7 @@ final class OtpService implements OtpServiceContract
         $this->enforceResendCooldown($challenge);
         $this->enforceHourlySendLimit($challenge->identifier);
 
-        $plainOtp = $this->generatePlainOtp();
+        $plainOtp = $this->generatePlainOtp(OtpChallengeType::from($challenge->challenge_type));
         $otpHash  = hash('sha256', $plainOtp);
         $ttl      = $this->config->getOtpTtl();
         $newExpiry = new \DateTimeImmutable('+'.$ttl.' seconds');
@@ -152,10 +154,10 @@ final class OtpService implements OtpServiceContract
         try {
             $deliveryResult = $this->delivery->deliver($challenge->identifier, $plainOtp, $channelType, $correlationId);
         } catch (\Throwable $exception) {
-            $this->writeOtpAudit($challenge->identifier, $challenge->user_id, $challenge->challenge_type, $channelType, $correlationId, null, failed: true, demoCode: $plainOtp);
+            $this->writeOtpAudit($challenge->identifier, $challenge->user_id, $challenge->challenge_type, $channelType, $correlationId, null, failed: true);
             throw $exception;
         }
-        $this->writeOtpAudit($challenge->identifier, $challenge->user_id, $challenge->challenge_type, $channelType, $correlationId, $deliveryResult, demoCode: $plainOtp);
+        $this->writeOtpAudit($challenge->identifier, $challenge->user_id, $challenge->challenge_type, $channelType, $correlationId, $deliveryResult);
         $this->metrics->otpSent($channelType, $challenge->challenge_type);
 
         $this->incrementHourlySendCounter($challenge->identifier);
@@ -169,9 +171,28 @@ final class OtpService implements OtpServiceContract
         return $challenge === null || $challenge->expires_at?->isPast() === true;
     }
 
-    private function generatePlainOtp(): string
+    private function generatePlainOtp(OtpChallengeType $challengeType): string
     {
         $length = $this->config->getPinLength();
+        $pocOtp = match ($challengeType) {
+            OtpChallengeType::REGISTRATION => [
+                'code' => (string) config('identity_poc.registration_otp', '999999'),
+                'environments' => (array) config('identity_poc.registration_otp_environments', []),
+            ],
+            OtpChallengeType::PIN_RESET => [
+                'code' => (string) config('identity_poc.pin_reset_otp', '999999'),
+                'environments' => (array) config('identity_poc.pin_reset_otp_environments', []),
+            ],
+            default => null,
+        };
+
+        if ($pocOtp !== null
+            && in_array(app()->environment(), $pocOtp['environments'], true)
+            && strlen($pocOtp['code']) === $length
+            && preg_match('/^\d+$/', $pocOtp['code']) === 1) {
+            return $pocOtp['code'];
+        }
+
         $max    = (int) (10 ** $length) - 1;
         return str_pad((string) random_int(0, $max), $length, '0', STR_PAD_LEFT);
     }
@@ -181,10 +202,10 @@ final class OtpService implements OtpServiceContract
         return str_contains($identifier, '@') ? 'email' : 'sms';
     }
 
-    private function writeOtpAudit(string $identifier, ?string $userId, string $challengeType, string $channel, string $correlationId, ?\App\Modules\Identity\Domain\Contracts\OtpDeliveryResult $result, bool $failed = false, ?string $demoCode = null): void
+    private function writeOtpAudit(string $identifier, ?string $userId, string $challengeType, string $channel, string $correlationId, ?\App\Modules\Identity\Domain\Contracts\OtpDeliveryResult $result, bool $failed = false): void
     {
         try {
-            $this->notificationAudit->recordOtpAttempt($identifier, $userId, $challengeType, $channel, $correlationId, $result, $failed, $demoCode);
+            $this->notificationAudit->recordOtpAttempt($identifier, $userId, $challengeType, $channel, $correlationId, $result, $failed);
         } catch (\Throwable $exception) {
             // The notification store may be temporarily unavailable; keep authentication usable
             // and emit only safe metadata so the missing audit write can be investigated.

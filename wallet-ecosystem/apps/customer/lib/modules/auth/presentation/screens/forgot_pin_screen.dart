@@ -16,6 +16,7 @@ class _ForgotPinScreenState extends ConsumerState<ForgotPinScreen> {
   final _formKey = GlobalKey<FormState>();
   final _phoneController = TextEditingController();
   bool _isLoading = false;
+  String? _error;
 
   @override
   void dispose() {
@@ -45,17 +46,27 @@ class _ForgotPinScreenState extends ConsumerState<ForgotPinScreen> {
                 keyboardType: TextInputType.phone,
                 decoration: const InputDecoration(
                   labelText: 'Phone Number',
-                  hintText: '+254712345678',
+                  hintText: '+267 71 000 000',
                 ),
-                validator: (v) => v == null || v.trim().isEmpty
-                    ? 'Phone number required'
-                    : null,
+                onChanged: (_) => setState(() => _error = null),
+                validator: (v) {
+                  if (v == null || v.trim().isEmpty) {
+                    return 'Phone number required';
+                  }
+                  return _normalizedPhone(v) == null
+                      ? 'Enter an 8-digit Botswana number or +267 number'
+                      : null;
+                },
               ),
+              if (_error != null) ...[
+                const SizedBox(height: AppSpacing.md),
+                Text(_error!, style: const TextStyle(color: AppColors.error)),
+              ],
               const SizedBox(height: AppSpacing.xl),
               PrimaryButton(
                 label: 'Send OTP',
                 isLoading: _isLoading,
-                onPressed: _submit,
+                onPressed: _isLoading ? null : _submit,
               ),
             ],
           ),
@@ -68,20 +79,32 @@ class _ForgotPinScreenState extends ConsumerState<ForgotPinScreen> {
     if (!_formKey.currentState!.validate()) return;
     setState(() => _isLoading = true);
     try {
-      final challengeId = await ref
-          .read(authRepositoryProvider)
-          .initiatePinReset(_phoneController.text.trim());
+      final phone = _normalizedPhone(_phoneController.text)!;
+      final challengeId =
+          await ref.read(authRepositoryProvider).initiatePinReset(phone);
       if (mounted) {
-        context.push('/forgot-pin/new-pin', extra: challengeId);
+        context.push('/forgot-pin/new-pin', extra: {
+          'challenge_id': challengeId,
+          'phone': phone,
+        });
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.toString())),
-        );
+        setState(() => _error = e.toString());
       }
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
+  }
+
+  String? _normalizedPhone(String value) {
+    final compact = value.trim().replaceAll(RegExp(r'[\s()-]'), '');
+    final digits = compact.replaceAll(RegExp(r'\D'), '');
+    if (compact.startsWith('+')) {
+      return digits.length >= 10 && digits.length <= 15 ? '+$digits' : null;
+    }
+    if (digits.startsWith('267') && digits.length == 11) return '+$digits';
+    if (digits.length == 8) return '+267$digits';
+    return null;
   }
 }

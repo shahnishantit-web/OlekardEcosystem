@@ -1,0 +1,26 @@
+services:
+  mailpit:
+    image: axllent/mailpit:v1.31.1
+    container_name: ${MP_INSTANCE_KEY:?Set a unique tester instance key}
+    restart: unless-stopped
+    environment:
+      MP_DATABASE: /data/mailpit.db
+      MP_UI_AUTH_FILE: /run/secrets/mailpit.htpasswd
+      MP_ALLOWED_HOSTS: ${MP_INBOX_HOST:?Set the private inbox hostname}
+      MP_MAX_MESSAGES: 500
+      MP_MAX_AGE: 48h
+      MP_HIDE_DELETE_ALL_BUTTON: "true"
+    volumes:
+      - ${MP_DATA_DIR:?Set a private per-tester data directory}:/data
+      - ${MP_AUTH_FILE_HOST:?Set a per-tester htpasswd file}:/run/secrets/mailpit.htpasswd:ro
+    ports:
+      - "127.0.0.1:${MP_UI_PORT:?Set a unique loopback UI port}:8025"
+    networks:
+      mailpit_private:
+        aliases:
+          - ${MP_SMTP_ALIAS:?Set an SMTP DNS alias}
+
+networks:
+  mailpit_private:
+    external: true
+    name: olekard-mailpit-private

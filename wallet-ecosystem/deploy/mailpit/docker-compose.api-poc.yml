@@ -1,0 +1,56 @@
+services:
+  mailpit-admin:
+    image: axllent/mailpit:v1.31.1
+    restart: unless-stopped
+    environment:
+      MP_DATABASE: /data/mailpit.db
+      MP_UI_AUTH_FILE: /run/secrets/mailpit-admin.htpasswd
+      MP_ALLOWED_HOSTS: mailpit-admin:8025
+      MP_MAX_MESSAGES: 500
+      MP_MAX_AGE: 48h
+      MP_HIDE_DELETE_ALL_BUTTON: "true"
+    volumes:
+      - mailpit_admin_data:/data
+      - ${MAILPIT_ADMIN_AUTH_FILE_HOST:?Set the internal Admin inbox auth file}:/run/secrets/mailpit-admin.htpasswd:ro
+    networks:
+      - mailpit_private
+  api:
+    depends_on:
+      mailpit-admin:
+        condition: service_started
+    environment:
+      MAILPIT_SMS_ENABLED: "true"
+      MAILPIT_SMS_ROUTES_FILE: /run/secrets/mailpit-sms-routes.json
+      MAILPIT_BASE_URL: http://mailpit-admin:8025
+      MAILPIT_UI_USERNAME: ${MAILPIT_ADMIN_UI_USERNAME:?Set internal Admin inbox username}
+      MAILPIT_UI_PASSWORD: ${MAILPIT_ADMIN_UI_PASSWORD:?Set internal Admin inbox password}
+      MAIL_MAILER: smtp
+      MAIL_URL: smtp://mailpit-admin:1025
+    volumes:
+      - ${MAILPIT_SMS_ROUTES_FILE_HOST:?Set the protected tester routing file}:/run/secrets/mailpit-sms-routes.json:ro
+    networks:
+      - wallet
+      - mailpit_private
+  horizon:
+    depends_on:
+      mailpit-admin:
+        condition: service_started
+    environment:
+      MAILPIT_SMS_ENABLED: "true"
+      MAILPIT_SMS_ROUTES_FILE: /run/secrets/mailpit-sms-routes.json
+      MAIL_MAILER: smtp
+      MAIL_URL: smtp://mailpit-admin:1025
+    volumes:
+      - ${MAILPIT_SMS_ROUTES_FILE_HOST:?Set the protected tester routing file}:/run/secrets/mailpit-sms-routes.json:ro
+    networks:
+      - wallet
+      - mailpit_private
+
+networks:
+  wallet:
+  mailpit_private:
+    external: true
+    name: olekard-mailpit-private
+
+volumes:
+  mailpit_admin_data:

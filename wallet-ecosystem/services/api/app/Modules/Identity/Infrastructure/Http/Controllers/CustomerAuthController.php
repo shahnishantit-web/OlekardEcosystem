@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace App\Modules\Identity\Infrastructure\Http\Controllers;
 
-use App\Modules\Identity\Application\Commands\CreatePinCommand;
 use App\Modules\Identity\Application\Commands\LoginWithPinCommand;
+use App\Modules\Identity\Application\Commands\CreatePinCommand;
 use App\Modules\Identity\Application\Commands\RegisterUserCommand;
 use App\Modules\Identity\Application\Commands\VerifyOtpCommand;
 use App\Modules\Identity\Domain\Contracts\TokenServiceContract;
@@ -18,9 +18,8 @@ use App\Modules\Identity\Domain\Exceptions\InvalidCredentialsException;
 use App\Modules\Identity\Domain\Exceptions\OtpInvalidOrExpiredException;
 use App\Modules\Identity\Domain\Exceptions\OtpRateLimitException;
 use App\Modules\Identity\Domain\Exceptions\PinBlockedException;
-use App\Modules\Identity\Domain\Exceptions\PinComplexityException;
-use App\Modules\Identity\Domain\Services\AuthenticationService;
 use App\Modules\Identity\Domain\Services\CredentialService;
+use App\Modules\Identity\Domain\Services\AuthenticationService;
 use App\Modules\Identity\Domain\Services\RegistrationService;
 use App\Modules\Identity\Infrastructure\Cache\IdentityRedisKeys;
 use App\Modules\Identity\Infrastructure\Security\IpHasher;
@@ -75,9 +74,12 @@ final class CustomerAuthController extends Controller
 
         try {
             $existingUser = $this->users->findByMobile($phone);
-            $challenge = $existingUser !== null && $existingUser->status === 'pending_kyc'
-                ? $this->registration->initiateAgentCustomerActivation($phone, $correlationId, $ipHash)
-                : $this->registration->initiateRegistration(new RegisterUserCommand(
+            if ($existingUser !== null && $existingUser->status === 'pending_kyc') {
+                $challenge = $this->registration->initiateAgentCustomerActivation($phone, $correlationId, $ipHash);
+            } elseif ($existingUser !== null && $existingUser->status === 'pending_verification') {
+                $challenge = $this->registration->reinitiatePendingRegistration($phone, $correlationId, $ipHash);
+            } else {
+                $challenge = $this->registration->initiateRegistration(new RegisterUserCommand(
                     actorType:      'CUSTOMER',
                     correlationId:  $correlationId,
                     idempotencyKey: $idempotencyKey,
@@ -85,6 +87,7 @@ final class CustomerAuthController extends Controller
                     mobileNumber:   $phone,
                     email:          null,
                 ));
+            }
 
             // Upsert profile with supplied name — handles async listener race.
             DB::connection('profile')->table('profile.user_profiles')->upsert(
@@ -151,7 +154,7 @@ final class CustomerAuthController extends Controller
 
     /**
      * POST /v1/customer/auth/register/complete
-     * Expects: Bearer registration_token + {pin_hash, email?}
+     * Expects: Bearer registration_token + {email?}. A temporary POC PIN is assigned.
      * Returns: {access_token, refresh_token, expires_in, customer}
      */
     public function completeRegistration(Request $request): JsonResponse
@@ -159,7 +162,10 @@ final class CustomerAuthController extends Controller
         $correlationId = $request->header('X-Correlation-ID', (string) Str::uuid());
         $ipHash        = $this->ipHasher->hash($request->ip() ?? '0.0.0.0');
 
-        $rawToken  = ltrim((string) $request->header('Authorization', ''), 'Bearer ');
+        $authorization = trim((string) $request->header('Authorization', ''));
+        $rawToken = preg_match('/^Bearer\s+(\S+)$/i', $authorization, $matches) === 1
+            ? $matches[1]
+            : '';
         $tokenHash = hash('sha256', $rawToken);
 
         $userId = Redis::connection(IdentityRedisKeys::REDIS_CONNECTION)
@@ -169,23 +175,16 @@ final class CustomerAuthController extends Controller
             return $this->errorResponse('IDENTITY_018', 'Invalid or expired registration token.', 401, $correlationId);
         }
 
-        $pinHash = (string) $request->input('pin_hash', '');
         $email   = $request->input('email');
 
-        if ($pinHash === '') {
-            return $this->errorResponse('VALIDATION', 'pin_hash is required.', 422, $correlationId);
-        }
-
-        try {
-            $this->credentialService->createPin(new CreatePinCommand(
-                userId:        (string) $userId,
-                pin:           $pinHash,
-                correlationId: $correlationId,
-                ipHash:        $ipHash,
-            ));
-        } catch (PinComplexityException) {
-            return $this->errorResponse('IDENTITY_020', 'PIN does not meet complexity requirements.', 422, $correlationId);
-        }
+        $temporaryPin = (string) config('identity_poc.default_temporary_pin', '111111');
+        if (preg_match('/^\d{6}$/', $temporaryPin) !== 1) $temporaryPin = '111111';
+        $this->credentialService->createTemporaryPin(new CreatePinCommand(
+            userId: (string) $userId,
+            pin: $temporaryPin,
+            correlationId: $correlationId,
+            ipHash: $ipHash,
+        ));
 
         // Consume the registration token (single-use).
         Redis::connection(IdentityRedisKeys::REDIS_CONNECTION)
@@ -250,6 +249,7 @@ final class CustomerAuthController extends Controller
             'access_token'  => $session->accessToken,
             'refresh_token' => $session->refreshToken,
             'expires_in'    => $session->expiresIn,
+            'must_change_pin' => true,
             'customer'      => $this->buildCustomerPayload((string) $userId, $phone, $profile),
         ], 200, ['X-Correlation-ID' => $correlationId]);
     }

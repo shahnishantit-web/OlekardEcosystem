@@ -14,7 +14,6 @@ abstract interface class AuthRepository {
 
   Future<Customer> completeRegistration({
     required String registrationToken,
-    required String pin,
     String? email,
   });
 

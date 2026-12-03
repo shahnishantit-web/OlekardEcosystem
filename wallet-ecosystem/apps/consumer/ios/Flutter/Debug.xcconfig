@@ -1,0 +1,2 @@
+#include "Generated.xcconfig"
+PAYMENT_RETURN_SCHEME = walletconsumer

@@ -1,76 +1,112 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import '../auth_providers.dart';
+
 import '../../../../core/theme/design_tokens.dart';
 import '../../../../shared/widgets/primary_button.dart';
+import '../auth_providers.dart';
 
-class ProfileSetupScreen extends ConsumerStatefulWidget {
+/// Finalizes the registration started on RegisterScreen. The name fields are
+/// intentionally omitted here because they were already collected and saved
+/// when registration was initiated.
+class ProfileSetupScreen extends ConsumerWidget {
   const ProfileSetupScreen({super.key});
 
   @override
-  ConsumerState<ProfileSetupScreen> createState() => _ProfileSetupScreenState();
-}
+  Widget build(BuildContext context, WidgetRef ref) {
+    final auth = ref.watch(authProvider);
+    final isSubmitting = auth.status == AuthStateEnum.authenticating ||
+        auth.status == AuthStateEnum.registering;
+    final registrationExpired = auth.errorCode == 'IDENTITY_018';
+    final accountAlreadyExists = auth.errorCode == 'IDENTITY_007';
 
-class _ProfileSetupScreenState extends ConsumerState<ProfileSetupScreen> {
-  final _formKey = GlobalKey<FormState>();
-  final _firstNameController = TextEditingController();
-  final _lastNameController = TextEditingController();
+    ref.listen(authProvider, (previous, next) {
+      if (next.status == AuthStateEnum.otpPending) {
+        context.go('/register/otp');
+      } else if (next.isAuthenticated) {
+        context.go('/home');
+      }
+    });
 
-  @override
-  void dispose() {
-    _firstNameController.dispose();
-    _lastNameController.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Your Profile')),
-      body: Padding(
-        padding: const EdgeInsets.all(AppSpacing.lg),
-        child: Form(
-          key: _formKey,
+      appBar: AppBar(
+        title: const Text('Complete registration'),
+        leading: IconButton(
+          tooltip: 'Back to sign in',
+          icon: const Icon(Icons.arrow_back),
+          onPressed: () => context.go('/login'),
+        ),
+      ),
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.lg),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text('Tell us about yourself', style: AppTypography.headline),
+              const SizedBox(height: AppSpacing.lg),
+              const Icon(Icons.verified_user_outlined, size: 48),
               const SizedBox(height: AppSpacing.xl),
-              TextFormField(
-                controller: _firstNameController,
-                textCapitalization: TextCapitalization.words,
-                decoration: const InputDecoration(labelText: 'First Name'),
-                validator: (v) =>
-                    v == null || v.trim().isEmpty ? 'Required' : null,
+              Text(
+                registrationExpired
+                    ? 'Registration session expired'
+                    : accountAlreadyExists
+                        ? 'Account already set up'
+                        : 'Your details are saved',
+                style: AppTypography.headline,
+                textAlign: TextAlign.center,
               ),
               const SizedBox(height: AppSpacing.md),
-              TextFormField(
-                controller: _lastNameController,
-                textCapitalization: TextCapitalization.words,
-                decoration: const InputDecoration(labelText: 'Last Name'),
-                validator: (v) =>
-                    v == null || v.trim().isEmpty ? 'Required' : null,
+              Text(
+                registrationExpired
+                    ? 'Request a new verification code to continue. Your name and phone details will be kept.'
+                    : accountAlreadyExists
+                        ? 'An account already exists for this phone number. Return to sign in to continue.'
+                        : 'Complete setup to continue. You will set your private PIN next.',
+                style: AppTypography.body,
+                textAlign: TextAlign.center,
               ),
               const SizedBox(height: AppSpacing.xl),
+              if (auth.error != null) ...[
+                Text(
+                  registrationExpired
+                      ? 'Your verification session expired. Request a new code to continue.'
+                      : accountAlreadyExists
+                          ? 'This phone number is already registered. Sign in instead.'
+                          : auth.error!,
+                  style: const TextStyle(color: AppColors.error),
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: AppSpacing.md),
+              ],
               PrimaryButton(
-                label: 'Continue',
-                onPressed: _submit,
+                label: isSubmitting
+                    ? 'Setting up account…'
+                    : accountAlreadyExists
+                        ? 'Go to sign in'
+                        : registrationExpired
+                            ? 'Request a new verification code'
+                            : 'Continue',
+                onPressed: isSubmitting
+                    ? null
+                    : accountAlreadyExists
+                        ? () => context.go('/login')
+                        : registrationExpired
+                            ? () => ref
+                                .read(authProvider.notifier)
+                                .restartRegistrationVerification()
+                            : () => ref
+                                .read(authProvider.notifier)
+                                .completeRegistration(),
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              TextButton(
+                onPressed: isSubmitting ? null : () => context.go('/login'),
+                child: const Text('Back to sign in'),
               ),
             ],
           ),
         ),
       ),
     );
-  }
-
-  void _submit() {
-    if (_formKey.currentState!.validate()) {
-      ref.read(authProvider.notifier).completeRegistration(
-            _firstNameController.text.trim(),
-            _lastNameController.text.trim(),
-          );
-      context.go('/register/pin');
-    }
   }
 }

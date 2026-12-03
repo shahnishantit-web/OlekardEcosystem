@@ -106,6 +106,61 @@ final class RegistrationService
     }
 
     /**
+     * Reissue a registration OTP for an existing customer who has not yet
+     * completed verification and has no PIN credential. This recovers expired
+     * registration/setup tokens without allowing a registered customer to
+     * restart onboarding or replace credentials.
+     */
+    public function reinitiatePendingRegistration(
+        string $mobileNumber,
+        string $correlationId,
+        string $ipHash,
+    ): OtpChallenge {
+        $user = $this->users->findByMobile($mobileNumber);
+        if ($user === null
+            || $user->actor_type !== 'CUSTOMER'
+            || $user->status !== 'pending_verification'
+            || DB::connection('identity')->table('identity.credentials')
+                ->where('user_id', $user->id)
+                ->where('credential_type', CredentialType::PIN->value)
+                ->exists()) {
+            throw IdentifierAlreadyRegisteredException::make();
+        }
+
+        return DB::connection('platform')->transaction(function () use ($user, $mobileNumber, $correlationId, $ipHash): OtpChallenge {
+            $challenge = $this->otpService->generate(
+                identifier: $mobileNumber,
+                challengeType: OtpChallengeType::REGISTRATION,
+                userId: $user->id,
+                correlationId: $correlationId,
+            );
+            $maskedDestination = $this->maskIdentifier($mobileNumber);
+
+            $this->events->publish(new RegistrationOtpRequestedEvent(
+                userId: $user->id,
+                actorId: null,
+                correlationId: $correlationId,
+                challengeId: $challenge->id,
+                channelType: 'sms',
+                maskedDestination: $maskedDestination,
+            ));
+
+            $this->audit->record(new AuditEventData(
+                action: 'identity.registration.otp-reissued',
+                actorType: 'CUSTOMER',
+                resourceType: 'identity.user',
+                correlationId: $correlationId,
+                outcome: 'success',
+                resourceId: $user->id,
+                afterState: ['status' => 'pending_verification', 'masked_identifier' => $maskedDestination],
+                ipAddress: $ipHash,
+            ));
+
+            return $challenge;
+        });
+    }
+
+    /**
      * Start phone verification for an account pre-created by an Agent.
      * This deliberately accepts only uncredentialed pending_kyc customers with
      * an Agent relationship; normal duplicate registrations remain rejected.
