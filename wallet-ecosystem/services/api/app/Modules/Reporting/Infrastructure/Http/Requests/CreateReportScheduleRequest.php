@@ -19,9 +19,9 @@ final class CreateReportScheduleRequest extends FormRequest
         return [
             'name'                       => ['required', 'string', 'max:255'],
             'report_type'                => ['required', 'string'],
-            'filters'                    => ['sometimes', 'array'],
-            'filters.date_range_start'   => ['required_with:filters', 'date_format:Y-m-d'],
-            'filters.date_range_end'     => ['required_with:filters', 'date_format:Y-m-d'],
+            'filters'                    => ['required', 'array'],
+            'filters.date_range_start'   => ['required', 'date_format:Y-m-d'],
+            'filters.date_range_end'     => ['required', 'date_format:Y-m-d', 'after_or_equal:filters.date_range_start'],
             'cadence'                    => ['required', Rule::in(['daily', 'weekly', 'monthly'])],
             'cadence_time'               => ['required', 'regex:/^\d{2}:\d{2}$/'],
             'cadence_day_of_week'        => ['required_if:cadence,weekly', 'nullable', 'integer', 'between:0,6'],

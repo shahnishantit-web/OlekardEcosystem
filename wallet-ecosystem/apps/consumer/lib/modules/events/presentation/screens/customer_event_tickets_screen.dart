@@ -8,6 +8,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../../../core/di/providers.dart';
 import '../../../../core/theme/design_tokens.dart';
+import '../../../../shared/widgets/consumer_back_button.dart';
 import '../widgets/event_image.dart';
 
 final eventTicketsApiProvider =
@@ -34,7 +35,7 @@ class _CustomerEventTicketsScreenState
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this);
+    _tabController = TabController(length: 3, vsync: this);
     _load();
   }
 
@@ -138,11 +139,14 @@ class _CustomerEventTicketsScreenState
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(
-          title: const Text('My Tickets'),
+          leading:
+              const ConsumerBackButton(fallbackLocation: '/events/catalogue'),
+          title: const Text('My Event Tickets'),
           bottom: TabBar(
             controller: _tabController,
             tabs: const [
-              Tab(text: 'Tickets'),
+              Tab(text: 'Upcoming'),
+              Tab(text: 'Past'),
               Tab(text: 'Invitations'),
             ],
           ),
@@ -152,68 +156,86 @@ class _CustomerEventTicketsScreenState
             : TabBarView(
                 controller: _tabController,
                 children: [
-                  _ticketList(),
+                  _ticketList(past: false),
+                  _ticketList(past: true),
                   _invitationList(),
                 ],
               ),
       );
 
-  Widget _ticketList() => _error != null
-      ? Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              Text(_error!, textAlign: TextAlign.center),
-              const SizedBox(height: 14),
-              FilledButton(onPressed: _load, child: const Text('Try again')),
-            ]),
-          ),
-        )
-      : RefreshIndicator(
-          onRefresh: _load,
-          child: _tickets.isEmpty
-              ? ListView(
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  children: [
-                    const SizedBox(height: 110),
-                    const Icon(Icons.confirmation_number_outlined,
-                        size: 44, color: AppColors.textSecondary),
-                    const SizedBox(height: 14),
-                    Center(
-                        child: Text('No tickets yet',
-                            style: Theme.of(context).textTheme.titleLarge)),
-                    const SizedBox(height: 6),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 32),
-                      child: Text(
-                        'Tickets for events you register for will appear here.',
-                        textAlign: TextAlign.center,
-                        style: Theme.of(context)
-                            .textTheme
-                            .bodyMedium
-                            ?.copyWith(color: AppColors.textSecondary),
+  Widget _ticketList({required bool past}) {
+    final rows =
+        _tickets.where((ticket) => _isPastTicket(ticket) == past).toList();
+    return _error != null
+        ? Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                Text(_error!, textAlign: TextAlign.center),
+                const SizedBox(height: 14),
+                FilledButton(onPressed: _load, child: const Text('Try again')),
+              ]),
+            ),
+          )
+        : RefreshIndicator(
+            onRefresh: _load,
+            child: rows.isEmpty
+                ? ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    children: [
+                      const SizedBox(height: 110),
+                      const Icon(Icons.confirmation_number_outlined,
+                          size: 44, color: AppColors.textSecondary),
+                      const SizedBox(height: 14),
+                      Center(
+                          child: Text(
+                              past ? 'No past tickets' : 'No upcoming tickets',
+                              style: Theme.of(context).textTheme.titleLarge)),
+                      const SizedBox(height: 6),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 32),
+                        child: Text(
+                          past
+                              ? 'Tickets for events you have attended will appear here.'
+                              : 'Tickets for events you register for will appear here.',
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context)
+                              .textTheme
+                              .bodyMedium
+                              ?.copyWith(color: AppColors.textSecondary),
+                        ),
                       ),
-                    ),
-                  ],
-                )
-              : ListView(
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
-                  children: [
-                    Text('Your event passes',
-                        style: Theme.of(context).textTheme.headlineSmall),
-                    const SizedBox(height: 5),
-                    Text(
-                        '${_tickets.length} ${_tickets.length == 1 ? 'ticket' : 'tickets'}',
-                        style: Theme.of(context)
-                            .textTheme
-                            .bodyMedium
-                            ?.copyWith(color: AppColors.textSecondary)),
-                    const SizedBox(height: 18),
-                    ..._tickets.map(_ticketCard),
-                  ],
-                ),
-        );
+                    ],
+                  )
+                : ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
+                    children: [
+                      Text('Your event passes',
+                          style: Theme.of(context).textTheme.headlineSmall),
+                      const SizedBox(height: 5),
+                      Text(
+                          '${rows.length} ${rows.length == 1 ? 'ticket' : 'tickets'}',
+                          style: Theme.of(context)
+                              .textTheme
+                              .bodyMedium
+                              ?.copyWith(color: AppColors.textSecondary)),
+                      const SizedBox(height: 18),
+                      ...rows.map(_ticketCard),
+                    ],
+                  ),
+          );
+  }
+
+  bool _isPastTicket(Map<String, dynamic> ticket) {
+    final status = ticket['status']?.toString().toLowerCase() ?? '';
+    if (const {'used', 'expired', 'cancelled', 'refunded'}.contains(status)) {
+      return true;
+    }
+    final start =
+        DateTime.tryParse(ticket['event_starts_at']?.toString() ?? '');
+    return start != null && start.toLocal().isBefore(DateTime.now());
+  }
 
   Widget _invitationList() => RefreshIndicator(
         onRefresh: _load,

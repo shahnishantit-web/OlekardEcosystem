@@ -13,8 +13,8 @@ import { Select } from '@/components/ui/Select';
 import { Table } from '@/components/ui/Table';
 import { useAuth } from '@/lib/auth/context';
 import type { AuthenticatedApiClient } from '@/lib/api/authenticated-client';
-import { AdminAppClient } from '@/lib/api/admin-app-client';
 import { generateIdempotencyKey } from '@/lib/utils/idempotency';
+import { submitReportJob } from '@/src/modules/reports/api/reports';
 
 interface ReportJob {
   id: string;
@@ -48,16 +48,16 @@ const TYPE_OPTIONS = [
 ];
 
 const REPORT_TYPE_FORM_OPTIONS = [
-  { value: 'transaction_summary', label: 'Transaction Summary' },
-  { value: 'wallet_balances',     label: 'Wallet Balances' },
-  { value: 'agent_commissions',   label: 'Agent Commissions' },
-  { value: 'kyc_status',          label: 'KYC Status' },
-  { value: 'reconciliation',      label: 'Reconciliation' },
-  { value: 'user_report',         label: 'User Report' },
-  { value: 'agent_report',        label: 'Agent Report' },
-  { value: 'settlement_report',   label: 'Settlement Report' },
-  { value: 'risk_report',         label: 'Risk Report' },
-  { value: 'financial_summary',   label: 'Financial Summary' },
+  { value: 'transaction-report', label: 'Transaction Report' },
+  { value: 'wallet-report', label: 'Wallet Report' },
+  { value: 'agent-report', label: 'Agent Report' },
+  { value: 'commission-report', label: 'Commission Report' },
+  { value: 'kyc-report', label: 'KYC Report' },
+  { value: 'reconciliation-report', label: 'Reconciliation Report' },
+  { value: 'user-report', label: 'User Report' },
+  { value: 'settlement-report', label: 'Settlement Report' },
+  { value: 'risk-report', label: 'Risk Report' },
+  { value: 'financial-summary', label: 'Financial Summary' },
 ];
 
 export function statusVariant(status: string): 'neutral' | 'success' | 'warning' | 'error' | 'info' {
@@ -75,10 +75,9 @@ function AdminAppReportForm({ client }: { client: AuthenticatedApiClient }) {
   const formId = useId();
   const router = useRouter();
 
-  const [reportType, setReportType]   = useState('transaction_summary');
+  const [reportType, setReportType]   = useState('transaction-report');
   const [periodStart, setPeriodStart] = useState('');
   const [periodEnd, setPeriodEnd]     = useState('');
-  const [format, setFormat]           = useState<'csv' | 'xlsx'>('csv');
   const [submitting, setSubmitting]   = useState(false);
   const [formError, setFormError]     = useState<string | null>(null);
 
@@ -93,10 +92,12 @@ function AdminAppReportForm({ client }: { client: AuthenticatedApiClient }) {
 
     setSubmitting(true);
     try {
-      const adminClient = new AdminAppClient(client);
       const idempotencyKey = generateIdempotencyKey(`report-${reportType}-${periodStart}-${periodEnd}`);
-      const res = await adminClient.createReport(reportType, periodStart, periodEnd, format, idempotencyKey);
-      router.push(`/reports/${res.data.report_id}`);
+      const res = await submitReportJob(client, {
+        report_type: reportType,
+        filters: { date_range_start: periodStart, date_range_end: periodEnd },
+      }, idempotencyKey);
+      router.push(`/reports/${res.id}`);
     } catch (err) {
       const status = (err as { status?: number }).status;
       if (status === 429) {
@@ -147,18 +148,6 @@ function AdminAppReportForm({ client }: { client: AuthenticatedApiClient }) {
             required
             className="rounded border border-ok-border px-2 py-1.5 text-sm"
           />
-        </div>
-        <div>
-          <label htmlFor="report-format" className="block text-xs font-medium text-text-secondary mb-1">Format</label>
-          <select
-            id="report-format"
-            value={format}
-            onChange={e => setFormat(e.target.value as 'csv' | 'xlsx')}
-            className="rounded border border-ok-border px-2 py-1.5 text-sm"
-          >
-            <option value="csv">CSV</option>
-            <option value="xlsx">XLSX</option>
-          </select>
         </div>
         <Button type="submit" variant="primary" disabled={submitting} aria-label="Request report">
           {submitting ? 'Requesting…' : 'Request Report'}

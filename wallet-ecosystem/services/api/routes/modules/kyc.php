@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Modules\Kyc\Infrastructure\Http\Controllers\KycCaseController;
 use App\Modules\Kyc\Infrastructure\Http\Controllers\KycDocumentController;
 use App\Modules\Kyc\Infrastructure\Http\Controllers\KycReviewController;
+use App\Modules\Kyc\Infrastructure\Http\Controllers\RunDemoVerificationController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -68,6 +69,10 @@ Route::prefix('v1/kyc')->middleware(['identity.auth'])->group(static function ()
     // T080: US-KYC-010 — View case details (own case for Customer; any case for Compliance Officer)
     Route::get('cases/{id}', [KycReviewController::class, 'show'])
         ->middleware('identity.require-permission:kyc.case.read');
+
+    // Explicit POC simulator: cannot call a production provider or bypass review by default.
+    Route::post('cases/{id}/demo-verification', RunDemoVerificationController::class)
+        ->middleware('identity.require-permission:kyc.case.manage');
 
     // T080: US-KYC-011 — Approve KYC case
     Route::post('cases/{id}/approve', [KycReviewController::class, 'approve'])

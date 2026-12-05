@@ -11,6 +11,7 @@ use App\Modules\Agent\Infrastructure\Stubs\LaravelDiskAgentDocumentStorage;
 use App\Modules\Agent\Infrastructure\Stubs\NullVirusScanner;
 use App\Modules\Agent\Infrastructure\Stubs\StubAgentKycProvider;
 use App\Modules\Agent\Infrastructure\Listeners\ActivateAgentCustomerAfterKycApprovalListener;
+use App\Modules\Platform\Domain\Contracts\ConfigurationServiceInterface;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\ServiceProvider;
 
@@ -18,7 +19,13 @@ final class AgentServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
-        $this->app->bind(AgentKycProviderContract::class, StubAgentKycProvider::class);
+        $this->app->bind(AgentKycProviderContract::class, function ($app): AgentKycProviderContract {
+            $providerName = $app->make(ConfigurationServiceInterface::class)->getOrDefault('agent.kyc.provider', 'stub');
+            if (is_string($providerName) && class_exists($providerName) && is_a($providerName, AgentKycProviderContract::class, true)) {
+                return $app->make($providerName);
+            }
+            return $app->make(StubAgentKycProvider::class);
+        });
         $this->app->bind(AgentDocumentStorageContract::class, LaravelDiskAgentDocumentStorage::class);
         $this->app->bind(VirusScannerContract::class, NullVirusScanner::class);
     }

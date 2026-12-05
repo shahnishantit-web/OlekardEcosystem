@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:design_system/design_system.dart' as design_system;
 import 'design_tokens.dart';
 import 'ok_theme_extension.dart';
 
@@ -20,6 +21,10 @@ abstract final class AppTheme {
       brightness: Brightness.light,
       colorScheme: scheme,
       scaffoldBackgroundColor: AppColors.background,
+      progressIndicatorTheme: const ProgressIndicatorThemeData(
+        color: AppColors.loadingIndicator,
+        linearTrackColor: AppColors.loadingTrack,
+      ),
       visualDensity: VisualDensity.standard,
       appBarTheme: AppBarTheme(
         backgroundColor: AppColors.background,
@@ -145,7 +150,12 @@ abstract final class AppTheme {
         selectionColor: AppColors.primaryLight,
         selectionHandleColor: AppColors.primary,
       ),
-      extensions: [OkThemeExtension.consumer()],
+      extensions: [
+        OkThemeExtension.consumer(),
+        design_system.OkThemeExtension.consumer().copyWith(
+          appSurface: AppColors.loadingTrack,
+        ),
+      ],
     );
   }
 

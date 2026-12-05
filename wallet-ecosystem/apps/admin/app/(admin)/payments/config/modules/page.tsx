@@ -4,11 +4,11 @@ import Link from 'next/link';
 import { useAuth } from '@/lib/auth/context';
 import { useModuleConfig } from '@/src/modules/payment/hooks/useModuleConfig';
 import { ModuleAvailabilityForm } from '@/src/modules/payment/components/ModuleAvailabilityForm';
-import type { UpdateModuleConfigPayload } from '@/lib/api/payment';
+import type { CreateModuleConfigPayload, UpdateModuleConfigPayload } from '@/lib/api/payment';
 
 export default function ModulesPage() {
   const { hasPermission } = useAuth();
-  const { modules, loading, error, updating, updateResult, updateModules } = useModuleConfig();
+  const { modules, pendingDrafts, loading, error, pendingError, updating, updateResult, updateModules, createModule, refetch } = useModuleConfig();
   const canManage = hasPermission('payment.providers.manage');
 
   if (!hasPermission('payment.providers.read')) {
@@ -21,16 +21,40 @@ export default function ModulesPage() {
 
   return (
     <div className="p-6 max-w-2xl">
-      <h1 className="text-2xl font-semibold mb-6">Payment Module Availability</h1>
+      <div className="mb-6 flex items-center justify-between gap-4">
+        <h1 className="text-2xl font-semibold">Payment Module Availability</h1>
+        <button
+          type="button"
+          onClick={refetch}
+          disabled={loading}
+          className="rounded border px-3 py-2 text-sm disabled:opacity-50"
+        >
+          {loading ? 'Refreshing…' : 'Refresh'}
+        </button>
+      </div>
       {loading && <p>Loading modules...</p>}
-      {error && <p className="text-destructive">{error}</p>}
+      {error && (
+        <div role="alert" className="mb-4 flex items-center justify-between gap-4 rounded border border-destructive/30 p-3 text-destructive">
+          <p>{error}</p>
+          <button type="button" onClick={refetch} className="shrink-0 underline">Try again</button>
+        </div>
+      )}
+      {updateResult?.type === 'error' && <p role="alert" className="mb-4 text-sm text-destructive">{updateResult.message || 'The change could not be submitted. Check the module key, your permission, and try again.'}</p>}
+      {pendingError && (
+        <div role="alert" className="mb-4 flex items-center justify-between gap-4 rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+          <p>{pendingError}</p>
+          <button type="button" onClick={refetch} className="shrink-0 underline">Refresh</button>
+        </div>
+      )}
       {!loading && !error && (
         <ModuleAvailabilityForm
           modules={modules}
+          pendingDrafts={pendingDrafts}
+          pendingStatusUnavailable={Boolean(pendingError)}
           readOnly={!canManage}
           onSubmit={handleSubmit}
+          onAdd={(payload: CreateModuleConfigPayload) => void createModule(payload)}
           submitting={updating}
-          approvalPending={updateResult?.type === 'requires_approval'}
         />
       )}
       {updateResult?.type === 'requires_approval' && (

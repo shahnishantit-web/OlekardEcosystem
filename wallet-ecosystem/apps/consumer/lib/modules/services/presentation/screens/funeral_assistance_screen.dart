@@ -11,6 +11,8 @@ import 'package:uuid/uuid.dart';
 import '../../../../core/di/providers.dart';
 import '../../../../core/theme/design_tokens.dart';
 import '../../../../core/theme/ok_theme_extension.dart';
+import '../../../../shared/widgets/consumer_loading_view.dart';
+import '../../../../shared/widgets/consumer_back_button.dart';
 import '../../../wallet/presentation/wallet_providers.dart';
 
 class FuneralObligationItem {
@@ -213,6 +215,7 @@ class FuneralAssistanceScreen extends ConsumerStatefulWidget {
 class _FuneralAssistanceScreenState
     extends ConsumerState<FuneralAssistanceScreen> {
   _SupportFilter _filter = _SupportFilter.all;
+  final _casesSectionKey = GlobalKey();
 
   @override
   Widget build(BuildContext context) {
@@ -222,7 +225,8 @@ class _FuneralAssistanceScreenState
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Community Support'),
+        leading: const ConsumerBackButton(fallbackLocation: '/services'),
+        title: const Text('Funeral Assistance'),
         actions: [
           IconButton(
             tooltip: 'My Contributions',
@@ -260,9 +264,24 @@ class _FuneralAssistanceScreenState
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.fromLTRB(18, 8, 18, 28),
               children: [
-                Text('Support for families in your community',
+                Text('Community support during a time of loss',
                     style: theme.textTheme.bodyMedium
                         ?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+                const SizedBox(height: 12),
+                _FuneralOverviewCard(
+                  onOpenCases: () {
+                    final target = _casesSectionKey.currentContext;
+                    if (target != null) {
+                      Scrollable.ensureVisible(
+                        target,
+                        duration: const Duration(milliseconds: 280),
+                        curve: Curves.easeOut,
+                      );
+                    }
+                  },
+                  onContributions: () =>
+                      context.push('/services/funeral/contributions'),
+                ),
                 const SizedBox(height: 14),
                 _SupportSummaryBanner(
                   dueCount: due.length,
@@ -296,7 +315,9 @@ class _FuneralAssistanceScreenState
                     filtered: obligations.isNotEmpty,
                   )
                 else ...[
-                  Text('Community cases', style: theme.textTheme.titleMedium),
+                  Text('Open cases',
+                      key: _casesSectionKey,
+                      style: theme.textTheme.titleMedium),
                   const SizedBox(height: 10),
                   for (final item in filtered)
                     Padding(
@@ -343,11 +364,40 @@ class FuneralCaseDetailScreen extends ConsumerWidget {
         history.where((entry) => entry.obligationId == item.id).firstOrNull;
     return Scaffold(
       appBar: AppBar(
-          title: Text(item.collectionPurpose,
-              maxLines: 2, overflow: TextOverflow.ellipsis)),
+        leading:
+            const ConsumerBackButton(fallbackLocation: '/services/funeral'),
+        title: const Text('Funeral Case'),
+      ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(18, 8, 18, 24),
         children: [
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Container(
+              width: 48,
+              height: 48,
+              decoration: BoxDecoration(
+                color: AppColors.funeralAccent.withValues(alpha: .12),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: const Icon(Icons.volunteer_activism_outlined,
+                  color: AppColors.funeralAccent),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(item.collectionPurpose,
+                      style: theme.textTheme.titleLarge),
+                  const SizedBox(height: 4),
+                  Text(item.communityName,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant)),
+                ],
+              ),
+            ),
+          ]),
+          const SizedBox(height: 18),
           Card(
             elevation: 0,
             shape:
@@ -379,6 +429,16 @@ class FuneralCaseDetailScreen extends ConsumerWidget {
                     const SizedBox(height: 16),
                     _SupportStatusBadge(item: item),
                   ]),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Card(
+            color: theme.colorScheme.surfaceContainerHighest,
+            child: const Padding(
+              padding: EdgeInsets.all(14),
+              child: Text(
+                'Some case details aren’t available. The current case record does not include beneficiary household or community-wide contribution progress.',
+              ),
             ),
           ),
           const SizedBox(height: 16),
@@ -486,7 +546,11 @@ class _FuneralContributionsScreenState
     final history = ref.watch(funeralContributionsProvider);
     final theme = Theme.of(context);
     return Scaffold(
-      appBar: AppBar(title: const Text('My Contributions')),
+      appBar: AppBar(
+        leading:
+            const ConsumerBackButton(fallbackLocation: '/services/funeral'),
+        title: const Text('My Contributions'),
+      ),
       body: history.when(
         loading: () => const _SupportLoadingView(),
         error: (error, _) => _SupportErrorView(
@@ -670,6 +734,99 @@ class _ContributionHistoryRow extends StatelessWidget {
             ),
           ),
         const Divider(height: 12),
+      ]),
+    );
+  }
+}
+
+class _FuneralOverviewCard extends StatelessWidget {
+  const _FuneralOverviewCard({
+    required this.onOpenCases,
+    required this.onContributions,
+  });
+
+  final VoidCallback onOpenCases;
+  final VoidCallback onContributions;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Card(
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: AppColors.funeralAccent.withValues(alpha: .09),
+          ),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                color: AppColors.funeralAccent.withValues(alpha: .14),
+                borderRadius: BorderRadius.circular(13),
+              ),
+              child: const Icon(Icons.local_florist_outlined,
+                  color: AppColors.funeralAccent),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Support families in your community',
+                        style: theme.textTheme.titleSmall),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Review an active collection and contribute through an available payment method.',
+                      style: theme.textTheme.bodySmall
+                          ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                    ),
+                  ]),
+            ),
+          ]),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+          child: Row(children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: onOpenCases,
+                icon: const Icon(Icons.volunteer_activism_outlined, size: 18),
+                label: const Text('Open cases'),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: onContributions,
+                icon: const Icon(Icons.receipt_long_outlined, size: 18),
+                label: const Text('My contributions'),
+              ),
+            ),
+          ]),
+        ),
+        Theme(
+          data: theme.copyWith(dividerColor: Colors.transparent),
+          child: ExpansionTile(
+            dense: true,
+            leading: const Icon(Icons.info_outline_rounded),
+            title: const Text('How it works'),
+            childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            children: [
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'Choose an open case to review its community, purpose and required household contribution. Pay only when the case is active and marked due. Confirmed contributions appear in My Contributions.',
+                  style: theme.textTheme.bodySmall
+                      ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                ),
+              ),
+            ],
+          ),
+        ),
       ]),
     );
   }
@@ -927,11 +1084,9 @@ class _CaseDetailRow extends StatelessWidget {
 class _SupportLoadingView extends StatelessWidget {
   const _SupportLoadingView();
   @override
-  Widget build(BuildContext context) => const Center(
-        child: Padding(
-          padding: EdgeInsets.all(40),
-          child: CircularProgressIndicator(),
-        ),
+  Widget build(BuildContext context) => const ConsumerLoadingView(
+        title: 'Please wait…',
+        message: 'We’re loading your community support information.',
       );
 }
 
@@ -1035,6 +1190,7 @@ class _FuneralContributionPaymentSheetState
   bool _refreshing = false;
   bool _succeeded = false;
   bool _obligationRecorded = false;
+  bool _intentExpired = false;
   Timer? _statusTimer;
   late String _intentIdempotencyKey;
   late String _attemptIdempotencyKey;
@@ -1278,6 +1434,8 @@ class _FuneralContributionPaymentSheetState
         }
         _succeeded = statusName == 'succeeded';
         _obligationRecorded = obligationRecorded;
+        _intentExpired =
+            const {'failed', 'cancelled', 'expired'}.contains(statusName);
       });
       if (_obligationRecorded) {
         _statusTimer?.cancel();
@@ -1299,6 +1457,17 @@ class _FuneralContributionPaymentSheetState
             .contains(status);
   }
 
+  // Unknown and timed-out attempts are deliberately treated as unresolved:
+  // the provider may have accepted the payment even if the app has not yet
+  // received confirmation. Do not let the customer switch providers or submit
+  // a second attempt until the server reports a terminal outcome.
+  bool get _attemptUnresolved =>
+      _attempt != null &&
+      !_intentExpired &&
+      !_attemptFailed &&
+      !_succeeded &&
+      !_obligationRecorded;
+
   String _paymentAmount() =>
       '${widget.item.currencyCode} ${(widget.item.amountMinor / 100).toStringAsFixed(2)}';
 
@@ -1319,6 +1488,7 @@ class _FuneralContributionPaymentSheetState
     final colors = Theme.of(context).colorScheme;
     final canPay = !_busy &&
         !_succeeded &&
+        !_attemptUnresolved &&
         !_loading &&
         _selectedOption != null &&
         (!_selectedIsWallet || _selectedWalletHasFunds);
@@ -1453,7 +1623,9 @@ class _FuneralContributionPaymentSheetState
                             child: RadioListTile<String>(
                               value: accountId,
                               groupValue: _selectedProviderAccountId,
-                              onChanged: _busy || unavailable
+                              onChanged: _busy ||
+                                      _attemptUnresolved ||
+                                      unavailable
                                   ? null
                                   : (value) => setState(
                                       () => _selectedProviderAccountId = value),
@@ -1471,12 +1643,16 @@ class _FuneralContributionPaymentSheetState
                           color: colors.secondaryContainer,
                           child: ListTile(
                             leading: const Icon(Icons.hourglass_top),
-                            title: Text(_attemptFailed
-                                ? 'Payment was not completed'
-                                : 'Waiting for payment confirmation'),
-                            subtitle: Text(_attemptFailed
-                                ? 'Select a payment method and retry.'
-                                : 'Return to this screen after paying. Status refreshes automatically.'),
+                            title: Text(_intentExpired
+                                ? 'Payment session ended'
+                                : _attemptFailed
+                                    ? 'Payment was not completed'
+                                    : 'Waiting for payment confirmation'),
+                            subtitle: Text(_intentExpired
+                                ? 'This payment attempt is closed. You can start a new contribution payment.'
+                                : _attemptFailed
+                                    ? 'Select a payment method and retry.'
+                                    : 'Return to this screen after paying. Status refreshes automatically.'),
                             trailing: IconButton(
                               tooltip: 'Refresh status',
                               onPressed: _refreshing ? null : _refreshStatus,
@@ -1511,8 +1687,15 @@ class _FuneralContributionPaymentSheetState
                       child: FilledButton.icon(
                     onPressed: canPay
                         ? () {
-                            if (_attemptFailed)
+                            if (_intentExpired) {
+                              _paymentIntentId = null;
+                              _attempt = null;
+                              _intentIdempotencyKey = _uuid.v4();
                               _attemptIdempotencyKey = _uuid.v4();
+                              _intentExpired = false;
+                            } else if (_attemptFailed) {
+                              _attemptIdempotencyKey = _uuid.v4();
+                            }
                             unawaited(_pay());
                           }
                         : null,
@@ -1524,7 +1707,9 @@ class _FuneralContributionPaymentSheetState
                         : const Icon(Icons.lock_outline),
                     label: Text(_busy
                         ? 'Processing'
-                        : 'Confirm & pay ${_formatAmount(widget.item.amountMinor, widget.item.currencyCode)}'),
+                        : _attemptUnresolved
+                            ? 'Waiting for payment'
+                            : 'Confirm & pay ${_formatAmount(widget.item.amountMinor, widget.item.currencyCode)}'),
                   )),
                 ]),
               ),

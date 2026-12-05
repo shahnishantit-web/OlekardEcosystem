@@ -164,9 +164,30 @@ Route::prefix('api/v1/admin/payment')
 
         // P20: Module availability config
         Route::get('/config/modules', [PaymentModuleConfigAdminController::class, 'index']);
+        Route::post('/config/modules', [PaymentModuleConfigAdminController::class, 'create'])
+            ->withoutMiddleware('identity.require-permission:payment.providers.read')
+            ->middleware(['identity.require-permission:payment.providers.manage', 'idempotency:require']);
         Route::patch('/config/modules', [PaymentModuleConfigAdminController::class, 'update'])
             ->withoutMiddleware('identity.require-permission:payment.providers.read')
             ->middleware('identity.require-permission:payment.providers.manage');
+        Route::get('/config/modules/drafts', [PaymentModuleConfigAdminController::class, 'drafts']);
+        Route::post('/config/modules/drafts/{draftId}/approve', [PaymentModuleConfigAdminController::class, 'approveDraft'])
+            ->withoutMiddleware('identity.require-permission:payment.providers.read')
+            ->middleware(['identity.require-permission:payment.config.approve_high_risk', 'idempotency:require']);
+        Route::post('/config/modules/drafts/{draftId}/reject', [PaymentModuleConfigAdminController::class, 'rejectDraft'])
+            ->withoutMiddleware('identity.require-permission:payment.providers.read')
+            ->middleware('identity.require-permission:payment.config.approve_high_risk');
+
+        // Unified maker-checker queue: provider-account and module configuration drafts.
+        Route::get('/config/approvals', [ProviderConfigDraftListAdminController::class, 'pending'])
+            ->withoutMiddleware('identity.require-permission:payment.providers.read')
+            ->middleware('identity.require-permission:payment.config.approve_high_risk');
+        Route::post('/config/approvals/{draftId}/approve', [PaymentModuleConfigAdminController::class, 'approveDraft'])
+            ->withoutMiddleware('identity.require-permission:payment.providers.read')
+            ->middleware(['identity.require-permission:payment.config.approve_high_risk', 'idempotency:require']);
+        Route::post('/config/approvals/{draftId}/reject', [PaymentModuleConfigAdminController::class, 'rejectDraft'])
+            ->withoutMiddleware('identity.require-permission:payment.providers.read')
+            ->middleware('identity.require-permission:payment.config.approve_high_risk');
     });
 
 // T036: P15 US7 — Admin refund monitoring and management

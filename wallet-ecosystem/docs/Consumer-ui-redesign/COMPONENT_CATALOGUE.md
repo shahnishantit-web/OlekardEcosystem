@@ -1,5 +1,12 @@
 # Consumer Component Catalogue
 
+## ConsumerBackButton
+
+- Use on destinations that may be opened as a root location as well as from an in-app flow.
+- Pops the nearest Navigator when it contains a previous route; otherwise navigates to the screen's declared safe parent route.
+- Uses the platform-standard back icon and tooltip. Home, Splash, and Login remain entry roots and are not given a misleading back destination.
+- Covered by `test/shared/widgets/consumer_back_button_test.dart` for both stacked navigation and direct-root fallback.
+
 ## Existing reusable components
 
 | Component | Purpose | Source |

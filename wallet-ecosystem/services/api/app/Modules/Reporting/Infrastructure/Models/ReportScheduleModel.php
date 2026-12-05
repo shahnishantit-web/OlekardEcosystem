@@ -88,11 +88,13 @@ final class ReportScheduleModel extends Model
     private function nextWeeklyRun(CarbonImmutable $from, int $hour, int $minute): CarbonImmutable
     {
         $targetDow = (int) ($this->cadence_day_of_week ?? 1);
-        $candidate = $from->next($targetDow)->setTime($hour, $minute);
-        if ($candidate->dayOfWeek === $from->dayOfWeek && $candidate->greaterThan($from)) {
-            return $from->setTime($hour, $minute);
+        $candidate = $from->startOfDay()->setTime($hour, $minute);
+        $daysAhead = ($targetDow - $from->dayOfWeek + 7) % 7;
+        if ($daysAhead === 0 && ! $candidate->greaterThan($from)) {
+            $daysAhead = 7;
         }
-        return $candidate;
+
+        return $candidate->addDays($daysAhead);
     }
 
     private function nextMonthlyRun(CarbonImmutable $from, int $hour, int $minute): CarbonImmutable

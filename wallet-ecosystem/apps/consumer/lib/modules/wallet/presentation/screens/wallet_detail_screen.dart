@@ -5,10 +5,12 @@ import 'package:go_router/go_router.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../wallet_providers.dart';
+import '../../../multi_currency/presentation/multi_currency_providers.dart';
 import '../../../../core/security/screenshot_guard.dart';
 import '../../../../core/theme/design_tokens.dart';
 import '../../../../shared/widgets/error_view.dart';
 import '../../../../shared/widgets/loading_shimmer.dart';
+import '../../../../shared/widgets/consumer_back_button.dart';
 import '../widgets/wallet_components.dart';
 
 class WalletDetailScreen extends ConsumerStatefulWidget {
@@ -36,10 +38,12 @@ class _WalletDetailScreenState extends ConsumerState<WalletDetailScreen> {
   @override
   Widget build(BuildContext context) {
     final walletAsync = ref.watch(walletProvider);
+    final currencyWalletsAsync = ref.watch(currencyWalletsProvider);
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('My Wallet'),
+        leading: const ConsumerBackButton(fallbackLocation: '/home'),
+        title: const Text('Wallet'),
         actions: [
           IconButton(
             tooltip: 'Refresh wallet',
@@ -71,52 +75,115 @@ class _WalletDetailScreenState extends ConsumerState<WalletDetailScreen> {
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
             children: [
-              const WalletSectionHeader(
-                title: 'Your money, at a glance',
-                subtitle: 'Manage your OleKard wallet securely.',
-              ),
-              const SizedBox(height: 18),
               WalletBalanceCard(wallet: wallet),
-              const SizedBox(height: 28),
-              const WalletSectionHeader(
-                title: 'Wallet actions',
-                subtitle: 'Choose what you would like to do.',
-              ),
-              const SizedBox(height: 14),
-              GridView.count(
-                crossAxisCount: 2,
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                mainAxisSpacing: 12,
-                crossAxisSpacing: 12,
-                childAspectRatio: 1.13,
+              const SizedBox(height: 12),
+              Row(
                 children: [
-                  WalletActionTile(
-                    icon: Icons.north_east_rounded,
-                    title: 'Send money',
-                    subtitle: 'To a wallet or phone',
-                    primary: true,
-                    onTap: () => context.push('/send'),
-                  ),
-                  WalletActionTile(
+                  _WalletShortcut(
                     icon: Icons.add_rounded,
-                    title: 'Add money',
-                    subtitle: 'Bank or agent cash-in',
+                    label: 'Add Money',
                     onTap: () => context.push('/add-money'),
                   ),
-                  WalletActionTile(
+                  _WalletShortcut(
+                    icon: Icons.north_east_rounded,
+                    label: 'Send',
+                    onTap: () => context.push('/send'),
+                  ),
+                  _WalletShortcut(
                     icon: Icons.qr_code_2_rounded,
-                    title: 'Receive money',
-                    subtitle: 'Share your wallet QR',
+                    label: 'Pay',
+                    onTap: () => context.go('/services'),
+                  ),
+                  _WalletShortcut(
+                    icon: Icons.south_west_rounded,
+                    label: 'Receive',
                     onTap: () => context.push('/receive'),
                   ),
-                  WalletActionTile(
-                    icon: Icons.south_west_rounded,
-                    title: 'Withdraw',
-                    subtitle: 'Cash out with an agent',
-                    onTap: () => context.push('/withdraw'),
+                ],
+              ),
+              const SizedBox(height: 20),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text('My wallets',
+                        style: Theme.of(context).textTheme.titleLarge),
+                  ),
+                  TextButton(
+                    onPressed: () => context.push('/wallet/currencies'),
+                    child: const Text('Manage'),
                   ),
                 ],
+              ),
+              const SizedBox(height: 8),
+              currencyWalletsAsync.when(
+                loading: () => const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 12),
+                  child: LinearProgressIndicator(),
+                ),
+                error: (_, __) => Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.account_balance_wallet_outlined,
+                        color: AppColors.primary),
+                    title: const Text('Wallet balances unavailable'),
+                    subtitle: const Text('Pull down to refresh your wallets.'),
+                    trailing: IconButton(
+                      tooltip: 'Retry wallet list',
+                      onPressed: () => ref.invalidate(currencyWalletsProvider),
+                      icon: const Icon(Icons.refresh_rounded),
+                    ),
+                  ),
+                ),
+                data: (wallets) => wallets.isEmpty
+                    ? const Card(
+                        child: ListTile(
+                          leading: Icon(Icons.account_balance_wallet_outlined,
+                              color: AppColors.primary),
+                          title: Text('No additional wallets'),
+                          subtitle: Text(
+                              'Available currency wallets will appear here.'),
+                        ),
+                      )
+                    : Column(
+                        children: [
+                          for (final currencyWallet in wallets)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 8),
+                              child: Card(
+                                child: ListTile(
+                                  contentPadding: const EdgeInsets.symmetric(
+                                      horizontal: 14, vertical: 2),
+                                  leading: CircleAvatar(
+                                    backgroundColor: AppColors.primaryLight,
+                                    foregroundColor: AppColors.primary,
+                                    child: Text(
+                                      currencyWallet.symbol.isNotEmpty
+                                          ? currencyWallet.symbol
+                                          : currencyWallet.currencyCode,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .labelSmall
+                                          ?.copyWith(
+                                              fontWeight: FontWeight.w700),
+                                    ),
+                                  ),
+                                  title: Text(currencyWallet.currencyCode),
+                                  subtitle: Text(currencyWallet.isActive
+                                      ? 'Available balance'
+                                      : 'Inactive wallet'),
+                                  trailing: Text(
+                                    '${currencyWallet.symbol}${currencyWallet.balance}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style:
+                                        Theme.of(context).textTheme.titleSmall,
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
               ),
               const SizedBox(height: 24),
               const WalletSectionHeader(title: 'Wallet details'),
@@ -167,6 +234,54 @@ class _WalletDetailScreenState extends ConsumerState<WalletDetailScreen> {
   Future<void> _shareWalletNumber(String walletNumber) async {
     await SharePlus.instance.share(ShareParams(text: walletNumber));
   }
+}
+
+class _WalletShortcut extends StatelessWidget {
+  const _WalletShortcut({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Expanded(
+        child: Semantics(
+          button: true,
+          label: label,
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(12),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 5),
+              child: Column(
+                children: [
+                  Container(
+                    width: 42,
+                    height: 42,
+                    decoration: const BoxDecoration(
+                      color: AppColors.primaryLight,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(icon, color: AppColors.primary, size: 21),
+                  ),
+                  const SizedBox(height: 5),
+                  Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.labelSmall,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
 }
 
 class _WalletNumberCard extends StatelessWidget {

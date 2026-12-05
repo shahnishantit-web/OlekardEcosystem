@@ -74,7 +74,8 @@ interface ActionDialog {
 // Main component
 // ---------------------------------------------------------------------------
 export function AgentDetailPage({ agentId }: { agentId: string }) {
-  const { authenticatedClient } = useAuth();
+  const { authenticatedClient, hasPermission } = useAuth();
+  const canReadConfiguration = typeof hasPermission === 'function' && hasPermission('configuration.policy.view');
 
   const [agent, setAgent]         = useState<AdminAgent | null>(null);
   const [loading, setLoading]     = useState(true);
@@ -197,6 +198,14 @@ export function AgentDetailPage({ agentId }: { agentId: string }) {
           { label: name },
         ]}
       />
+
+      {canReadConfiguration && (
+        <Card className="mb-6 border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
+          <h2 className="font-semibold">POC identity and document checks</h2>
+          <p className="mt-1">Agent identity and document scan outcomes are simulated, not external verification. Configure <code>agent.kyc.stub_result</code> (passed/failed) and <code>agent.document.demo_scan_result</code> (clean/infected). The document scanner does not inspect file contents; production blocks uploads until a real scanner is configured.</p>
+          <Link className="mt-2 inline-block underline" href="/configuration">Open Configuration</Link>
+        </Card>
+      )}
 
       {successMsg && (
         <div role="status" className="mb-4 rounded bg-green-50 border border-green-200 px-4 py-3 text-sm text-green-800">

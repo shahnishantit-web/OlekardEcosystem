@@ -7,6 +7,8 @@ interface Props {
 }
 
 export function LedgerJournalCard({ journal }: Props) {
+  const lines = Array.isArray(journal.lines) ? journal.lines : [];
+
   return (
     <Card semanticLabel={`Ledger journal ${journal.journal_id.slice(0, 8)}`}>
       <div className="mb-3 flex items-baseline justify-between gap-2">
@@ -25,7 +27,13 @@ export function LedgerJournalCard({ journal }: Props) {
           </tr>
         </thead>
         <tbody className="divide-y divide-ok-border">
-          {journal.lines.map((line, idx) => (
+          {lines.length === 0 ? (
+            <tr>
+              <td colSpan={3} className="py-4 text-center text-sm text-text-secondary">
+                No ledger entries are available for this journal.
+              </td>
+            </tr>
+          ) : lines.map((line, idx) => (
             // eslint-disable-next-line react/no-array-index-key
             <tr key={idx}>
               <td className="py-1.5 text-text-primary">{line.account_name}</td>

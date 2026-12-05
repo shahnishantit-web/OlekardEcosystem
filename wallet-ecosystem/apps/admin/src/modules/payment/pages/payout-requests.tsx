@@ -45,7 +45,7 @@ export function PayoutRequestsPage() {
 
   return (
     <PageContainer>
-      <PageHeader title="Payout Requests" />
+      <PageHeader title="Payout Requests" actions={<button type="button" onClick={refetch} disabled={isLoading} className="rounded border border-ok-border px-3 py-2 text-sm disabled:opacity-50">{isLoading ? 'Refreshing…' : 'Refresh'}</button>} />
 
       {isLoading && <LoadingState label="Loading payout requests…" />}
       {!isLoading && error && <ErrorState message={error} onRetry={refetch} />}
@@ -67,8 +67,7 @@ export function PayoutRequestsPage() {
                   </thead>
                   <tbody className="divide-y divide-ok-border bg-white">
                     {payouts.map((payout) => {
-                      const isReservationPending = payout.status === 'reservation_pending';
-                      const isTerminal = ['executing', 'settled'].includes(payout.status);
+                      const isReservationPending = payout.status === 'reserved' || payout.status === 'reservation_pending';
                       return (
                         <tr key={payout.id}>
                           <td className="px-4 py-3 font-mono text-xs">
@@ -96,8 +95,10 @@ export function PayoutRequestsPage() {
                               >
                                 {processing === payout.id ? 'Processing…' : 'Approve Reservation'}
                               </button>
-                            ) : isTerminal ? (
+                            ) : ['executing', 'pending_settlement'].includes(payout.status) ? (
                               <Badge label="Pending — not yet available" variant="neutral" />
+                            ) : ['approved', 'settled', 'manual_review', 'failed', 'cancelled'].includes(payout.status) ? (
+                              <Link href={`/payments/finance/payouts/${payout.id}`} className="text-xs text-blue-700 underline">View status</Link>
                             ) : (
                               '—'
                             )}

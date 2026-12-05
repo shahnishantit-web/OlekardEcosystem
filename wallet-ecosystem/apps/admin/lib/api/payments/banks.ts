@@ -17,6 +17,11 @@ export interface Bank {
   id: string;
   code: string;
   display_name: string;
+  adapter_identifier: string;
+  adapter_version: string | null;
+  environment: 'sandbox' | 'production' | 'mock';
+  is_enabled: boolean;
+  is_suspended: boolean;
   bank_lifecycle_status: BankLifecycleStatus;
   supported_countries: string[];
   description: string | null;
@@ -36,6 +41,16 @@ export interface IntegrationAccount {
   display_sort_order: number;
   supported_currencies: string[];
   supported_payment_methods: string[];
+  enabled_modules?: string[];
+  enabled_purpose_types?: string[];
+  enabled_organisations?: string[];
+  min_amount_minor?: number;
+  max_amount_minor?: number;
+  daily_limit_minor?: number | null;
+  callback_url?: string | null;
+  country_restrictions?: string[];
+  capability_flags?: Record<string, boolean>;
+  fee_rule_ids?: string[];
   callback_secret_reference: { key: string; masked: string } | null;
   config_version: number;
   submitted_by_actor_id: string | null;
@@ -68,6 +83,12 @@ export interface ApiOperationConfig {
   http_method: 'GET' | 'POST' | 'PUT' | 'PATCH';
   content_type: string;
   timeout_ms: number;
+  auth_profile: string;
+  success_status_values?: string[];
+  pending_status_values?: string[];
+  failure_status_values?: string[];
+  request_field_mappings?: Record<string, unknown>[];
+  response_field_mappings?: Record<string, unknown>[];
   secret_key_references: Record<string, { key: string; masked: string }>;
   is_payout: boolean;
 }
@@ -130,7 +151,7 @@ export const buildBanksApi = (client: AuthenticatedApiClient) => ({
   listOperations: (bankId: string, accountId: string): Promise<ApiResponse<ApiOperationConfig[]>> =>
     client.get(`/api/v1/admin/payments/banks/${bankId}/accounts/${accountId}/operations`),
 
-  saveOperations: (bankId: string, accountId: string, data: Partial<ApiOperationConfig>[], idempotencyKey: string): Promise<ApiResponse<ApiOperationConfig[]>> =>
+  saveOperations: (bankId: string, accountId: string, data: Partial<ApiOperationConfig>[], idempotencyKey: string): Promise<ApiResponse<ApiOperationConfig[]> & { draft_created?: boolean }> =>
     client.put(`/api/v1/admin/payments/banks/${bankId}/accounts/${accountId}/operations`, { operations: data }, {
       idempotencyKey,
     }),

@@ -9,6 +9,8 @@ import 'package:uuid/uuid.dart';
 
 import '../../../../core/di/providers.dart';
 import '../../../../core/theme/design_tokens.dart';
+import '../../../../shared/widgets/consumer_loading_view.dart';
+import '../../../../shared/widgets/consumer_back_button.dart';
 import '../widgets/event_category_style.dart';
 import '../widgets/event_image.dart';
 import 'customer_event_checkout_screen.dart';
@@ -91,6 +93,7 @@ class _CustomerEventCatalogueScreenState
 
     return Scaffold(
       appBar: AppBar(
+        leading: const ConsumerBackButton(fallbackLocation: '/home'),
         title: const Text('Events'),
         actions: [
           TextButton.icon(
@@ -102,7 +105,10 @@ class _CustomerEventCatalogueScreenState
         ],
       ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const ConsumerLoadingView(
+              title: 'Loading events…',
+              message: 'We’re getting events ready for you.',
+            )
           : _error != null
               ? Center(
                   child: Padding(
@@ -452,7 +458,7 @@ class _CustomerEventCatalogueScreenState
 
   void _openEvent(Map<String, dynamic> event) {
     Navigator.of(context).push(MaterialPageRoute<void>(
-      builder: (_) => _CustomerEventDetailsScreen(
+      builder: (_) => CustomerEventDetailsScreen(
         event: event,
         dio: ref.read(customerEventCatalogueDioProvider),
       ),
@@ -942,19 +948,20 @@ class _CatalogueMeta extends StatelessWidget {
       ]));
 }
 
-class _CustomerEventDetailsScreen extends StatefulWidget {
-  const _CustomerEventDetailsScreen({required this.event, required this.dio});
+class CustomerEventDetailsScreen extends StatefulWidget {
+  const CustomerEventDetailsScreen(
+      {super.key, required this.event, required this.dio});
 
   final Map<String, dynamic> event;
   final Dio dio;
 
   @override
-  State<_CustomerEventDetailsScreen> createState() =>
+  State<CustomerEventDetailsScreen> createState() =>
       _CustomerEventDetailsScreenState();
 }
 
 class _CustomerEventDetailsScreenState
-    extends State<_CustomerEventDetailsScreen> {
+    extends State<CustomerEventDetailsScreen> {
   String? _busyCategoryId;
   final _ticketSectionKey = GlobalKey();
   bool _ticketLookupComplete = false;
@@ -1009,16 +1016,15 @@ class _CustomerEventDetailsScreenState
     final categoryId = category['id'];
     setState(() => _busyCategoryId = categoryId.toString());
     try {
-      await widget.dio.post<Object?>(
+      final response = await widget.dio.post<Object?>(
         '/v1/events/$eventId/free-registrations',
         data: {'category_id': categoryId},
         options: Options(headers: {'Idempotency-Key': const Uuid().v4()}),
       );
       if (mounted) {
-        context.go('/events/registration-confirmation', extra: {
-          'event_title': widget.event['title']?.toString() ?? '',
-          'category': category['name']?.toString() ?? '',
-        });
+        context.go('/events/registration-confirmation',
+            extra: _registrationConfirmationDetails(
+                widget.event, category, response.data));
       }
     } on DioException catch (error) {
       final message = error.response?.data is Map
@@ -1042,6 +1048,8 @@ class _CustomerEventDetailsScreenState
         categoryId: category['id'].toString(),
         eventTitle: event['title']?.toString(),
         categoryName: category['name']?.toString(),
+        eventDate: _eventDateForConfirmation(event),
+        eventVenue: _eventVenueForConfirmation(event),
       ),
     ));
   }
@@ -1729,6 +1737,58 @@ class _CustomerEventDetailsScreenState
     );
   }
 }
+
+Map<String, String> _registrationConfirmationDetails(
+  Map<String, dynamic> event,
+  Map category,
+  Object? responseBody,
+) {
+  final data = responseBody is Map && responseBody['data'] is Map
+      ? responseBody['data'] as Map
+      : responseBody is Map
+          ? responseBody
+          : const <Object?, Object?>{};
+  final status = (data['registration_status'] ??
+          data['payment_status'] ??
+          data['status'] ??
+          '')
+      .toString()
+      .toLowerCase();
+  final details = <String, String>{
+    'event_title': event['title']?.toString() ?? '',
+    'category': category['name']?.toString() ?? '',
+    'event_date': _eventDateForConfirmation(event),
+    'event_venue': _eventVenueForConfirmation(event),
+  };
+  if (status.isNotEmpty) details['status'] = status;
+  final quantity = data['quantity'] ?? data['ticket_count'];
+  if (quantity != null) details['quantity'] = quantity.toString();
+  final reference = data['registration_reference'] ??
+      data['ticket_reference'] ??
+      data['reference'];
+  if (reference != null && reference.toString().trim().isNotEmpty) {
+    details['reference'] = reference.toString();
+  }
+  details.removeWhere((_, value) => value.trim().isEmpty);
+  return details;
+}
+
+String _eventDateForConfirmation(Map<String, dynamic> event) {
+  final start = DateTime.tryParse(event['starts_at']?.toString() ?? '');
+  if (start == null) return '';
+  return DateFormat('EEE, d MMM yyyy · HH:mm').format(start.toLocal());
+}
+
+String _eventVenueForConfirmation(Map<String, dynamic> event) => [
+      event['venue_name']?.toString(),
+      event['venue_address']?.toString(),
+      event['venue_city']?.toString(),
+    ]
+        .whereType<String>()
+        .map((value) => value.trim())
+        .where((value) => value.isNotEmpty)
+        .toSet()
+        .join(', ');
 
 class _DetailLine extends StatelessWidget {
   const _DetailLine({required this.label, required this.value});

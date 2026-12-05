@@ -71,7 +71,7 @@ const MOCK_CLIENT = {} as never;
 
 const MOCK_JOB_COMPLETE: import('@/src/modules/reports/api/reports').ReportJob = {
   id:             'job-001',
-  report_type:    'transaction_summary',
+  report_type:    'transaction-report',
   status:         'complete',
   row_count:      42,
   failure_reason: null,
@@ -212,12 +212,12 @@ describe('US-P1-015-001 Generate On-Demand Report', () => {
     await user.click(screen.getByRole('button', { name: 'Request report' }));
 
     expect(screen.getByRole('alert')).toHaveTextContent('Period end must be on or after period start');
-    expect(mockCreateReport).not.toHaveBeenCalled();
+    expect(mockSubmitReportJob).not.toHaveBeenCalled();
   });
 
-  it('(d) calls createReport with correct payload on valid form submit', async () => {
+  it('(d) submits a canonical report job with the selected date filters', async () => {
     const user = userEvent.setup();
-    mockCreateReport.mockResolvedValueOnce({ data: { report_id: 'job-new-01', status: 'requested' } });
+    mockSubmitReportJob.mockResolvedValueOnce({ id: 'job-new-01', status: 'requested' });
     render(<ReportListPage />);
     await waitFor(() => screen.getByText('Request New Report'));
 
@@ -225,16 +225,17 @@ describe('US-P1-015-001 Generate On-Demand Report', () => {
     fireEvent.change(screen.getByLabelText('Period End'),   { target: { value: '2026-10-07' } });
     await user.click(screen.getByRole('button', { name: 'Request report' }));
 
-    await waitFor(() => expect(mockCreateReport).toHaveBeenCalled());
-    const [reportType, start, end] = mockCreateReport.mock.calls[0] as [string, string, string];
-    expect(reportType).toBe('transaction_summary');
-    expect(start).toBe('2026-10-01');
-    expect(end).toBe('2026-10-07');
+    await waitFor(() => expect(mockSubmitReportJob).toHaveBeenCalled());
+    expect(mockSubmitReportJob).toHaveBeenCalledWith(
+      MOCK_CLIENT,
+      { report_type: 'transaction-report', filters: { date_range_start: '2026-10-01', date_range_end: '2026-10-07' } },
+      expect.any(String),
+    );
   });
 
   it('(e) redirects to /reports/{report_id} on successful submission', async () => {
     const user = userEvent.setup();
-    mockCreateReport.mockResolvedValueOnce({ data: { report_id: 'job-new-01', status: 'requested' } });
+    mockSubmitReportJob.mockResolvedValueOnce({ id: 'job-new-01', status: 'requested' });
     render(<ReportListPage />);
     await waitFor(() => screen.getByText('Request New Report'));
 
@@ -247,7 +248,7 @@ describe('US-P1-015-001 Generate On-Demand Report', () => {
 
   it('(f) shows 429-specific error message when concurrency limit exceeded', async () => {
     const user = userEvent.setup();
-    mockCreateReport.mockRejectedValueOnce({ status: 429 });
+    mockSubmitReportJob.mockRejectedValueOnce({ status: 429 });
     render(<ReportListPage />);
     await waitFor(() => screen.getByText('Request New Report'));
 
@@ -331,7 +332,7 @@ describe('US-P1-015-003 Download Completed Report', () => {
     await user.click(await screen.findByRole('button', { name: 'Retry this report' }));
     await waitFor(() => expect(mockSubmitReportJob).toHaveBeenCalledWith(
       MOCK_CLIENT,
-      expect.objectContaining({ report_type: 'transaction_summary' }),
+      expect.objectContaining({ report_type: 'transaction-report' }),
     ));
     expect(mockRouterPush).toHaveBeenCalledWith('/reports/job-retry-01');
   });

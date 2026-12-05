@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:uuid/uuid.dart';
 
@@ -61,6 +62,7 @@ class _EventCheckoutScreenState extends State<EventCheckoutScreen>
   bool _busy = false;
   bool _refreshing = false;
   Timer? _statusTimer;
+  Timer? _holdExpiryTimer;
   String? _error;
   String? _selectedOptionId;
   bool _confirmedUpdatedPrice = false;
@@ -69,6 +71,7 @@ class _EventCheckoutScreenState extends State<EventCheckoutScreen>
   Map<String, dynamic>? _order;
   Map<String, dynamic>? _attempt;
   Map<String, dynamic>? _paymentStatus;
+  DateTime? _holdExpiresAt;
   List<Map<String, dynamic>> _paymentOptions = [];
 
   late final Map<String, String> _holdKeys;
@@ -104,6 +107,9 @@ class _EventCheckoutScreenState extends State<EventCheckoutScreen>
     _paymentStatus = snapshot?['payment_status'] is Map
         ? Map<String, dynamic>.from(snapshot!['payment_status'] as Map)
         : null;
+    _holdExpiresAt =
+        DateTime.tryParse(snapshot?['hold_expires_at']?.toString() ?? '')
+            ?.toUtc();
     _paymentOptions =
         (snapshot?['payment_options'] as List<dynamic>? ?? const [])
             .whereType<Map>()
@@ -111,6 +117,7 @@ class _EventCheckoutScreenState extends State<EventCheckoutScreen>
             .toList();
     _selectedOptionId = snapshot?['selected_option_id']?.toString();
     _confirmedUpdatedPrice = snapshot?['confirmed_updated_price'] == true;
+    _scheduleHoldExpiry();
     if (_order == null) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _prepareCheckout());
     } else if (_attempt != null && !_isCompleted) {
@@ -123,6 +130,7 @@ class _EventCheckoutScreenState extends State<EventCheckoutScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _statusTimer?.cancel();
+    _holdExpiryTimer?.cancel();
     super.dispose();
   }
 
@@ -141,11 +149,50 @@ class _EventCheckoutScreenState extends State<EventCheckoutScreen>
 
   bool get _isPaymentAccepted => _paymentStatus?['status'] == 'succeeded';
 
+  bool get _hasUnresolvedAttempt {
+    if (_attempt != null && !_isFailedAttempt && !_isCompleted) return true;
+    final status = _paymentStatus?['status']?.toString().toLowerCase();
+    return const {
+      'pending',
+      'processing',
+      'under_review',
+      'reconciling',
+      'reconciliation_required',
+      'awaiting_payment',
+      'requires_action',
+    }.contains(status);
+  }
+
   bool get _isFailedAttempt {
     final status = _attempt?['status']?.toString().toLowerCase();
     return status != null &&
         const {'failed', 'cancelled', 'canceled', 'declined', 'expired'}
             .contains(status);
+  }
+
+  bool get _isHoldExpired =>
+      _holdExpiresAt != null &&
+      !DateTime.now().toUtc().isBefore(_holdExpiresAt!);
+
+  bool get _canRestartExpiredCheckout =>
+      _isHoldExpired &&
+      !_isPaid &&
+      !_isPaymentAccepted &&
+      !_hasUnresolvedAttempt &&
+      (_attempt == null || _isFailedAttempt);
+
+  void _scheduleHoldExpiry() {
+    _holdExpiryTimer?.cancel();
+    final expiry = _holdExpiresAt;
+    if (expiry == null) return;
+    final remaining = expiry.difference(DateTime.now().toUtc());
+    if (remaining <= Duration.zero) {
+      if (mounted) setState(() {});
+      return;
+    }
+    _holdExpiryTimer = Timer(remaining, () {
+      if (mounted) setState(() {});
+    });
   }
 
   void _startStatusPolling() {
@@ -174,6 +221,7 @@ class _EventCheckoutScreenState extends State<EventCheckoutScreen>
       'order': _order,
       'attempt': _attempt,
       'payment_status': _paymentStatus,
+      'hold_expires_at': _holdExpiresAt?.toIso8601String(),
       'payment_options': _paymentOptions,
       'selected_option_id': _selectedOptionId,
       'confirmed_updated_price': _confirmedUpdatedPrice,
@@ -217,6 +265,7 @@ class _EventCheckoutScreenState extends State<EventCheckoutScreen>
     try {
       final eventId = widget.event['id'].toString();
       final holdIds = <String>[];
+      DateTime? earliestHoldExpiry;
       for (final selection in widget.selectedQuantities.entries) {
         final hold = _responseData(await widget.dio.post<Object?>(
           '/v1/events/$eventId/inventory-holds',
@@ -225,6 +274,18 @@ class _EventCheckoutScreenState extends State<EventCheckoutScreen>
               Options(headers: {'Idempotency-Key': _holdKeys[selection.key]}),
         ));
         holdIds.add(hold['id'].toString());
+        final expiry =
+            DateTime.tryParse(hold['expires_at']?.toString() ?? '')?.toUtc();
+        if (expiry != null &&
+            (earliestHoldExpiry == null ||
+                expiry.isBefore(earliestHoldExpiry))) {
+          earliestHoldExpiry = expiry;
+        }
+      }
+      if (mounted) {
+        setState(() => _holdExpiresAt = earliestHoldExpiry);
+        _scheduleHoldExpiry();
+        _persistSession();
       }
       final quote = _responseData(await widget.dio.post<Object?>(
         '/v1/events/$eventId/quotes',
@@ -252,6 +313,7 @@ class _EventCheckoutScreenState extends State<EventCheckoutScreen>
         _orderId = orderId;
         _paymentIntentId = intent['payment_intent_id']?.toString();
         _paymentOptions = options;
+        _holdExpiresAt = earliestHoldExpiry;
         _confirmedUpdatedPrice = false;
         final defaultOption =
             options.where((option) => option['is_default'] == true).firstOrNull;
@@ -262,11 +324,23 @@ class _EventCheckoutScreenState extends State<EventCheckoutScreen>
               'No bank or card payment method is available for this event yet.';
         }
       });
+      _scheduleHoldExpiry();
       _persistSession();
     } on DioException catch (error) {
       if (mounted) {
-        setState(() => _error = _errorMessage(error) ??
-            'Checkout could not be prepared. Please try again.');
+        if (_isExpiredHoldError(error)) {
+          _holdExpiryTimer?.cancel();
+          _rotateCheckoutKeys();
+          setState(() {
+            _holdExpiresAt = null;
+            _error =
+                'Your ticket reservation expired before checkout was ready. '
+                'Tickets can be booked again if still available. Try again to refresh availability.';
+          });
+        } else {
+          setState(() => _error = _errorMessage(error) ??
+              'Checkout could not be prepared. Please try again.');
+        }
         _persistSession();
       }
     } catch (_) {
@@ -371,6 +445,7 @@ class _EventCheckoutScreenState extends State<EventCheckoutScreen>
         '/v1/events/orders/$orderId',
       ));
       if (mounted) setState(() => _order = order);
+      _scheduleHoldExpiry();
       if (mounted) _persistSession();
       if (_isCompleted) _statusTimer?.cancel();
     } on DioException catch (error) {
@@ -382,6 +457,44 @@ class _EventCheckoutScreenState extends State<EventCheckoutScreen>
     } finally {
       _refreshing = false;
     }
+  }
+
+  Future<void> _startFreshCheckout() async {
+    if (_busy || !_canRestartExpiredCheckout) return;
+    _holdExpiryTimer?.cancel();
+    _statusTimer?.cancel();
+    _rotateCheckoutKeys();
+    widget.session.snapshot = null;
+    setState(() {
+      _holdExpiresAt = null;
+      _orderId = null;
+      _paymentIntentId = null;
+      _order = null;
+      _attempt = null;
+      _paymentStatus = null;
+      _paymentOptions = [];
+      _selectedOptionId = null;
+      _confirmedUpdatedPrice = false;
+      _error = null;
+    });
+    await _prepareCheckout();
+  }
+
+  void _rotateCheckoutKeys() {
+    for (final categoryId in widget.selectedQuantities.keys) {
+      _holdKeys[categoryId] = const Uuid().v4();
+    }
+    _quoteKey = const Uuid().v4();
+    _orderKey = const Uuid().v4();
+    _intentKey = const Uuid().v4();
+    _attemptKey = const Uuid().v4();
+  }
+
+  bool _isExpiredHoldError(DioException error) {
+    if (error.response?.statusCode != 409) return false;
+    final message = _errorMessage(error)?.toLowerCase() ?? '';
+    return message.contains('hold') &&
+        (message.contains('expired') || message.contains('inactive'));
   }
 
   Widget _paymentStatusCard(BuildContext context) {
@@ -512,6 +625,13 @@ class _EventCheckoutScreenState extends State<EventCheckoutScreen>
     final totalMinor = (_order?['total_minor'] as num?)?.toInt() ??
         (pricing['total_minor'] as num?)?.toInt() ??
         0;
+    final selectedPaymentOption = _paymentOptions
+        .where((option) =>
+            option['provider_account_id']?.toString() == _selectedOptionId)
+        .firstOrNull;
+    final selectedWalletInsufficient = selectedPaymentOption != null &&
+        _isWalletOption(selectedPaymentOption) &&
+        selectedPaymentOption['has_sufficient_balance'] == false;
     return PopScope(
       canPop: !_busy,
       child: Material(
@@ -628,10 +748,17 @@ class _EventCheckoutScreenState extends State<EventCheckoutScreen>
                           child: Text(policy.$1 + ': ' + policy.$2),
                         ),
                     ],
-                    if (!_isCompleted && !_isPaid && !_isPaymentAccepted) ...[
+                    if (!_isCompleted &&
+                        !_isPaid &&
+                        !_isPaymentAccepted &&
+                        !_hasUnresolvedAttempt &&
+                        !_isHoldExpired) ...[
                       const SizedBox(height: 18),
                       Text('Payment method',
                           style: Theme.of(context).textTheme.titleMedium),
+                      const SizedBox(height: 6),
+                      const Text(
+                          'Choose an available bank, card, or OleKard Wallet option.'),
                       const SizedBox(height: 6),
                       if (_paymentOptions.isEmpty)
                         Text(
@@ -647,7 +774,10 @@ class _EventCheckoutScreenState extends State<EventCheckoutScreen>
                           child: RadioListTile<String>(
                             value: accountId,
                             groupValue: _selectedOptionId,
-                            onChanged: _busy
+                            onChanged: _busy ||
+                                    (option['has_sufficient_balance'] ==
+                                            false &&
+                                        _isWalletOption(option))
                                 ? null
                                 : (value) => setState(() {
                                       _selectedOptionId = value;
@@ -657,9 +787,9 @@ class _EventCheckoutScreenState extends State<EventCheckoutScreen>
                                     }),
                             secondary: Icon(_paymentIcon(option)),
                             title: Text(_paymentLabel(option)),
-                            subtitle: option['display_description'] is String
-                                ? Text(option['display_description'] as String)
-                                : null,
+                            subtitle: _paymentDescription(option) == null
+                                ? null
+                                : Text(_paymentDescription(option)!),
                           ),
                         );
                       }),
@@ -668,7 +798,10 @@ class _EventCheckoutScreenState extends State<EventCheckoutScreen>
                       const SizedBox(height: 12),
                       _paymentStatusCard(context),
                     ],
-                    if ((_attempt != null || _isPaid || _isPaymentAccepted) &&
+                    if ((_attempt != null ||
+                            _isPaid ||
+                            _isPaymentAccepted ||
+                            _hasUnresolvedAttempt) &&
                         !_isCompleted)
                       TextButton.icon(
                         onPressed: _refreshing ? null : _refreshOrder,
@@ -676,6 +809,49 @@ class _EventCheckoutScreenState extends State<EventCheckoutScreen>
                         label: Text(
                             _refreshing ? 'Refreshing...' : 'Refresh status'),
                       ),
+                  ],
+                  if (_holdExpiresAt != null &&
+                      !_isCompleted &&
+                      !_isPaid &&
+                      !_isPaymentAccepted) ...[
+                    const SizedBox(height: 12),
+                    Card(
+                      color: _isHoldExpired
+                          ? Theme.of(context).colorScheme.errorContainer
+                          : Theme.of(context).colorScheme.secondaryContainer,
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              _isHoldExpired
+                                  ? _hasUnresolvedAttempt
+                                      ? 'Ticket hold expired while payment is pending'
+                                      : 'Ticket hold expired'
+                                  : 'Tickets reserved until ${DateFormat.yMMMd(Localizations.localeOf(context).toString()).add_jm().format(_holdExpiresAt!.toLocal())}',
+                              style: Theme.of(context).textTheme.titleSmall,
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              _isHoldExpired
+                                  ? _hasUnresolvedAttempt
+                                      ? 'The tickets are available again. Do not submit another payment while the earlier payment is unresolved. Refresh its status.'
+                                      : 'The unpaid tickets have been released and may be booked by another customer. Check current availability and price before starting a new checkout.'
+                                  : 'If payment is not confirmed before this time, the reservation expires and the tickets return to availability.',
+                            ),
+                            if (_canRestartExpiredCheckout) ...[
+                              const SizedBox(height: 10),
+                              OutlinedButton.icon(
+                                onPressed: _busy ? null : _startFreshCheckout,
+                                icon: const Icon(Icons.refresh_rounded),
+                                label: const Text('Start a new checkout'),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
                   ],
                   if (_error != null && _order != null) ...[
                     const SizedBox(height: 10),
@@ -715,25 +891,34 @@ class _EventCheckoutScreenState extends State<EventCheckoutScreen>
                                 }
                               : _order == null
                                   ? null
-                                  : _isPaid || _isPaymentAccepted
+                                  : _isPaid ||
+                                          _isPaymentAccepted ||
+                                          _hasUnresolvedAttempt
                                       ? _refreshing
                                           ? null
                                           : _refreshOrder
-                                      : _paymentOptions.isEmpty ||
-                                              _selectedOptionId == null ||
-                                              (priceChanged &&
-                                                  !_confirmedUpdatedPrice)
+                                      : _isHoldExpired
                                           ? null
-                                          : _startPayment,
+                                          : _paymentOptions.isEmpty ||
+                                                  _selectedOptionId == null ||
+                                                  selectedWalletInsufficient ||
+                                                  (priceChanged &&
+                                                      !_confirmedUpdatedPrice)
+                                              ? null
+                                              : _startPayment,
                       child: Text(_busy
                           ? 'Processing...'
                           : _isCompleted
                               ? 'View my tickets'
-                              : _isPaid || _isPaymentAccepted
+                              : _isPaid ||
+                                      _isPaymentAccepted ||
+                                      _hasUnresolvedAttempt
                                   ? 'Refresh status'
-                                  : _isFailedAttempt
-                                      ? 'Retry payment'
-                                      : 'Pay now'),
+                                  : _isHoldExpired
+                                      ? 'Reservation expired'
+                                      : _isFailedAttempt
+                                          ? 'Retry payment'
+                                          : 'Pay now'),
                     ),
                   ),
                 ]),
@@ -747,6 +932,7 @@ class _EventCheckoutScreenState extends State<EventCheckoutScreen>
 }
 
 IconData _paymentIcon(Map<String, dynamic> option) {
+  if (_isWalletOption(option)) return Icons.account_balance_wallet_outlined;
   final method = option['payment_method']?.toString().toLowerCase() ?? '';
   final instruments =
       (option['eligible_instrument_types'] as List<dynamic>? ?? const [])
@@ -770,6 +956,11 @@ String _paymentLabel(Map<String, dynamic> option) {
   final instruments =
       (option['eligible_instrument_types'] as List<dynamic>? ?? const [])
           .map((value) => value.toString().toLowerCase());
+  if (_isWalletOption(option)) {
+    return label.toLowerCase().contains('wallet')
+        ? label
+        : 'OleKard Wallet · $label';
+  }
   if (method.contains('card') ||
       instruments.any((value) => value.contains('card'))) {
     return 'Card · $label';
@@ -779,6 +970,28 @@ String _paymentLabel(Map<String, dynamic> option) {
     return 'Bank transfer · $label';
   }
   return label;
+}
+
+bool _isWalletOption(Map<String, dynamic> option) {
+  final method = option['payment_method']?.toString().toLowerCase() ?? '';
+  final code = option['provider_code']?.toString().toLowerCase() ?? '';
+  final display =
+      '${option['display_label'] ?? ''} ${option['display_name'] ?? ''}'
+          .toLowerCase();
+  return option['is_wallet'] == true ||
+      method.contains('wallet') ||
+      code.contains('wallet') ||
+      display.contains('olekard wallet');
+}
+
+String? _paymentDescription(Map<String, dynamic> option) {
+  final description = option['display_description']?.toString().trim();
+  if (option['has_sufficient_balance'] == false && _isWalletOption(option)) {
+    return description == null || description.isEmpty
+        ? 'Insufficient OleKard Wallet balance'
+        : '$description · Insufficient balance';
+  }
+  return description == null || description.isEmpty ? null : description;
 }
 
 String _formatMoney(int minor, String currencyCode, int precision) {

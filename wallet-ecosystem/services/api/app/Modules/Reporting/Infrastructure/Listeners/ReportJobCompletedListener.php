@@ -22,11 +22,16 @@ final class ReportJobCompletedListener implements ShouldQueue
         $this->onQueue('notifications');
     }
 
-    public function handle(ReportJobCompletedEvent $event): void
+    /** Outbox events are dispatched by their stable event-name string as payload arrays. */
+    public function handle(array $event): void
     {
+        $jobId = (string) ($event['job_id'] ?? '');
+        if ($jobId === '') {
+            return;
+        }
         $run = DB::connection('platform')
             ->table('reporting.schedule_runs')
-            ->where('job_id', $event->jobId)
+            ->where('job_id', $jobId)
             ->first();
 
         if ($run === null) {
@@ -36,10 +41,14 @@ final class ReportJobCompletedListener implements ShouldQueue
         $schedule = ReportScheduleModel::find($run->schedule_id);
         if ($schedule === null) {
             Log::warning('reporting.notification.schedule_not_found', [
-                'job_id'         => $event->jobId,
+                'job_id'         => $jobId,
                 'schedule_run_id' => $run->id,
                 'correlation_id' => $event->correlationId,
             ]);
+            return;
+        }
+
+        if (! $schedule->email_notification_enabled) {
             return;
         }
 
@@ -51,19 +60,19 @@ final class ReportJobCompletedListener implements ShouldQueue
             }
 
             $this->notificationService->createFromEvent(new CreateNotificationCommand(
-                sourceEventId:    Uuid::uuid5(Uuid::NAMESPACE_URL, 'report-completed:'.$event->jobId.':'.$userId)->toString(),
+                sourceEventId:    Uuid::uuid5(Uuid::NAMESPACE_URL, 'report-completed:'.$jobId.':'.$userId)->toString(),
                 sourceEventType:  ReportJobCompletedEvent::class,
                 notificationType: 'report.job.completed',
                 category:         NotificationCategory::Operational,
                 mandatory:        false,
                 recipientId:      $userId,
                 variables:        [
-                    'report_type' => $event->reportType,
-                    'row_count'   => $event->rowCount,
-                    'as_of_at'    => $event->asOfAt,
-                    'job_id'      => $event->jobId,
+                    'report_type' => (string) ($event['report_type'] ?? ''),
+                    'row_count'   => (int) ($event['row_count'] ?? 0),
+                    'as_of_at'    => (string) ($event['as_of_at'] ?? ''),
+                    'job_id'      => $jobId,
                 ],
-                correlationId: $event->correlationId,
+                correlationId: (string) ($event['correlation_id'] ?? ''),
             ));
         }
     }

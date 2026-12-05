@@ -106,7 +106,7 @@ function DocumentCard({ url, index }: { url: string; index: number }) {
 }
 
 export function KycDetailPage({ submissionId }: Props) {
-  const { authenticatedClient } = useAuth();
+  const { authenticatedClient, hasPermission } = useAuth();
   const router = useRouter();
 
   const [submission, setSubmission]   = useState<KycSubmission | null>(null);
@@ -118,6 +118,7 @@ export function KycDetailPage({ submissionId }: Props) {
   const [showRejectDialog, setShowRejectDialog]   = useState(false);
   const [rejectReasonCode, setRejectReasonCode]   = useState('');
   const [rejectNotes, setRejectNotes]             = useState('');
+  const [demoRunning, setDemoRunning] = useState(false);
 
   const fetchSubmission = useCallback(async () => {
     if (!authenticatedClient) return;
@@ -188,6 +189,29 @@ export function KycDetailPage({ submissionId }: Props) {
     }
   };
 
+  const handleDemoVerification = async () => {
+    if (!authenticatedClient) return;
+    setDemoRunning(true);
+    setError(null);
+    try {
+      const response = await authenticatedClient.post<{ status?: string }>(
+        `/v1/kyc/cases/${submissionId}/demo-verification`, {},
+      );
+      const status = response.data?.status;
+      setSuccessMsg(`Demo identity check recorded${status ? `; case status is ${status.replace(/_/g, ' ')}` : ''}. This is a simulator result, not a real identity verification.`);
+      await fetchSubmission();
+    } catch (err) {
+      const code = (err as { code?: string })?.code;
+      setError(code === 'DEMO_VERIFICATION_DISABLED'
+        ? 'Demo verification is disabled. Set kyc.provider to demo and enable kyc.demo.enabled in Configuration.'
+        : code === 'INVALID_CASE_STATUS'
+          ? 'Only a case under review can run the demo check.'
+          : 'Failed to run demo identity check.');
+    } finally {
+      setDemoRunning(false);
+    }
+  };
+
   const canDecide = submission?.status === 'pending_review' || submission?.status === 'under_review';
 
   return (
@@ -195,9 +219,12 @@ export function KycDetailPage({ submissionId }: Props) {
       <PageHeader
         title="KYC Submission Detail"
         actions={
-          <Button variant="secondary" onClick={() => router.back()} aria-label="Back to KYC queue">
-            ← Back
-          </Button>
+          <div className="flex gap-2">
+            {hasPermission('kyc.case.manage') && submission?.status === 'under_review' && (
+              <Button variant="secondary" onClick={() => void handleDemoVerification()} disabled={demoRunning} loading={demoRunning} aria-label="Run demo identity verification">Run Demo Check</Button>
+            )}
+            <Button variant="secondary" onClick={() => router.back()} aria-label="Back to KYC queue">← Back</Button>
+          </div>
         }
       />
 
@@ -212,6 +239,7 @@ export function KycDetailPage({ submissionId }: Props) {
 
       {!loading && !error && submission && (
         <div className="space-y-6">
+          {hasPermission('kyc.case.manage') && <div className="rounded border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900"><p>Demo identity checks are simulated outcomes for POC review only. They do not validate identity documents against an external source. Configure <code>kyc.provider=demo</code>, <code>kyc.demo.enabled=true</code>, and <code>kyc.demo.outcome</code> before running a check.</p>{hasPermission('configuration.policy.view') && <button type="button" className="mt-2 underline" onClick={() => router.push('/configuration')}>Open Configuration</button>}</div>}
           {/* Submission summary */}
           <Card className="p-6">
             <div className="flex items-start justify-between gap-4 mb-6">

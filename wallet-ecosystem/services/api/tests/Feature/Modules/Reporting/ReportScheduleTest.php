@@ -28,11 +28,11 @@ final class ReportScheduleTest extends ReportingTestCase
         ]);
 
         $response->assertStatus(201)
-            ->assertJsonPath('status', 'active')
-            ->assertJsonStructure(['id', 'name', 'report_type', 'cadence', 'next_run_at', 'status']);
+            ->assertJsonPath('data.status', 'active')
+            ->assertJsonStructure(['data' => ['id', 'name', 'report_type', 'cadence', 'next_run_at', 'status']]);
 
-        $this->assertNotNull($response->json('next_run_at'));
-        $this->assertGreaterThan(now()->timestamp, strtotime($response->json('next_run_at')));
+        $this->assertNotNull($response->json('data.next_run_at'));
+        $this->assertGreaterThan(now()->timestamp, strtotime($response->json('data.next_run_at')));
     }
 
     /** @test */
@@ -48,7 +48,7 @@ final class ReportScheduleTest extends ReportingTestCase
             'cadence'     => 'daily',
             'cadence_time' => '06:00',
         ]);
-        $scheduleId = $response->json('id');
+        $scheduleId = $response->json('data.id');
 
         DB::connection('platform')
             ->table('reporting.report_schedules')
@@ -86,7 +86,7 @@ final class ReportScheduleTest extends ReportingTestCase
             'cadence'     => 'daily',
             'cadence_time' => '06:00',
         ]);
-        $scheduleId = $response->json('id');
+        $scheduleId = $response->json('data.id');
 
         DB::connection('platform')
             ->table('reporting.report_schedules')
@@ -123,7 +123,7 @@ final class ReportScheduleTest extends ReportingTestCase
             'cadence'     => 'daily',
             'cadence_time' => '06:00',
         ]);
-        $scheduleId = $response->json('id');
+        $scheduleId = $response->json('data.id');
 
         $this->withActorToken($user)->deleteJson("/v1/reports/schedules/{$scheduleId}");
 
@@ -152,7 +152,7 @@ final class ReportScheduleTest extends ReportingTestCase
             'cadence'     => 'daily',
             'cadence_time' => '06:00',
         ]);
-        $scheduleId = $response->json('id');
+        $scheduleId = $response->json('data.id');
 
         DB::connection('platform')
             ->table('reporting.report_schedules')
@@ -198,7 +198,7 @@ final class ReportScheduleTest extends ReportingTestCase
             'cadence'     => 'daily',
             'cadence_time' => '06:00',
         ]);
-        $scheduleId = $response->json('id');
+        $scheduleId = $response->json('data.id');
 
         DB::connection('platform')
             ->table('reporting.report_schedules')
@@ -224,9 +224,9 @@ final class ReportScheduleTest extends ReportingTestCase
             'filters'            => ['date_range_start' => '2026-01-01', 'date_range_end' => '2026-12-31'],
             'cadence'            => 'weekly',
             'cadence_time'       => '06:00',
-            'cadence_day_of_week' => 1,
+            'cadence_day_of_week' => now()->dayOfWeek,
         ]);
-        $scheduleId = $response->json('id');
+        $scheduleId = $response->json('data.id');
 
         $triggerTime = now()->subMinute();
         DB::connection('platform')

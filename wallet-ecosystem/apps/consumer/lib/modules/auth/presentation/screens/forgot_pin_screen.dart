@@ -28,47 +28,99 @@ class _ForgotPinScreenState extends ConsumerState<ForgotPinScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Reset PIN')),
-      body: Padding(
-        padding: const EdgeInsets.all(AppSpacing.lg),
-        child: Form(
-          key: _formKey,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const SizedBox(height: AppSpacing.xl),
-              const Text(
-                'Enter your registered phone number to receive an OTP',
-                style: AppTypography.body,
-              ),
-              const SizedBox(height: AppSpacing.xl),
-              TextFormField(
-                controller: _phoneController,
-                keyboardType: TextInputType.phone,
-                decoration: const InputDecoration(
-                  labelText: 'Phone Number',
-                  hintText: '+267 71 000 000',
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 460),
+            child: SingleChildScrollView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              padding: const EdgeInsets.fromLTRB(24, 20, 24, 28),
+              child: Form(
+                key: _formKey,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const CircleAvatar(
+                      radius: 32,
+                      backgroundColor: AppColors.primaryLight,
+                      child: Icon(Icons.lock_reset_rounded,
+                          color: AppColors.primary, size: 30),
+                    ),
+                    const SizedBox(height: 22),
+                    Text('Forgot your PIN?',
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.headlineSmall),
+                    const SizedBox(height: 8),
+                    Text(
+                      'Enter the phone number on your OleKard account. We’ll send a verification code to confirm it’s you.',
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                            color: AppColors.textSecondary,
+                          ),
+                    ),
+                    const SizedBox(height: 26),
+                    TextFormField(
+                      controller: _phoneController,
+                      keyboardType: TextInputType.phone,
+                      textInputAction: TextInputAction.done,
+                      autofillHints: const [AutofillHints.telephoneNumber],
+                      onFieldSubmitted: (_) => _submit(),
+                      decoration: const InputDecoration(
+                        hintText: '71 234 567',
+                        prefixIconConstraints:
+                            BoxConstraints(minWidth: 98, minHeight: 48),
+                        prefixIcon: Padding(
+                          padding: EdgeInsets.only(left: 12, right: 8),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              _BotswanaFlag(),
+                              SizedBox(width: 8),
+                              Text(
+                                '+267',
+                                style: TextStyle(
+                                  color: AppColors.textPrimary,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        filled: true,
+                        fillColor: AppColors.alternateSurface,
+                      ),
+                      onChanged: (_) => setState(() => _error = null),
+                      validator: (v) {
+                        if (v == null || v.trim().isEmpty) {
+                          return 'Phone number required';
+                        }
+                        return _normalizedPhone(v) == null
+                            ? 'Enter an 8-digit Botswana number or +267 number'
+                            : null;
+                      },
+                    ),
+                    if (_error != null) ...[
+                      const SizedBox(height: AppSpacing.md),
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: AppColors.errorBg,
+                          borderRadius: BorderRadius.circular(AppRadii.tile),
+                        ),
+                        child: Text(_error!,
+                            style: const TextStyle(color: AppColors.error)),
+                      ),
+                    ],
+                    const SizedBox(height: 22),
+                    PrimaryButton(
+                      label: 'Send verification code',
+                      isLoading: _isLoading,
+                      onPressed: _isLoading ? null : _submit,
+                    ),
+                  ],
                 ),
-                onChanged: (_) => setState(() => _error = null),
-                validator: (v) {
-                  if (v == null || v.trim().isEmpty) {
-                    return 'Phone number required';
-                  }
-                  return _normalizedPhone(v) == null
-                      ? 'Enter an 8-digit Botswana number or +267 number'
-                      : null;
-                },
               ),
-              if (_error != null) ...[
-                const SizedBox(height: AppSpacing.md),
-                Text(_error!, style: const TextStyle(color: AppColors.error)),
-              ],
-              const SizedBox(height: AppSpacing.xl),
-              PrimaryButton(
-                label: 'Send OTP',
-                isLoading: _isLoading,
-                onPressed: _isLoading ? null : _submit,
-              ),
-            ],
+            ),
           ),
         ),
       ),
@@ -107,4 +159,30 @@ class _ForgotPinScreenState extends ConsumerState<ForgotPinScreen> {
     if (digits.length == 8) return '+267$digits';
     return null;
   }
+}
+
+class _BotswanaFlag extends StatelessWidget {
+  const _BotswanaFlag();
+
+  @override
+  Widget build(BuildContext context) => Container(
+        width: 22,
+        height: 15,
+        decoration: BoxDecoration(
+          color: const Color(0xFF75AADB),
+          borderRadius: BorderRadius.circular(2),
+          border: Border.all(color: AppColors.outline, width: .5),
+        ),
+        child: Center(
+          child: Container(
+            height: 4,
+            decoration: const BoxDecoration(
+              color: Colors.white,
+              border: Border.symmetric(
+                horizontal: BorderSide(color: Color(0xFF111111), width: 1.4),
+              ),
+            ),
+          ),
+        ),
+      );
 }

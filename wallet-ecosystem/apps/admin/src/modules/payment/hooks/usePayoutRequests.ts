@@ -58,7 +58,7 @@ export function usePayoutRequests(params: Omit<PayoutFilterParams, 'page' | 'per
   const rejectReservation = useCallback(async (id: string, reason: string) => {
     if (!authenticatedClient) return;
     const client = new PaymentApiClient(authenticatedClient);
-    await client.rejectPayoutReservation(id, { reason });
+    await client.rejectPayoutReservation(id, { rejection_reason: reason });
     setTick((t) => t + 1);
   }, [authenticatedClient]);
 

@@ -22,7 +22,7 @@ final class ReportJobTest extends ReportingTestCase
         ]);
 
         $response->assertStatus(202)
-            ->assertJsonPath('status', ReportJobStatus::Requested->value);
+            ->assertJsonPath('data.status', ReportJobStatus::Requested->value);
 
         Bus::assertDispatched(GenerateWalletReportJob::class);
     }
@@ -30,6 +30,7 @@ final class ReportJobTest extends ReportingTestCase
     /** @test */
     public function submitted_job_transitions_to_complete_after_dispatch_now(): void
     {
+        Bus::fake();
         $user   = $this->makeActorWithPermission('ADMIN', 'admin.read');
         $submit = $this->withActorToken($user)->postJson('/v1/reports/jobs', [
             'report_type' => 'wallet-report',
@@ -37,15 +38,15 @@ final class ReportJobTest extends ReportingTestCase
         ]);
 
         $submit->assertStatus(202);
-        $jobId = $submit->json('id');
+        $jobId = $submit->json('data.id');
 
-        Bus::dispatchNow(GenerateWalletReportJob::dispatch($jobId, 'corr-test'));
+        app()->call([new GenerateWalletReportJob($jobId, 'corr-test'), 'handle']);
 
         $response = $this->withActorToken($user)->getJson("/v1/reports/jobs/{$jobId}");
         $response->assertStatus(200)
-            ->assertJsonPath('status', ReportJobStatus::Complete->value)
-            ->assertJsonPath('as_of_at', fn ($v) => $v !== null)
-            ->assertJsonPath('result_data', fn ($v) => $v !== null);
+            ->assertJsonPath('data.status', ReportJobStatus::Complete->value)
+            ->assertJsonPath('data.as_of_at', fn ($v) => $v !== null)
+            ->assertJsonPath('data.result_data', fn ($v) => $v !== null);
     }
 
     /** @test */
@@ -63,7 +64,7 @@ final class ReportJobTest extends ReportingTestCase
         ]);
 
         $response->assertStatus(429)
-            ->assertJsonPath('code', 'CONCURRENT_JOB_LIMIT_EXCEEDED');
+            ->assertJsonPath('error.code', 'CONCURRENT_JOB_LIMIT_EXCEEDED');
     }
 
     /** @test */
@@ -86,7 +87,7 @@ final class ReportJobTest extends ReportingTestCase
             'report_type' => 'wallet-report',
             'filters'     => ['date_range_start' => '2026-01-01', 'date_range_end' => '2026-12-31'],
         ]);
-        $jobId = $submitResp->json('id');
+        $jobId = $submitResp->json('data.id');
 
         \Illuminate\Support\Facades\DB::connection('platform')
             ->table('reporting.report_jobs')

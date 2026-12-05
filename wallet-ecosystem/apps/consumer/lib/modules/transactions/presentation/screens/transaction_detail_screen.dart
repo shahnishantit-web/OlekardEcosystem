@@ -6,6 +6,7 @@ import '../transaction_providers.dart';
 import '../../application/payment_detail_notifier.dart';
 import '../widgets/payment_status_row.dart';
 import '../../domain/entities/payment_status_rows.dart';
+import '../../domain/entities/transaction.dart';
 import '../widgets/domain_deep_link_tile.dart';
 import '../../../../../core/security/screenshot_guard.dart';
 import '../../../../../core/theme/design_tokens.dart';
@@ -172,65 +173,215 @@ class _DetailContent extends StatelessWidget {
     final item = state.item;
     final rows = state.statusRows;
 
-    return ListView(
-      padding: const EdgeInsets.all(AppSpacing.lg),
-      children: [
-        _Row('Reference', item.referenceNumber),
-        _Row('Type', item.purposeType.name),
-        if (item.counterpartyName != null)
-          _Row('Counterparty', item.counterpartyName!),
-        AmountDisplay(
-          amountMinorUnits: item.amountMinorUnits,
-          currencyCode: item.currencyCode,
-          style: AppTypography.label,
-        ),
-        if (item.maskedProviderReference != null)
-          _Row('Provider Ref', item.maskedProviderReference!),
-        if (item.description != null) _Row('Description', item.description!),
-        _Row('Date', DateFormat.yMMMMd().add_jm().format(item.createdAt)),
-        const Divider(height: AppSpacing.lg),
-        const Text('Status Details', style: AppTypography.caption),
-        const SizedBox(height: AppSpacing.sm),
-        PaymentStatusRow(label: 'Capture', value: rows.captureStatus),
-        PaymentStatusRow(label: 'Accounting', value: rows.accountingStatus),
-        PaymentStatusRow(label: 'Service', value: rows.serviceStatus),
-        if (rows.refundStatus != null)
-          PaymentStatusRow(label: 'Refund', value: rows.refundStatus!),
-        if (state.deepLink != null) ...[
-          const Divider(height: AppSpacing.lg),
-          DomainDeepLinkTile(deepLink: state.deepLink!),
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                children: [
+                  CircleAvatar(
+                    radius: 28,
+                    backgroundColor: AppColors.primaryLight,
+                    child: Icon(_purposeIcon(item.purposeType),
+                        color: AppColors.primary, size: 27),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(item.displayTitle,
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.titleLarge),
+                  const SizedBox(height: 4),
+                  Text(DateFormat.yMMMMd().add_jm().format(item.createdAt),
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.bodySmall),
+                  const SizedBox(height: 14),
+                  AmountDisplay(
+                    amountMinorUnits: item.amountMinorUnits,
+                    currencyCode: item.currencyCode,
+                    style: AppTypography.amount.copyWith(
+                      color: item.direction == PaymentDirection.credit
+                          ? AppColors.success
+                          : AppColors.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  _PaymentStatusBadge(status: item.status),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+          if (item.receiptAvailable || item.refundEligible) ...[
+            Text('Available actions',
+                style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 8),
+            if (item.receiptAvailable)
+              SizedBox(
+                height: 48,
+                child: OutlinedButton.icon(
+                  icon: const Icon(Icons.receipt_outlined),
+                  label: const Text('View Receipt'),
+                  onPressed: () =>
+                      context.push(PaymentRoutes.receiptRoute(intentId)),
+                ),
+              ),
+            if (item.refundEligible) ...[
+              const SizedBox(height: 8),
+              SizedBox(
+                height: 48,
+                child: OutlinedButton.icon(
+                  icon: const Icon(Icons.replay_outlined),
+                  label: const Text('Request Refund'),
+                  onPressed: onInitiateRefund,
+                ),
+              ),
+            ],
+            const SizedBox(height: 14),
+          ],
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Transaction information',
+                      style: Theme.of(context).textTheme.titleMedium),
+                  const SizedBox(height: 6),
+                  _Row('Reference', item.referenceNumber),
+                  _Row('Type', _purposeLabel(item.purposeType)),
+                  if (item.counterpartyName != null)
+                    _Row('Counterparty', item.counterpartyName!),
+                  if (item.description != null)
+                    _Row('Description', item.description!),
+                  if (item.maskedProviderReference != null)
+                    _Row('Provider reference', item.maskedProviderReference!),
+                  if (item.feeMinorUnits > 0)
+                    _Row(
+                      'Fee',
+                      '${item.currencyCode} ${(item.feeMinorUnits / 100).toStringAsFixed(2)}',
+                    ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Status details',
+                      style: Theme.of(context).textTheme.titleMedium),
+                  const SizedBox(height: 8),
+                  PaymentStatusRow(label: 'Capture', value: rows.captureStatus),
+                  PaymentStatusRow(
+                      label: 'Accounting', value: rows.accountingStatus),
+                  PaymentStatusRow(label: 'Service', value: rows.serviceStatus),
+                  if (rows.refundStatus != null)
+                    PaymentStatusRow(
+                        label: 'Refund', value: rows.refundStatus!),
+                ],
+              ),
+            ),
+          ),
+          if (state.deepLink != null) ...[
+            const SizedBox(height: 14),
+            DomainDeepLinkTile(deepLink: state.deepLink!),
+          ],
+          const SizedBox(height: AppSpacing.lg),
+          SizedBox(
+            height: 48,
+            child: OutlinedButton.icon(
+              icon: const Icon(Icons.support_agent_outlined),
+              label: const Text('Get Support'),
+              onPressed: onOpenSupport,
+            ),
+          ),
         ],
-        const SizedBox(height: AppSpacing.lg),
-        if (item.receiptAvailable)
-          SizedBox(
-            height: 44,
-            child: OutlinedButton.icon(
-              icon: const Icon(Icons.receipt_outlined),
-              label: const Text('View Receipt'),
-              onPressed: () =>
-                  context.push(PaymentRoutes.receiptRoute(intentId)),
-            ),
-          ),
-        const SizedBox(height: AppSpacing.sm),
-        if (item.refundEligible)
-          SizedBox(
-            height: 44,
-            child: OutlinedButton.icon(
-              icon: const Icon(Icons.replay_outlined),
-              label: const Text('Request Refund'),
-              onPressed: onInitiateRefund,
-            ),
-          ),
-        const SizedBox(height: AppSpacing.sm),
-        SizedBox(
-          height: 44,
-          child: OutlinedButton.icon(
-            icon: const Icon(Icons.support_agent_outlined),
-            label: const Text('Get Support'),
-            onPressed: onOpenSupport,
-          ),
+      ),
+    );
+  }
+}
+
+IconData _purposeIcon(PaymentPurposeType type) => switch (type) {
+      PaymentPurposeType.fundingBankTransfer ||
+      PaymentPurposeType.fundingAgentCashIn =>
+        Icons.add_circle_outline,
+      PaymentPurposeType.walletTransfer => Icons.send_outlined,
+      PaymentPurposeType.withdrawal => Icons.account_balance_outlined,
+      PaymentPurposeType.servicePayment ||
+      PaymentPurposeType.billPayment =>
+        Icons.receipt_long_outlined,
+      PaymentPurposeType.merchantPayment => Icons.storefront_outlined,
+      PaymentPurposeType.fxConversion => Icons.currency_exchange_rounded,
+      PaymentPurposeType.refund => Icons.replay_outlined,
+      PaymentPurposeType.reversal => Icons.undo_rounded,
+      PaymentPurposeType.unknown => Icons.payments_outlined,
+    };
+
+String _purposeLabel(PaymentPurposeType type) => switch (type) {
+      PaymentPurposeType.fundingBankTransfer => 'Bank deposit',
+      PaymentPurposeType.fundingAgentCashIn => 'Agent cash-in',
+      PaymentPurposeType.walletTransfer => 'Wallet transfer',
+      PaymentPurposeType.withdrawal => 'Withdrawal',
+      PaymentPurposeType.servicePayment => 'Service payment',
+      PaymentPurposeType.billPayment => 'Bill payment',
+      PaymentPurposeType.merchantPayment => 'Merchant payment',
+      PaymentPurposeType.fxConversion => 'Currency conversion',
+      PaymentPurposeType.refund => 'Refund',
+      PaymentPurposeType.reversal => 'Reversal',
+      PaymentPurposeType.unknown => 'Payment',
+    };
+
+class _PaymentStatusBadge extends StatelessWidget {
+  const _PaymentStatusBadge({required this.status});
+  final PaymentStatus status;
+
+  @override
+  Widget build(BuildContext context) {
+    final (label, color, background) = switch (status) {
+      PaymentStatus.pending => (
+          'Pending',
+          AppColors.warning,
+          AppColors.warningBg
         ),
-      ],
+      PaymentStatus.processing => (
+          'Processing',
+          AppColors.info,
+          AppColors.infoBg
+        ),
+      PaymentStatus.completed => (
+          'Completed',
+          AppColors.success,
+          AppColors.successBg
+        ),
+      PaymentStatus.failed => ('Failed', AppColors.error, AppColors.errorBg),
+      PaymentStatus.reversed => (
+          'Reversed',
+          AppColors.textSecondary,
+          AppColors.alternateSurface
+        ),
+      PaymentStatus.cancelled => (
+          'Cancelled',
+          AppColors.textSecondary,
+          AppColors.alternateSurface
+        ),
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(24),
+      ),
+      child: Text(label,
+          style: Theme.of(context)
+              .textTheme
+              .labelMedium
+              ?.copyWith(color: color, fontWeight: FontWeight.w700)),
     );
   }
 }
@@ -246,8 +397,7 @@ class _Row extends StatelessWidget {
         child: Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(label,
-                style: Theme.of(context).textTheme.bodySmall),
+            Text(label, style: Theme.of(context).textTheme.bodySmall),
             Flexible(
               child: Text(value,
                   style: AppTypography.label, textAlign: TextAlign.end),

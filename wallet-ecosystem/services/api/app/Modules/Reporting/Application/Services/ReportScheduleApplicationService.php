@@ -143,9 +143,18 @@ final class ReportScheduleApplicationService
     {
         $reportType = $data['report_type'] ?? null;
         if ($reportType !== null) {
-            $active = ReportDefinitionModel::active()->where('type', $reportType)->exists();
-            if (!$active) {
+            $definition = ReportDefinitionModel::active()->where('type', $reportType)->first();
+            if ($definition === null) {
                 throw ValidationException::withMessages(['report_type' => 'Report type is not available.']);
+            }
+
+            $filters = $data['filters'] ?? [];
+            $missing = array_filter($definition->filter_schema['required'] ?? [], static fn (string $key): bool => ! isset($filters[$key]) || $filters[$key] === '');
+            if ($missing !== []) {
+                throw ValidationException::withMessages(array_fill_keys($missing, ['This report filter is required.']));
+            }
+            if (isset($filters['date_range_start'], $filters['date_range_end']) && $filters['date_range_end'] < $filters['date_range_start']) {
+                throw ValidationException::withMessages(['filters.date_range_end' => 'The report period end must be on or after the start date.']);
             }
         }
     }

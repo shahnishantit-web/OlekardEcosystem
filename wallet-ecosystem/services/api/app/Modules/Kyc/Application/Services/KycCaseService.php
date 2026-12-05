@@ -8,6 +8,8 @@ use App\Modules\Kyc\Domain\Contracts\KycCaseRepositoryInterface;
 use App\Modules\Kyc\Domain\Enums\KycCaseStatus;
 use App\Modules\Kyc\Domain\Events\KycCaseApprovedEvent;
 use App\Modules\Kyc\Domain\Events\KycCaseExpiredEvent;
+use App\Modules\Kyc\Domain\Events\KycCaseRejectedEvent;
+use App\Modules\Kyc\Domain\Events\KycCaseInfoRequestedEvent;
 use App\Modules\Kyc\Domain\Events\KycCaseReverificationTriggeredEvent;
 use App\Modules\Kyc\Domain\Exceptions\KycAlreadyApprovedException;
 use App\Modules\Kyc\Domain\Exceptions\KycCaseAlreadyOpenException;
@@ -330,7 +332,7 @@ final class KycCaseService
             throw new KycInvalidStatusTransitionException($case->status, 'reject');
         }
 
-        DB::connection('kyc')->transaction(function () use ($caseId, $reviewerId, $reason, $correlationId, $actorType, $ipAddress): void {
+        DB::connection('kyc')->transaction(function () use ($caseId, $reviewerId, $reason, $correlationId, $actorType, $ipAddress, $case): void {
             DB::connection('kyc')->table('kyc.kyc_cases')
                 ->where('id', $caseId)
                 ->update([
@@ -351,6 +353,7 @@ final class KycCaseService
                 resourceId:   $caseId,
                 ipAddress:    $ipAddress,
             ));
+            $this->outbox->publish(new KycCaseRejectedEvent($caseId, $reviewerId, $correlationId, $case->user_id));
         });
 
         $this->metrics->increment('kyc.case.rejected');
@@ -379,7 +382,7 @@ final class KycCaseService
             throw new KycInvalidStatusTransitionException($case->status, 'requestInfo');
         }
 
-        DB::connection('kyc')->transaction(function () use ($caseId, $reviewerId, $note, $correlationId, $actorType, $ipAddress): void {
+        DB::connection('kyc')->transaction(function () use ($caseId, $reviewerId, $note, $correlationId, $actorType, $ipAddress, $case): void {
             DB::connection('kyc')->table('kyc.kyc_cases')
                 ->where('id', $caseId)
                 ->update([
@@ -400,6 +403,7 @@ final class KycCaseService
                 resourceId:   $caseId,
                 ipAddress:    $ipAddress,
             ));
+            $this->outbox->publish(new KycCaseInfoRequestedEvent($caseId, $reviewerId, $correlationId, $case->user_id));
         });
 
         return $this->repository->findById($caseId);

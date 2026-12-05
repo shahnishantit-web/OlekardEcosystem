@@ -18,6 +18,10 @@ use App\Modules\Payment\Infrastructure\Models\PaymentProviderAccountModel;
  */
 final class EligibilityPipeline
 {
+    public function __construct(private readonly ?PaymentModuleAvailability $moduleAvailability = null)
+    {
+    }
+
     public function evaluate(PaymentProviderAccountModel $account, OptionsQuery|StaticEligibilityContext $query): EligibilityResult
     {
         // Stage 1: Platform restrictions
@@ -44,6 +48,9 @@ final class EligibilityPipeline
         }
 
         // Stage 3: Module eligibility (empty = unrestricted)
+        if ($query->moduleKey !== '' && $this->moduleAvailability?->isDisabled($query->moduleKey)) {
+            return EligibilityResult::ineligible(EligibilityReason::ModuleNotEnabled);
+        }
         $enabledModules = $account->enabled_modules ?? [];
         if ($query->moduleKey !== '' && ! empty($enabledModules) && ! in_array($query->moduleKey, $enabledModules, true)) {
             return EligibilityResult::ineligible(EligibilityReason::ModuleNotEnabled);

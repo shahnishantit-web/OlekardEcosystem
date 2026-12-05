@@ -62,10 +62,9 @@ export function normaliseJobStatus(raw: string): ReportJobStatus {
 export async function submitReportJob(
   client: AuthenticatedApiClient,
   payload: { report_type: string; filters: { date_range_start: string; date_range_end: string } },
+  idempotencyKey: string = crypto.randomUUID(),
 ): Promise<ReportJob> {
-  const res = await client.post<ReportJob>('/v1/reports/jobs', payload, {
-    idempotencyKey: crypto.randomUUID(),
-  });
+  const res = await client.post<ReportJob>('/v1/reports/jobs', payload, { idempotencyKey });
   return res.data;
 }
 

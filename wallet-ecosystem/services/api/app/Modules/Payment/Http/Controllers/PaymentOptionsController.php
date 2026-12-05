@@ -6,6 +6,7 @@ namespace App\Modules\Payment\Http\Controllers;
 
 use App\Modules\Payment\Application\Services\ProviderRegistryService;
 use App\Modules\Payment\Domain\ValueObjects\OptionsQuery;
+use App\Modules\Payment\Domain\PaymentContextIdentifiers;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
@@ -34,7 +35,12 @@ final class PaymentOptionsController extends Controller
         $amountMinor      = (int) $request->query('amount', '0');
         $organisationId   = (string) ($request->query('organisation_id') ?? '');
         $countryCode      = (string) ($request->query('country_code') ?? '');
-        $moduleKey        = (string) ($request->query('module_key') ?? '');
+        // Derive module scope from the server-owned payment purpose; do not trust client module_key.
+        $moduleKey = match ($purposeType) {
+            PaymentContextIdentifiers::PURPOSE_PAID_EVENT_TICKET => PaymentContextIdentifiers::MODULE_EVENTS,
+            'funeral_contribution' => 'funeral_contribution',
+            default => (string) $purposeType,
+        };
 
         if (empty($purposeType) || empty($purposeReference)) {
             return response()->json(['error' => 'purpose_type and purpose_reference are required'], 422);

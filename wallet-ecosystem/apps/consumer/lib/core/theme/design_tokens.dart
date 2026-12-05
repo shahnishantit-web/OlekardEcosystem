@@ -15,6 +15,8 @@ abstract final class AppColors {
   static const onPrimary = Color(0xFFFFFFFF);
   static const onSurface = textPrimary;
   static const outline = Color(0xFFE2E8F0);
+  static const loadingIndicator = Color(0xFF94A3B8);
+  static const loadingTrack = Color(0xFFE2E8F0);
   static const textPrimary = Color(0xFF0F172A);
   static const textSecondary = Color(0xFF475569);
   static const error = Color(0xFFB42318);

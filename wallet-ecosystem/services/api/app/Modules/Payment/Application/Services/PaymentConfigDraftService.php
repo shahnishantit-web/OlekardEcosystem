@@ -22,7 +22,7 @@ final class PaymentConfigDraftService
         private readonly PaymentProviderRepositoryInterface $providerRepository,
         private readonly AuditServiceInterface $audit,
         private readonly PaymentProviderAdminService $adminService,
-        private readonly PaymentModuleConfigService $moduleConfigService,
+        private readonly ?PaymentModuleConfigService $moduleConfigService = null,
     ) {
     }
 
@@ -119,6 +119,9 @@ final class PaymentConfigDraftService
 
         // Apply change payload — dispatch based on change_type
         if ($updated->change_type === 'module_config') {
+            if ($this->moduleConfigService === null) {
+                throw new \LogicException('Payment module config service is not available.');
+            }
             $this->moduleConfigService->applyApprovedDraft($updated, $approverActorId);
         } else {
             $this->adminService->applyApprovedDraft($updated, $approverActorId);

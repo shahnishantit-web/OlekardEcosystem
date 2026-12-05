@@ -83,7 +83,8 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(Icons.lock_outlined, size: 64, color: AppColors.error),
+                const Icon(Icons.lock_outlined,
+                    size: 64, color: AppColors.error),
                 const SizedBox(height: AppSpacing.md),
                 const Text('Access Denied', style: AppTypography.label),
                 const SizedBox(height: AppSpacing.sm),
@@ -166,53 +167,119 @@ class _ReceiptContent extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ListView(
-      padding: const EdgeInsets.all(AppSpacing.lg),
-      children: [
-        _Row('Receipt No', receipt.referenceNumber),
-        _Row('Date', DateFormat.yMMMMd().add_jm().format(receipt.issuedAt)),
-        if (receipt.payerName != null) _Row('Payer', receipt.payerName!),
-        if (receipt.payeeName != null) _Row('Payee', receipt.payeeName!),
-        if (receipt.maskedProviderReference != null)
-          _Row('Provider Ref', receipt.maskedProviderReference!),
-        const Divider(height: AppSpacing.lg),
-        const Text('Line Items', style: AppTypography.caption),
-        const SizedBox(height: AppSpacing.sm),
-        ...receipt.lineItems.map<Widget>((item) => Semantics(
-              label:
-                  '${item.description}: ${item.amountMinorUnits} ${item.currencyCode}',
-              child: _Row(
-                item.description,
-                _formatAmount(item.amountMinorUnits, item.currencyCode),
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                children: [
+                  const CircleAvatar(
+                    radius: 28,
+                    backgroundColor: AppColors.primaryLight,
+                    child: Icon(Icons.receipt_long_outlined,
+                        color: AppColors.primary, size: 28),
+                  ),
+                  const SizedBox(height: 12),
+                  Text('Payment receipt',
+                      style: Theme.of(context).textTheme.titleLarge),
+                  const SizedBox(height: 4),
+                  Text(receipt.referenceNumber,
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.bodySmall),
+                  const SizedBox(height: 14),
+                  Text(
+                    _formatAmount(
+                        receipt.totalAmountMinorUnits, receipt.currencyCode),
+                    textAlign: TextAlign.center,
+                    style: AppTypography.amount,
+                  ),
+                  const SizedBox(height: 4),
+                  Text(DateFormat.yMMMMd().add_jm().format(receipt.issuedAt),
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.bodySmall),
+                ],
               ),
-            )),
-        const Divider(height: AppSpacing.lg),
-        _Row(
-          'Total',
-          _formatAmount(receipt.totalAmountMinorUnits, receipt.currencyCode),
-        ),
-        _Row('Fee', _formatAmount(receipt.feeMinorUnits, receipt.currencyCode)),
-        if (receipt.refundSummary != null)
-          _Row('Refund', receipt.refundSummary!),
-        if (errorMessage != null) ...[
-          const SizedBox(height: AppSpacing.md),
-          Text(
-            errorMessage!,
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-              color: Theme.of(context).colorScheme.error,
             ),
           ),
-        ],
-        const SizedBox(height: AppSpacing.lg),
-        SizedBox(
-          height: 44,
-          child: ElevatedButton.icon(
-            icon: const Icon(Icons.download_outlined),
-            label: const Text('Download PDF'),
-            onPressed: onDownload,
+          const SizedBox(height: 14),
+          SizedBox(
+            height: 52,
+            child: FilledButton.icon(
+              icon: const Icon(Icons.download_outlined),
+              label: const Text('Download PDF'),
+              onPressed: onDownload,
+            ),
           ),
-        ),
-      ],
+          const SizedBox(height: 14),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Payment details',
+                      style: Theme.of(context).textTheme.titleMedium),
+                  const SizedBox(height: 6),
+                  _Row('Payer', receipt.payerName ?? 'OleKard customer'),
+                  if (receipt.payeeName != null)
+                    _Row('Payee', receipt.payeeName!),
+                  if (receipt.maskedProviderReference != null)
+                    _Row(
+                        'Provider reference', receipt.maskedProviderReference!),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Items', style: Theme.of(context).textTheme.titleMedium),
+                  const SizedBox(height: 6),
+                  ...receipt.lineItems.map<Widget>((item) => Semantics(
+                        label:
+                            '${item.description}: ${item.amountMinorUnits} ${item.currencyCode}',
+                        child: _Row(
+                          item.description,
+                          _formatAmount(
+                              item.amountMinorUnits, item.currencyCode),
+                        ),
+                      )),
+                  const Divider(height: AppSpacing.lg),
+                  if (receipt.feeMinorUnits > 0)
+                    _Row(
+                        'Fee',
+                        _formatAmount(
+                            receipt.feeMinorUnits, receipt.currencyCode)),
+                  if (receipt.refundSummary != null)
+                    _Row('Refund', receipt.refundSummary!),
+                  _Row(
+                    'Total paid',
+                    _formatAmount(
+                        receipt.totalAmountMinorUnits, receipt.currencyCode),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (errorMessage != null) ...[
+            const SizedBox(height: AppSpacing.md),
+            Text(
+              errorMessage!,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: Theme.of(context).colorScheme.error,
+                  ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 
@@ -233,8 +300,7 @@ class _Row extends StatelessWidget {
         child: Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(label,
-                style: Theme.of(context).textTheme.bodySmall),
+            Text(label, style: Theme.of(context).textTheme.bodySmall),
             Flexible(
               child: Text(value,
                   style: AppTypography.label, textAlign: TextAlign.end),

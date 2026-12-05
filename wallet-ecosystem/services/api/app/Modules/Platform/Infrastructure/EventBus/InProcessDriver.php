@@ -13,6 +13,12 @@ final class InProcessDriver implements EventBusDriverInterface
     {
         // Wrap payload in an outer array so all listeners receive handle(array $payload)
         // via positional arg expansion — consistent with DeliverInvestigationEventsJob pattern.
-        Event::dispatch((string) $event->getAttribute('event_name'), [(array) $event->getAttribute('payload')]);
+        $payload = (array) $event->getAttribute('payload');
+        // Keep correlation available to consumers even when a domain payload omits it.
+        $correlationId = $event->getAttribute('correlation_id');
+        if (! isset($payload['correlation_id']) && is_string($correlationId) && $correlationId !== '') {
+            $payload['correlation_id'] = $correlationId;
+        }
+        Event::dispatch((string) $event->getAttribute('event_name'), [$payload]);
     }
 }

@@ -6,6 +6,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_payment/shared_payment.dart';
 
+import '../../../shared/widgets/consumer_back_button.dart';
+
 class PaymentReturnScreen extends ConsumerStatefulWidget {
   const PaymentReturnScreen({
     super.key,
@@ -146,7 +148,10 @@ class _PaymentReturnScreenState extends ConsumerState<PaymentReturnScreen>
             : 'The bank response was received. OleKard is checking the latest status.';
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Payment status')),
+      appBar: AppBar(
+        leading: const ConsumerBackButton(fallbackLocation: '/home'),
+        title: const Text('Payment status'),
+      ),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 520),

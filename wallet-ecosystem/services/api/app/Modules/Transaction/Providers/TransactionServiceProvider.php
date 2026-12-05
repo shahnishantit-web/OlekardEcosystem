@@ -8,6 +8,10 @@ use App\Modules\Funding\Domain\Events\FundingTransactionCancelled;
 use App\Modules\Funding\Domain\Events\FundingTransactionCompleted;
 use App\Modules\Funding\Domain\Events\FundingTransactionFailed;
 use App\Modules\Funding\Domain\Events\FundingTransactionInitiated;
+use App\Modules\Commission\Domain\Events\CommissionPaidEvent;
+use App\Modules\Payment\Domain\Events\PaymentConfirmedEvent;
+use App\Modules\Payment\Domain\Events\RefundConfirmedEvent;
+use App\Modules\Qr\Domain\Events\QrPaymentCompletedEvent;
 use App\Modules\Service\Domain\Events\ServicePaymentCompletedEvent;
 use App\Modules\Service\Domain\Events\ServicePaymentFailedEvent;
 use App\Modules\Service\Domain\Events\ServicePaymentInitiatedEvent;
@@ -71,6 +75,8 @@ final class TransactionServiceProvider extends ServiceProvider
             WithdrawalInitiated::class, WithdrawalProcessing::class, WithdrawalCompleted::class,
             WithdrawalFailed::class, WithdrawalCancelled::class,
             ServicePaymentInitiatedEvent::class, ServicePaymentCompletedEvent::class, ServicePaymentFailedEvent::class,
+            QrPaymentCompletedEvent::class, CommissionPaidEvent::class,
+            PaymentConfirmedEvent::class, RefundConfirmedEvent::class,
         ]);
 
         // Funding (E08) event bindings

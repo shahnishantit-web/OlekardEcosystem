@@ -1374,15 +1374,21 @@ final class PaymentOrchestrationService implements PaymentOutcomeProcessor
     private function resolveProviderAccount(PaymentIntentModel $intent, string $providerCode, ?string $requestedId): PaymentProviderAccountModel
     {
         $repository = $this->providerRepository ?? app(PaymentProviderRepositoryInterface::class);
+        $moduleKey = match ($intent->purpose_type) {
+            \App\Modules\Payment\Domain\PaymentContextIdentifiers::PURPOSE_PAID_EVENT_TICKET => \App\Modules\Payment\Domain\PaymentContextIdentifiers::MODULE_EVENTS,
+            'funeral_contribution' => 'funeral_contribution',
+            default => (string) $intent->purpose_type,
+        };
         $query = new OptionsQuery(
             $intent->purpose_type, $intent->purpose_reference, $intent->currency_code,
             $intent->amount_minor, $intent->organisation_id, $intent->payer_actor_id,
+            moduleKey: $moduleKey,
         );
         $candidates = $requestedId !== null
             ? array_filter([$repository->findProviderAccount($requestedId)])
             : $repository->findActiveForContext($query);
         $eligible = [];
-        $pipeline = new EligibilityPipeline;
+        $pipeline = app(EligibilityPipeline::class);
         foreach ($candidates as $account) {
             $provider = $account->provider;
             if ($provider === null || $provider->code !== $providerCode) {

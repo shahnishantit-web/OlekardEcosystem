@@ -11,6 +11,7 @@ import '../../../../../core/theme/ok_theme_extension.dart';
 import '../../../../../shared/widgets/error_view.dart';
 import '../../../../../shared/widgets/loading_shimmer.dart';
 import '../../../../../shared/widgets/transaction_list_tile.dart';
+import '../../../../../shared/widgets/consumer_back_button.dart';
 import '../../../../../core/router/payment_routes.dart';
 
 class TransactionListScreen extends ConsumerStatefulWidget {
@@ -49,7 +50,10 @@ class _TransactionListScreenState extends ConsumerState<TransactionListScreen> {
     final historyAsync = ref.watch(paymentHistoryProvider('me'));
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Activity')),
+      appBar: AppBar(
+        leading: const ConsumerBackButton(fallbackLocation: '/home'),
+        title: const Text('Activity'),
+      ),
       body: historyAsync.when(
         loading: () => Semantics(
           liveRegion: true,
@@ -83,13 +87,30 @@ class _TransactionListScreenState extends ConsumerState<TransactionListScreen> {
     if (state is PaymentHistoryEmpty) {
       return Column(
         children: [
+          _ActivityIntro(),
           _FilterBar(state.filter),
           Expanded(
-            child: Center(
-              child: Semantics(
-                liveRegion: true,
-                child: const Text('No transactions found'),
-              ),
+            child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              children: const [
+                SizedBox(height: 76),
+                Icon(Icons.receipt_long_outlined,
+                    size: 44, color: AppColors.textSecondary),
+                SizedBox(height: 12),
+                Center(
+                  child:
+                      Text('No transactions yet', style: AppTypography.title),
+                ),
+                SizedBox(height: 6),
+                Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 32),
+                  child: Text(
+                    'Your payments and transfers will appear here.',
+                    textAlign: TextAlign.center,
+                    style: AppTypography.caption,
+                  ),
+                ),
+              ],
             ),
           ),
         ],
@@ -100,6 +121,7 @@ class _TransactionListScreenState extends ConsumerState<TransactionListScreen> {
       if (state.staleItems != null && state.staleItems!.isNotEmpty) {
         return Column(
           children: [
+            _ActivityIntro(),
             _StaleBanner(staleAt: state.staleAt),
             Expanded(
               child: _ItemList(
@@ -121,6 +143,7 @@ class _TransactionListScreenState extends ConsumerState<TransactionListScreen> {
     if (state is PaymentHistoryRefreshing) {
       return Column(
         children: [
+          _ActivityIntro(),
           _FilterBar(state.filter),
           const LinearProgressIndicator(),
           Expanded(
@@ -139,6 +162,7 @@ class _TransactionListScreenState extends ConsumerState<TransactionListScreen> {
             ref.read(paymentHistoryProvider('me').notifier).refresh(),
         child: Column(
           children: [
+            _ActivityIntro(),
             _FilterBar(state.filter),
             if (state.isStale) _StaleBanner(staleAt: state.cachedAt),
             Expanded(
@@ -154,6 +178,22 @@ class _TransactionListScreenState extends ConsumerState<TransactionListScreen> {
 
     return const SizedBox.shrink();
   }
+}
+
+class _ActivityIntro extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: Text(
+            'Payments, transfers and other wallet activity',
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  color: AppColors.textSecondary,
+                ),
+          ),
+        ),
+      );
 }
 
 class _FilterBar extends ConsumerWidget {
@@ -206,12 +246,13 @@ class _ItemList extends StatelessWidget {
   Widget build(BuildContext context) {
     return ListView.separated(
       controller: scrollController,
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 20),
       itemCount: items.length,
-      separatorBuilder: (_, __) => const Divider(height: 1),
+      separatorBuilder: (_, __) => const SizedBox(height: 4),
       itemBuilder: (context, i) {
         final tx = items[i];
-        return SizedBox(
-          height: 72,
+        return Card(
+          clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: () => context.go(PaymentRoutes.detailRoute(tx.id)),
             child: TransactionListTile(tx: tx),

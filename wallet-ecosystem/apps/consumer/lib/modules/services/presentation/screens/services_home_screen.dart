@@ -6,6 +6,7 @@ import '../services_providers.dart';
 import '../../../../core/theme/design_tokens.dart';
 import '../../../../shared/widgets/error_view.dart';
 import '../../../../shared/widgets/loading_shimmer.dart';
+import '../../../../shared/widgets/consumer_back_button.dart';
 
 class ServicesHomeScreen extends ConsumerStatefulWidget {
   const ServicesHomeScreen({super.key});
@@ -22,7 +23,10 @@ class _ServicesHomeScreenState extends ConsumerState<ServicesHomeScreen> {
     final categoriesAsync = ref.watch(serviceCategoriesProvider);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Services')),
+      appBar: AppBar(
+        leading: const ConsumerBackButton(fallbackLocation: '/home'),
+        title: const Text('Services'),
+      ),
       body: categoriesAsync.when(
         loading: () => const Padding(
           padding: EdgeInsets.all(AppSpacing.lg),
@@ -61,39 +65,80 @@ class _ServicesHomeScreenState extends ConsumerState<ServicesHomeScreen> {
                 ),
               ),
               Expanded(
-                child: filtered.isEmpty &&
-                        !showFreeEventRegistration &&
-                        !showFuneralAssistance
-                    ? const Center(child: Text('No services found.'))
-                    : GridView.builder(
-                        itemCount: (showFreeEventRegistration ? 1 : 0) +
-                            (showFuneralAssistance ? 1 : 0) +
-                            filtered.length,
-                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-                        gridDelegate:
-                            const SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: 2,
-                          mainAxisSpacing: 12,
-                          crossAxisSpacing: 12,
-                          childAspectRatio: 0.98,
-                        ),
-                        itemBuilder: (context, index) {
-                          var itemIndex = index;
-                          if (showFreeEventRegistration) {
-                            if (itemIndex == 0) {
-                              return _buildFreeEventRegistrationCard();
-                            }
-                            itemIndex--;
-                          }
-                          if (showFuneralAssistance) {
-                            if (itemIndex == 0) {
-                              return _buildFuneralAssistanceCard();
-                            }
-                            itemIndex--;
-                          }
-                          return _buildCategoryCard(filtered[itemIndex]);
-                        },
+                child: Column(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 2, 20, 8),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text('All services',
+                                style: Theme.of(context).textTheme.titleLarge),
+                          ),
+                          Text(
+                            '${filtered.length + (showFreeEventRegistration ? 1 : 0) + (showFuneralAssistance ? 1 : 0)}',
+                            style: Theme.of(context)
+                                .textTheme
+                                .labelMedium
+                                ?.copyWith(color: AppColors.textSecondary),
+                          ),
+                        ],
                       ),
+                    ),
+                    Expanded(
+                      child: filtered.isEmpty &&
+                              !showFreeEventRegistration &&
+                              !showFuneralAssistance
+                          ? Center(
+                              child: Padding(
+                                padding: const EdgeInsets.all(24),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(Icons.search_off_rounded,
+                                        size: 38,
+                                        color: AppColors.textSecondary),
+                                    const SizedBox(height: 10),
+                                    Text('No services found',
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .titleMedium),
+                                    const SizedBox(height: 4),
+                                    Text('Try another search term.',
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .bodySmall),
+                                  ],
+                                ),
+                              ),
+                            )
+                          : ListView.separated(
+                              padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+                              itemCount: (showFreeEventRegistration ? 1 : 0) +
+                                  (showFuneralAssistance ? 1 : 0) +
+                                  filtered.length,
+                              separatorBuilder: (_, __) =>
+                                  const SizedBox(height: 8),
+                              itemBuilder: (context, index) {
+                                var itemIndex = index;
+                                if (showFreeEventRegistration) {
+                                  if (itemIndex == 0) {
+                                    return _buildFreeEventRegistrationRow();
+                                  }
+                                  itemIndex--;
+                                }
+                                if (showFuneralAssistance) {
+                                  if (itemIndex == 0) {
+                                    return _buildFuneralAssistanceRow();
+                                  }
+                                  itemIndex--;
+                                }
+                                return _buildCategoryRow(filtered[itemIndex]);
+                              },
+                            ),
+                    ),
+                  ],
+                ),
               ),
             ],
           );
@@ -102,32 +147,32 @@ class _ServicesHomeScreenState extends ConsumerState<ServicesHomeScreen> {
     );
   }
 
-  Widget _buildFreeEventRegistrationCard() => InkWell(
+  Widget _buildFreeEventRegistrationRow() => InkWell(
         onTap: () => context.push('/events/catalogue'),
-        borderRadius: BorderRadius.circular(12),
-        child: _ServiceCardContent(
+        borderRadius: BorderRadius.circular(14),
+        child: const _ServiceListRow(
           icon: Icons.event_available_rounded,
           title: 'Events',
-          subtitle: 'Discover events and tickets',
+          subtitle: 'Discover events and book tickets',
           accent: AppColors.eventAccent,
         ),
       );
 
-  Widget _buildFuneralAssistanceCard() => InkWell(
+  Widget _buildFuneralAssistanceRow() => InkWell(
         onTap: () => context.push('/services/funeral'),
-        borderRadius: BorderRadius.circular(12),
-        child: _ServiceCardContent(
+        borderRadius: BorderRadius.circular(14),
+        child: const _ServiceListRow(
           icon: Icons.volunteer_activism_rounded,
           title: 'Funeral Assistance',
-          subtitle: 'Support families through community giving',
+          subtitle: 'Support family and community contributions',
           accent: AppColors.funeralAccent,
         ),
       );
 
-  Widget _buildCategoryCard(ServiceCategory category) => InkWell(
+  Widget _buildCategoryRow(ServiceCategory category) => InkWell(
         onTap: () => context.push('/services/${category.id}'),
-        borderRadius: BorderRadius.circular(12),
-        child: _ServiceCardContent(
+        borderRadius: BorderRadius.circular(14),
+        child: _ServiceListRow(
           icon: _serviceIcon(category),
           title: category.name,
           subtitle: category.description.trim().isNotEmpty
@@ -164,8 +209,8 @@ class _ServicesHomeScreenState extends ConsumerState<ServicesHomeScreen> {
   }
 }
 
-class _ServiceCardContent extends StatelessWidget {
-  const _ServiceCardContent({
+class _ServiceListRow extends StatelessWidget {
+  const _ServiceListRow({
     required this.icon,
     required this.title,
     required this.subtitle,
@@ -179,36 +224,41 @@ class _ServiceCardContent extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Card(
+        margin: EdgeInsets.zero,
         child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          child: Row(
             children: [
               Container(
-                width: 48,
-                height: 48,
+                width: 42,
+                height: 42,
                 decoration: BoxDecoration(
                   color: accent.withValues(alpha: .11),
-                  borderRadius: BorderRadius.circular(15),
+                  borderRadius: BorderRadius.circular(12),
                 ),
-                child: Icon(icon, size: 25, color: accent),
+                child: Icon(icon, size: 22, color: accent),
               ),
-              const SizedBox(height: 12),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.titleSmall),
-                  const SizedBox(height: 4),
-                  Text(subtitle,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.bodySmall),
-                ],
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.titleSmall),
+                    const SizedBox(height: 2),
+                    Text(subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodySmall),
+                  ],
+                ),
               ),
+              const SizedBox(width: 8),
+              const Icon(Icons.chevron_right_rounded,
+                  color: AppColors.textSecondary),
             ],
           ),
         ),

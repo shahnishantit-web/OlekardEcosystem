@@ -56,12 +56,18 @@ export function ApiOperationEditor({ initial = {}, onChange }: Props) {
             onChange={e => update({ http_method: e.target.value as typeof HTTP_METHODS[number] })}
             className="w-full rounded border border-gray-300 px-3 py-2 text-sm"
           >
-            <option value="">Select…</option>
+            <option value="">Choose method</option>
             {HTTP_METHODS.map(m => (
               <option key={m} value={m}>{m}</option>
             ))}
           </select>
         </div>
+      </div>
+
+      <div>
+        <label htmlFor="auth-profile" className="block text-sm font-medium text-gray-700 mb-1">Authentication profile</label>
+        <input id="auth-profile" value={(form as Partial<ApiOperationConfig> & { auth_profile?: string }).auth_profile ?? ''} onChange={e => update({ auth_profile: e.target.value } as Partial<ApiOperationConfig>)} placeholder="provider_api_key" className="w-full rounded border border-gray-300 px-3 py-2 text-sm" />
+        <p className="mt-1 text-xs text-gray-500">Use an approved profile identifier. Secret values must remain in the secret manager.</p>
       </div>
 
       <div>
@@ -78,7 +84,7 @@ export function ApiOperationEditor({ initial = {}, onChange }: Props) {
             value={form.base_url ?? ''}
             onChange={e => { update({ base_url: e.target.value }); validateUrl(e.target.value); }}
             onBlur={e => validateUrl(e.target.value)}
-            placeholder="Provider HTTPS endpoint"
+            placeholder="https://api.provider.com"
             className={`flex-1 rounded border px-3 py-2 text-sm ${urlError ? 'border-red-400' : 'border-gray-300'}`}
           />
           {form.base_url?.startsWith('https://') && (
@@ -112,6 +118,9 @@ export function ApiOperationEditor({ initial = {}, onChange }: Props) {
           onChange={e => update({ timeout_ms: parseInt(e.target.value, 10) })}
           className="w-40 rounded border border-gray-300 px-3 py-2 text-sm"
         />
+      </div>
+      <div className="grid gap-4 sm:grid-cols-3">
+        {(['success_status_values', 'pending_status_values', 'failure_status_values'] as const).map(field => <label key={field} className="block text-sm font-medium text-gray-700">{field.replaceAll('_', ' ')}<input value={((form as Partial<ApiOperationConfig> & Record<string, unknown>)[field] as string[] | undefined)?.join(', ') ?? ''} onChange={e => update({ [field]: e.target.value.split(',').map(v => v.trim()).filter(Boolean) } as Partial<ApiOperationConfig>)} className="mt-1 w-full rounded border border-gray-300 px-3 py-2 text-sm font-normal" placeholder="approved, success" /></label>)}
       </div>
     </div>
   );

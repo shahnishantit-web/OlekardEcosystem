@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import '../../../../core/theme/design_tokens.dart';
 import '../../../../shared/widgets/amount_display.dart';
 import '../home_providers.dart';
@@ -34,7 +35,7 @@ class WalletSummaryCard extends ConsumerWidget {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
-                  wallet.currencyCode,
+                  'Available balance',
                   style: AppTypography.label.copyWith(color: Colors.white70),
                 ),
                 // 44dp minimum touch target
@@ -70,27 +71,108 @@ class WalletSummaryCard extends ConsumerWidget {
                 style: AppTypography.amount.copyWith(color: Colors.white),
               ),
             const SizedBox(height: AppSpacing.xs),
-            Text(
-              'Available balance',
-              style: AppTypography.caption.copyWith(color: Colors.white70),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '${wallet.currencyCode} wallet',
+                    style: AppTypography.caption.copyWith(
+                      color: Colors.white70,
+                    ),
+                  ),
+                ),
+                TextButton(
+                  onPressed: () => context.push('/wallet/currencies'),
+                  style: TextButton.styleFrom(
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    minimumSize: const Size(48, 40),
+                  ),
+                  child: const Text('View wallets'),
+                ),
+              ],
             ),
             const SizedBox(height: AppSpacing.xs),
-            Text(
-              'Updated ${_formatTime(wallet.updatedAt)}',
-              style: AppTypography.caption.copyWith(color: Colors.white70),
+            Container(height: 1, color: Colors.white.withValues(alpha: .2)),
+            const SizedBox(height: AppSpacing.sm),
+            Row(
+              children: [
+                _WalletQuickAction(
+                  icon: Icons.add_rounded,
+                  label: 'Add money',
+                  onTap: () => context.push('/add-money'),
+                ),
+                _WalletQuickAction(
+                  icon: Icons.north_east_rounded,
+                  label: 'Send',
+                  onTap: () => context.push('/send'),
+                ),
+                _WalletQuickAction(
+                  icon: Icons.qr_code_2_rounded,
+                  label: 'Pay',
+                  onTap: () => context.push('/services'),
+                ),
+                _WalletQuickAction(
+                  icon: Icons.south_west_rounded,
+                  label: 'Receive',
+                  onTap: () => context.push('/receive'),
+                ),
+              ],
             ),
           ],
         ),
       ),
     );
   }
+}
 
-  String _formatTime(DateTime dt) {
-    final now = DateTime.now();
-    final diff = now.difference(dt);
-    if (diff.inMinutes < 1) return 'just now';
-    if (diff.inMinutes < 60) return '${diff.inMinutes}m ago';
-    if (diff.inHours < 24) return '${diff.inHours}h ago';
-    return '${dt.day}/${dt.month}';
-  }
+class _WalletQuickAction extends StatelessWidget {
+  const _WalletQuickAction({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Expanded(
+        child: Semantics(
+          button: true,
+          label: label,
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(AppRadii.tile),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
+              child: Column(
+                children: [
+                  Container(
+                    width: 38,
+                    height: 38,
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: .14),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(icon, size: 20, color: Colors.white),
+                  ),
+                  const SizedBox(height: AppSpacing.xs),
+                  Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: AppTypography.caption.copyWith(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
 }

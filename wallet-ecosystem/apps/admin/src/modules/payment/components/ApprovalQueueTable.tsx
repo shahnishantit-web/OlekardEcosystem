@@ -7,11 +7,12 @@ import type { ConfigDraft } from '@/lib/api/payment';
 interface Props {
   drafts: ConfigDraft[];
   currentUserId: string;
+  canApprove?: boolean;
   onApprove: (draftId: string, providerId: string, notes?: string) => Promise<void>;
   onDeny: (draftId: string, providerId: string, reason: string) => Promise<void>;
 }
 
-export function ApprovalQueueTable({ drafts, currentUserId, onApprove, onDeny }: Props) {
+export function ApprovalQueueTable({ drafts, currentUserId, canApprove = true, onApprove, onDeny }: Props) {
   const [expandedDraftId, setExpandedDraftId] = useState<string | null>(null);
   const [denyingDraftId, setDenyingDraftId] = useState<string | null>(null);
   const [denyReason, setDenyReason] = useState('');
@@ -69,8 +70,8 @@ export function ApprovalQueueTable({ drafts, currentUserId, onApprove, onDeny }:
                 </button>
                 <button
                   onClick={() => void handleApprove(draft)}
-                  disabled={isSelf}
-                  title={isSelf ? 'Self-approval not permitted' : 'Approve'}
+                  disabled={isSelf || !canApprove}
+                  title={isSelf ? 'Self-approval not permitted' : !canApprove ? 'Approval permission required' : 'Approve'}
                   className="text-xs bg-green-600 text-white px-2 py-1 rounded disabled:opacity-50"
                   aria-label="Approve this change"
                 >
@@ -78,6 +79,7 @@ export function ApprovalQueueTable({ drafts, currentUserId, onApprove, onDeny }:
                 </button>
                 <button
                   onClick={() => setDenyingDraftId(isDenying ? null : draft.id)}
+                  disabled={!canApprove}
                   className="text-xs bg-red-600 text-white px-2 py-1 rounded"
                   aria-label="Deny this change"
                 >
@@ -107,7 +109,7 @@ export function ApprovalQueueTable({ drafts, currentUserId, onApprove, onDeny }:
                 />
                 <button
                   onClick={() => void handleDeny(draft)}
-                  disabled={!denyReason.trim()}
+                  disabled={!denyReason.trim() || !canApprove}
                   className="text-xs bg-red-600 text-white px-2 py-1 rounded disabled:opacity-50"
                   aria-label="Submit denial"
                 >

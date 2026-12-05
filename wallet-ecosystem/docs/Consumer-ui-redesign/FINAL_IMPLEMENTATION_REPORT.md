@@ -1,55 +1,41 @@
-# Consumer Super App Redesign — Implementation Report
+# Consumer App Redesign — Status Report
 
 **Overall status: PARTIAL**
 
-The scoped redesign foundation and selected entry screens were implemented. The requested full-app modernization is not complete; most existing functional screens retain their prior layout and visual verification is limited.
+The latest work brings the core reference journeys closer to the blue/white visual direction and installs the updated debug app on a physical Android phone. It does not yet prove that every one of the 40 reference panels has been matched in the running app.
 
-## Screen implementation summary
+## Implemented
 
-- Reference screens: 40 analyzed and mapped at collage/layout level; source text too small to treat as a business requirement.
-- Existing Consumer screen/route groups: authentication, shell/home, wallet, transactions/receipts, services, events/tickets/invitations, Funeral Assistance, profile/security/devices, notifications, support/disputes.
-- Reference screens redesigned: selected shared foundation and selected Home, Services, sign-in, and Profile surfaces; not all 40.
-- Screens visually inspected in a running build: 1 (sign-in in Edge, built Flutter Web).
-- Screens visually verified with saved image evidence: 0.
-- Screens functionally verified after changes: automated Consumer suite passed; no full authenticated end-to-end journey was run.
-- Pending: majority of feature screens and platform/runtime checks.
-- Blocked/unavailable: native Android runtime verification (no device/emulator detected); iOS build (Windows host); screenshot files (capture tool did not expose a usable save path).
-- Proposed enhancements: biometrics and any other reference-only features not supported by current app contracts are tracked separately.
+- Consumer-local theme foundation and five-tab navigation.
+- Branded Splash and focused authentication: phone/PIN, registration, OTP verification and resend, Forgot PIN, PIN reset, and first-login PIN change.
+- Home dashboard and Services catalogue.
+- Wallet overview with existing currency balances and money actions.
+- Events discovery, event detail, registration/checkout, tickets/QR, invitations.
+- Home upcoming-event cards open their corresponding event detail directly from the loaded event record.
+- Registration confirmation carries available event and result details, distinguishes pending/failure from confirmed success, and offers My Tickets only after confirmed success.
+- Home service shortcuts remain compact while the Services destination is a searchable list catalogue.
+- Community Support case list/detail, contribution history/payment, and receipt flow.
+- Funeral Assistance overview links to existing cases and My Contributions; collection detail omits beneficiary/community progress data absent from the current API and identifies the limitation.
+- Branded full-page loading state alongside existing content skeletons and inline action progress.
+- Profile grouping and Account Details route.
+- Activity list, transaction details and receipt hierarchy.
 
-## Technical summary
+All existing API requests, authorization checks, providers and financial flows remain the source of truth. No API or database changes were added. Admin, Agent, Customer and shared design-system source was not modified.
 
-- Added Consumer-local semantic blue/white theme tokens, service accents, spacing and radius values.
-- Refined Consumer theme surfaces and common control styling without changing shared packages.
-- Changed primary shell destinations to Home, Wallet, Services, Activity, Profile while retaining route names/guards.
-- Restyled the wallet summary; added route-backed Home shortcuts, profile access and a data-backed unread notification badge.
-- Refined service search and tile accents; updated approved sign-in branding; added Profile My Contributions entry and sign-out confirmation.
-- Modified source and test files only within `apps/consumer`. No backend, database, Admin, Agent, Customer or shared design-system modifications were made for this redesign.
-- No new dependencies were added.
+## Verification
 
-## Verification summary
+- 185 Consumer tests passed.
+- `flutter analyze --no-pub` completed with 35 lint/info findings and no compile errors (non-zero command result).
+- Android debug build succeeded and was installed on Samsung SM M325F, Android 13 (`com.olekard.consumer`).
+- No current screenshot was captured or inspected in this pass; the previously stored sign-in image is stale and is not evidence for current visual matching.
+- Android release build remains separately blocked by the known dev-only `integration_test` plugin registration mismatch. iOS could not be built on Windows.
 
-- Flutter analyzer: 0 errors; 38 lint/info/warning findings remain.
-- Consumer tests: 185 passed (`flutter test --no-pub`).
-- Golden tests: 7 passed; goldens regenerated for blue theme.
-- Flutter Web build: passed using the repository's `config/local.web.json`.
-- Android debug APK: passed; `apps/consumer/build/app/outputs/flutter-apk/app-debug.apk` (198,414,874 bytes).
-- Android release APK: failed at `:app:compileReleaseJavaWithJavac`. The source `GeneratedPluginRegistrant.java` registers `integration_test`, while Gradle omits that dev-only plugin from the release classpath. This release-only plugin registration mismatch remains unresolved.
-- iOS: not verified; current host is Windows.
-- End-to-end API journeys: not verified. No real payments or registrations were performed.
+## Remaining
 
-## Visual deliverables
+- Capture and compare current native screens (including 09, 18, 22, 23, 24, 32) with their reference crops using an available handset mirror or emulator UI.
+- Inspect larger text, narrow layouts, keyboard states and data-loaded states on device.
+- Exercise approved read-only authenticated journeys on device; financial state-changing journeys require a sandbox-safe setup.
+- Resolve the Android release plugin registration issue and complete release verification.
+- Triage the 35 analyzer lint/info findings within Consumer scope.
 
-- Reference crops: `design-references/Consumer-app/screens/` (40 files).
-- Before/after/comparison directories: `docs/Consumer-ui-redesign/screenshots/`; no saved app screenshots yet.
-- Screen mapping and design notes: `docs/Consumer-ui-redesign/SCREEN_MAPPING.md`, `REFERENCE_IMAGE_ANALYSIS.md`, `DESIGN_SYSTEM.md`.
-- Visual verification details: `docs/Consumer-ui-redesign/VISUAL_VERIFICATION_REPORT.md`.
-
-## Outstanding work
-
-- Continue the redesign across Wallet/Activity, Events and tickets, Funeral Assistance and contributions, Account, and common states.
-- Capture and inspect actual before/after screenshots at phone viewports; test larger text and accessibility.
-- Run authenticated end-to-end flows for sign-in, wallet, event registration/ticket, contribution, and sign-out.
-- Resolve the Android release plugin-registration mismatch without removing integration-test support or shipping test-only runtime code.
-- Classify and address applicable analyzer findings.
-
-No production deployment was performed or authorized.
+See `IMPLEMENTATION_PROGRESS.md`, `SCREEN_MAPPING.md`, `VISUAL_VERIFICATION_REPORT.md`, and `REGRESSION_TEST_REPORT.md` for details.

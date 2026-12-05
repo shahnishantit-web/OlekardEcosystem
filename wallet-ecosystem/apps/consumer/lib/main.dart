@@ -16,6 +16,15 @@ import 'modules/payment/customer_step_up_service.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  final holdAndroidLaunchSplash = !kIsWeb &&
+      defaultTargetPlatform == TargetPlatform.android &&
+      WidgetsBinding.instance.platformDispatcher.defaultRouteName == '/';
+  if (holdAndroidLaunchSplash) {
+    // Keep Android's branded system splash visible until saved-session
+    // restoration chooses the first real screen. This avoids showing a second
+    // Flutter splash immediately after the native one.
+    WidgetsBinding.instance.deferFirstFrame();
+  }
   const enableWebSemanticsForP26E2e =
       bool.fromEnvironment('P26_E2E_ENABLE_WEB_SEMANTICS');
   if (!kIsWeb && AppFeatures.enableFirebase) {
@@ -87,6 +96,7 @@ class _ConsumerAppState extends ConsumerState<ConsumerApp> {
       }
     });
   }
+
   @override
   Widget build(BuildContext context) {
     final router = ref.watch(routerProvider);

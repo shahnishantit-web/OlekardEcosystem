@@ -202,6 +202,32 @@ export function ReportJobDetailPage({ jobId }: Props) {
           <p role="alert" className="mt-2 text-sm text-error">{error}</p>
         )}
 
+        {isComplete && job.result_data && (
+          <section aria-label="Report result preview" className="mt-6">
+            <h2 className="mb-2 text-sm font-semibold">Generated result preview</h2>
+            <p className="mb-3 text-xs text-text-secondary">
+              Showing the first 20 returned rows. The export contains the generated report data; row count is {job.row_count ?? 0}.
+            </p>
+            {(() => {
+              const rows = Object.values(job.result_data ?? {}).find((value): value is Array<Record<string, unknown>> =>
+                Array.isArray(value) && value.every(item => item !== null && typeof item === 'object' && !Array.isArray(item)),
+              ) ?? [];
+              const preview = rows.slice(0, 20);
+              const firstRow = preview[0];
+              const columns = firstRow ? Object.keys(firstRow) : [];
+              if (columns.length === 0) return <p className="text-sm text-text-secondary">This report completed with no rows.</p>;
+              return (
+                <div className="max-w-full overflow-x-auto rounded border border-ok-border">
+                  <table className="min-w-full text-left text-xs">
+                    <thead><tr>{columns.map(column => <th key={column} className="whitespace-nowrap bg-ok-surface px-3 py-2 font-semibold">{column.replace(/_/g, ' ')}</th>)}</tr></thead>
+                    <tbody>{preview.map((row, index) => <tr key={index} className="border-t border-ok-border">{columns.map(column => <td key={column} className="max-w-72 whitespace-pre-wrap break-words px-3 py-2">{typeof row[column] === 'object' ? JSON.stringify(row[column]) : String(row[column] ?? '—')}</td>)}</tr>)}</tbody>
+                  </table>
+                </div>
+              );
+            })()}
+          </section>
+        )}
+
         <div id="export" style={{ marginTop: '1rem', display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
           <Button
             onClick={() => void handleExport('csv')}

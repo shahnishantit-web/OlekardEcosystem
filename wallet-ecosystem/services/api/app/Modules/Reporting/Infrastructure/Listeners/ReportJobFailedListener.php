@@ -22,11 +22,16 @@ final class ReportJobFailedListener implements ShouldQueue
         $this->onQueue('notifications');
     }
 
-    public function handle(ReportJobFailedEvent $event): void
+    /** Outbox events are dispatched by their stable event-name string as payload arrays. */
+    public function handle(array $event): void
     {
+        $jobId = (string) ($event['job_id'] ?? '');
+        if ($jobId === '') {
+            return;
+        }
         $run = DB::connection('platform')
             ->table('reporting.schedule_runs')
-            ->where('job_id', $event->jobId)
+            ->where('job_id', $jobId)
             ->first();
 
         if ($run === null) {
@@ -36,10 +41,14 @@ final class ReportJobFailedListener implements ShouldQueue
         $schedule = ReportScheduleModel::find($run->schedule_id);
         if ($schedule === null) {
             Log::warning('reporting.notification.schedule_not_found_for_failure', [
-                'job_id'         => $event->jobId,
+                'job_id'         => $jobId,
                 'schedule_run_id' => $run->id,
                 'correlation_id' => $event->correlationId,
             ]);
+            return;
+        }
+
+        if (! $schedule->email_notification_enabled) {
             return;
         }
 
@@ -51,18 +60,18 @@ final class ReportJobFailedListener implements ShouldQueue
             }
 
             $this->notificationService->createFromEvent(new CreateNotificationCommand(
-                sourceEventId:    Uuid::uuid5(Uuid::NAMESPACE_URL, 'report-failed:'.$event->jobId.':'.$userId)->toString(),
+                sourceEventId:    Uuid::uuid5(Uuid::NAMESPACE_URL, 'report-failed:'.$jobId.':'.$userId)->toString(),
                 sourceEventType:  ReportJobFailedEvent::class,
                 notificationType: 'report.job.failed',
                 category:         NotificationCategory::Operational,
                 mandatory:        false,
                 recipientId:      $userId,
                 variables:        [
-                    'report_type'    => $event->reportType,
-                    'failure_reason' => $event->failureReason,
-                    'job_id'         => $event->jobId,
+                    'report_type'    => (string) ($event['report_type'] ?? ''),
+                    'failure_reason' => (string) ($event['failure_reason'] ?? ''),
+                    'job_id'         => $jobId,
                 ],
-                correlationId: $event->correlationId,
+                correlationId: (string) ($event['correlation_id'] ?? ''),
             ));
         }
     }

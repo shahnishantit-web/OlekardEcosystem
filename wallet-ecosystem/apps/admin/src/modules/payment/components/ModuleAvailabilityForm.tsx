@@ -1,99 +1,172 @@
 'use client';
 
-import { useState } from 'react';
-import type { ModuleConfig, UpdateModuleConfigPayload } from '@/lib/api/payment';
+import { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
+import type { ConfigDraft, CreateModuleConfigPayload, ModuleConfig, UpdateModuleConfigPayload } from '@/lib/api/payment';
 
 interface Props {
   modules: ModuleConfig[];
+  pendingDrafts: ConfigDraft[];
+  pendingStatusUnavailable?: boolean;
   readOnly?: boolean;
   onSubmit: (payload: UpdateModuleConfigPayload) => void;
+  onAdd: (payload: CreateModuleConfigPayload) => void;
   submitting?: boolean;
-  approvalPending?: boolean;
 }
 
-export function ModuleAvailabilityForm({ modules, readOnly = false, onSubmit, submitting = false, approvalPending = false }: Props) {
+interface RequestedModule {
+  module_key: string;
+  display_name?: string;
+  is_enabled?: boolean;
+}
+
+function requestedModules(draft: ConfigDraft): RequestedModule[] {
+  const payload = draft.change_payload?.modules;
+  return Array.isArray(payload) ? payload.filter((item): item is RequestedModule =>
+    item !== null && typeof item === 'object' && typeof (item as RequestedModule).module_key === 'string'
+  ) : [];
+}
+
+export function ModuleAvailabilityForm({ modules, pendingDrafts, pendingStatusUnavailable = false, readOnly = false, onSubmit, onAdd, submitting = false }: Props) {
   const [changes, setChanges] = useState<Record<string, { is_enabled?: boolean; display_order?: number }>>({});
+  const safeModules = Array.isArray(modules) ? modules : [];
+  const safeDrafts = Array.isArray(pendingDrafts) ? pendingDrafts : [];
+  const [moduleKey, setModuleKey] = useState('');
+  const [displayName, setDisplayName] = useState('');
+  const [description, setDescription] = useState('');
+  const [enableAfterApproval, setEnableAfterApproval] = useState(false);
 
-  const handleToggle = (moduleKey: string, is_enabled: boolean) => {
-    setChanges((prev) => ({ ...prev, [moduleKey]: { ...prev[moduleKey], is_enabled } }));
-  };
+  const pendingByKey = useMemo(() => {
+    const result = new Map<string, { draft: ConfigDraft; module: RequestedModule }>();
+    for (const draft of safeDrafts) {
+      for (const module of requestedModules(draft)) result.set(module.module_key, { draft, module });
+    }
+    return result;
+  }, [safeDrafts]);
 
-  const handleOrderChange = (moduleKey: string, display_order: number) => {
-    setChanges((prev) => ({ ...prev, [moduleKey]: { ...prev[moduleKey], display_order } }));
-  };
+  const existingKeys = useMemo(() => new Set(safeModules.map((item) => item.module_key)), [safeModules]);
+  const normalizedKey = moduleKey.trim().toLowerCase();
+  const duplicateMessage = normalizedKey && (existingKeys.has(normalizedKey) || pendingByKey.has(normalizedKey))
+    ? pendingByKey.has(normalizedKey)
+      ? 'A request for this module is already awaiting approval.'
+      : 'This module is already configured.'
+    : null;
+
+  useEffect(() => {
+    if (safeDrafts.length > 0) setChanges((previous) => {
+      const next = { ...previous };
+      for (const key of pendingByKey.keys()) delete next[key];
+      return next;
+    });
+  }, [pendingByKey, safeDrafts.length]);
+
+  const handleToggle = (key: string, is_enabled: boolean) => setChanges((prev) => ({ ...prev, [key]: { ...prev[key], is_enabled } }));
+  const handleOrderChange = (key: string, display_order: number) => setChanges((prev) => ({ ...prev, [key]: { ...prev[key], display_order } }));
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const modulesPayload = Object.entries(changes).map(([module_key, change]) => ({ module_key, ...change }));
-    if (modulesPayload.length === 0) return;
-    onSubmit({ modules: modulesPayload });
+    const modulesPayload = Object.entries(changes)
+      .filter(([module_key]) => !pendingByKey.has(module_key))
+      .map(([module_key, change]) => ({ module_key, ...change }));
+    if (!pendingStatusUnavailable && modulesPayload.length > 0) onSubmit({ modules: modulesPayload });
   };
 
-  if (modules.length === 0) {
-    return <p className="text-muted-foreground text-sm">No modules configured.</p>;
-  }
+  const handleAdd = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (pendingStatusUnavailable || duplicateMessage) return;
+    onAdd({ module_key: normalizedKey, display_name: displayName.trim(), ...(description.trim() ? { description: description.trim() } : {}), is_enabled: enableAfterApproval });
+  };
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-4">
-      {approvalPending && (
-        <div className="bg-amber-50 border border-amber-200 rounded p-3 text-sm text-amber-800">
-          Module changes submitted for approval.{' '}
-          <a href="/payments/providers/approvals" className="underline">View approval queue →</a>
+    <div className="space-y-6">
+      {pendingStatusUnavailable && (
+        <div role="alert" className="rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+          Pending approval status is unavailable. Refresh this page before submitting module changes to prevent duplicate requests.
         </div>
       )}
-      <table className="w-full text-sm border-collapse">
-        <thead>
-          <tr className="border-b">
-            <th className="text-left py-2 pr-4">Module</th>
-            <th className="text-left py-2 pr-4">Enabled</th>
-            <th className="text-left py-2 pr-4">Display Order</th>
-          </tr>
-        </thead>
-        <tbody>
-          {modules.map((m) => {
-            const localChange = changes[m.module_key] ?? {};
-            const currentEnabled = localChange.is_enabled ?? m.is_enabled;
-            const currentOrder = localChange.display_order ?? m.display_order;
-            return (
-              <tr key={m.module_key} className="border-b">
-                <td className="py-2 pr-4">
-                  <span className="font-medium">{m.display_name}</span>
-                  <div className="text-xs text-muted-foreground font-mono">{m.module_key}</div>
-                </td>
-                <td className="py-2 pr-4">
-                  <input
-                    type="checkbox"
-                    checked={currentEnabled}
-                    onChange={(e) => handleToggle(m.module_key, e.target.checked)}
-                    disabled={readOnly}
-                    aria-label={`Enable ${m.display_name}`}
-                  />
-                </td>
-                <td className="py-2 pr-4">
-                  <input
-                    type="number"
-                    value={currentOrder}
-                    onChange={(e) => handleOrderChange(m.module_key, parseInt(e.target.value, 10))}
-                    disabled={readOnly}
-                    className="border rounded px-2 py-1 w-20 text-sm"
-                    aria-label={`Display order for ${m.display_name}`}
-                  />
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-      {!readOnly && (
-        <button
-          type="submit"
-          disabled={submitting || Object.keys(changes).length === 0}
-          className="bg-primary text-primary-foreground px-4 py-2 rounded text-sm disabled:opacity-50"
-          aria-label="Submit module config changes for approval"
-        >
-          {submitting ? 'Submitting...' : 'Submit for Approval'}
-        </button>
+
+      <section aria-labelledby="pending-module-title" className="rounded-lg border bg-white">
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b p-4">
+          <div>
+            <h2 id="pending-module-title" className="font-semibold">Module requests awaiting approval</h2>
+            <p className="mt-1 text-xs text-muted-foreground">Pending requests are listed here and cannot be submitted again.</p>
+          </div>
+          <Link href="/payments/providers/approvals" className="text-sm text-primary underline">Open approval queue</Link>
+        </div>
+        {safeDrafts.length === 0 ? (
+          <p className="p-4 text-sm text-muted-foreground">No module requests are awaiting approval.</p>
+        ) : (
+          <ul className="divide-y">
+            {safeDrafts.flatMap((draft) => requestedModules(draft).map((module) => (
+              <li key={`${draft.id}:${module.module_key}`} className="flex flex-wrap items-center justify-between gap-3 p-4">
+                <div>
+                  <p className="font-medium">{module.display_name || module.module_key}</p>
+                  <p className="font-mono text-xs text-muted-foreground">{module.module_key}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">Submitted {new Date(draft.created_at).toLocaleString()}</p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-medium text-amber-900">Pending approval</span>
+                  <span className="text-xs text-muted-foreground">Requested {module.is_enabled ? 'enabled' : 'disabled'}</span>
+                </div>
+              </li>
+            ))) }
+          </ul>
+        )}
+      </section>
+
+      {safeModules.length === 0 ? (
+        <div className="rounded border border-dashed p-6 text-center text-sm text-muted-foreground">
+          No payment modules are configured yet. Add one below to submit it for independent approval.
+        </div>
+      ) : (
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-sm">
+              <thead><tr className="border-b"><th className="py-2 pr-4 text-left">Module</th><th className="py-2 pr-4 text-left">Enabled</th><th className="py-2 pr-4 text-left">Display Order</th></tr></thead>
+              <tbody>
+                {safeModules.map((module) => {
+                  const localChange = changes[module.module_key] ?? {};
+                  const pending = pendingByKey.has(module.module_key);
+                  return (
+                    <tr key={module.module_key} className="border-b">
+                      <td className="py-2 pr-4">
+                        <span className="font-medium">{module.display_name}</span>
+                        <div className="font-mono text-xs text-muted-foreground">{module.module_key}</div>
+                        {module.description && <p className="mt-1 text-xs text-muted-foreground">{module.description}</p>}
+                        {pending && <span className="mt-1 inline-flex rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900">Pending approval</span>}
+                      </td>
+                      <td className="py-2 pr-4"><input type="checkbox" checked={localChange.is_enabled ?? module.is_enabled} onChange={(e) => handleToggle(module.module_key, e.target.checked)} disabled={readOnly || pending || pendingStatusUnavailable} aria-label={`Enable ${module.display_name}`} /></td>
+                      <td className="py-2 pr-4"><input type="number" min={0} value={localChange.display_order ?? module.display_order} onChange={(e) => handleOrderChange(module.module_key, Number.parseInt(e.target.value, 10) || 0)} disabled={readOnly || pending || pendingStatusUnavailable} className="w-20 rounded border px-2 py-1 text-sm" aria-label={`Display order for ${module.display_name}`} /></td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          {!readOnly && <button type="submit" disabled={submitting || pendingStatusUnavailable || Object.keys(changes).length === 0} className="rounded bg-primary px-4 py-2 text-sm text-primary-foreground disabled:opacity-50">{submitting ? 'Submitting…' : 'Submit changes for approval'}</button>}
+        </form>
       )}
-    </form>
+
+      {!readOnly && (
+        <form onSubmit={handleAdd} className="space-y-3 rounded-lg border p-4">
+          <div><h2 className="font-semibold">Add payment module</h2><p className="text-xs text-muted-foreground">The module is added only after a different authorised approver approves it.</p></div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="flex flex-col gap-1 text-sm">Module key
+              <input required pattern="[a-z][a-z0-9_]*" maxLength={100} value={moduleKey} onChange={(e) => setModuleKey(e.target.value.toLowerCase())} placeholder="funeral_contribution" className="rounded border px-3 py-2 font-mono" disabled={pendingStatusUnavailable} />
+              <span className="text-xs text-muted-foreground">Lowercase letters, numbers and underscores; start with a letter.</span>
+              {duplicateMessage && <span role="alert" className="text-xs text-destructive">{duplicateMessage}</span>}
+            </label>
+            <label className="flex flex-col gap-1 text-sm">Display name
+              <input required maxLength={128} value={displayName} onChange={(e) => setDisplayName(e.target.value)} className="rounded border px-3 py-2" disabled={pendingStatusUnavailable} />
+            </label>
+          </div>
+          <label className="flex flex-col gap-1 text-sm">Description <span className="text-xs text-muted-foreground">Optional</span>
+            <textarea maxLength={2000} value={description} onChange={(e) => setDescription(e.target.value)} rows={2} className="rounded border px-3 py-2" disabled={pendingStatusUnavailable} />
+          </label>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={enableAfterApproval} onChange={(e) => setEnableAfterApproval(e.target.checked)} disabled={pendingStatusUnavailable} />Enable after approval</label>
+          <button type="submit" disabled={submitting || pendingStatusUnavailable || !!duplicateMessage || !moduleKey.trim() || !displayName.trim()} className="rounded bg-primary px-4 py-2 text-sm text-primary-foreground disabled:opacity-50">{submitting ? 'Submitting…' : 'Submit new module for approval'}</button>
+        </form>
+      )}
+    </div>
   );
 }

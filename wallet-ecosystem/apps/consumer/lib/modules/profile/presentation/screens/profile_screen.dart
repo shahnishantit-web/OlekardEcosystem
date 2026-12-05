@@ -3,9 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../profile_providers.dart';
 import '../../../../core/theme/design_tokens.dart';
-import '../../../../modules/auth/presentation/auth_providers.dart';
 import '../../../../shared/widgets/error_view.dart';
 import '../../../../shared/widgets/loading_shimmer.dart';
+import '../../../../shared/widgets/consumer_back_button.dart';
 
 class ProfileScreen extends ConsumerWidget {
   const ProfileScreen({super.key});
@@ -15,7 +15,10 @@ class ProfileScreen extends ConsumerWidget {
     final profileAsync = ref.watch(profileProvider);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Profile')),
+      appBar: AppBar(
+        leading: const ConsumerBackButton(fallbackLocation: '/home'),
+        title: const Text('Profile'),
+      ),
       body: profileAsync.when(
         loading: () => const Padding(
           padding: EdgeInsets.all(AppSpacing.lg),
@@ -25,110 +28,129 @@ class ProfileScreen extends ConsumerWidget {
             message: e.toString(),
             onRetry: () => ref.invalidate(profileProvider)),
         data: (profile) => SingleChildScrollView(
-          padding: const EdgeInsets.all(AppSpacing.lg),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Center(
-                child: CircleAvatar(
-                  radius: 48,
-                  backgroundImage: profile.avatarUrl != null
-                      ? NetworkImage(profile.avatarUrl!)
-                      : null,
-                  child: profile.avatarUrl == null
-                      ? Text(
-                          profile.fullName.trim().isEmpty
-                              ? '?'
-                              : profile.fullName
-                                  .trim()
-                                  .substring(0, 1)
-                                  .toUpperCase(),
-                          style: const TextStyle(fontSize: 32),
-                        )
-                      : null,
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Row(
+                    children: [
+                      CircleAvatar(
+                        radius: 34,
+                        backgroundColor: AppColors.primaryLight,
+                        backgroundImage: profile.avatarUrl != null
+                            ? NetworkImage(profile.avatarUrl!)
+                            : null,
+                        child: profile.avatarUrl == null
+                            ? Text(
+                                profile.fullName.trim().isEmpty
+                                    ? '?'
+                                    : profile.fullName
+                                        .trim()
+                                        .substring(0, 1)
+                                        .toUpperCase(),
+                                style: AppTypography.title
+                                    .copyWith(color: AppColors.primary),
+                              )
+                            : null,
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              profile.fullName.trim().isEmpty
+                                  ? 'OleKard customer'
+                                  : profile.fullName,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.titleLarge,
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              profile.phoneNumber ?? profile.email,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                            const SizedBox(height: 8),
+                            _KycStatusChip(status: profile.kycStatus),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
-              const SizedBox(height: AppSpacing.md),
-              Center(
-                child: Text(profile.fullName, style: AppTypography.headline),
-              ),
-              Center(
-                child: Text(
-                    profile.email.isEmpty ? 'Email not set' : profile.email,
-                    style: AppTypography.caption),
-              ),
-              const SizedBox(height: AppSpacing.lg),
-              _InfoRow('Phone', profile.phoneNumber ?? '—'),
-              _InfoRow('KYC Status', profile.kycStatus.toUpperCase()),
-              _InfoRow(
-                'Member since',
-                profile.createdAt.toLocal().toString().substring(0, 10),
-              ),
-              const SizedBox(height: AppSpacing.lg),
-              Card(
-                child: ListTile(
-                  contentPadding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
-                  leading: Container(
-                    width: 44,
-                    height: 44,
-                    decoration: BoxDecoration(
-                      color: AppColors.primaryLight,
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: const Icon(Icons.confirmation_number_outlined,
-                        color: AppColors.primary),
-                  ),
-                  title: const Text('My Event Tickets'),
-                  subtitle: const Text('View your event passes'),
-                  trailing: const Icon(Icons.chevron_right_rounded),
+              const SizedBox(height: 22),
+              const _ProfileSectionTitle('Your account'),
+              const SizedBox(height: 8),
+              _ProfileMenuGroup(children: [
+                _ProfileMenuTile(
+                  icon: Icons.person_outline_rounded,
+                  title: 'Account details',
+                  subtitle: 'Personal information and verification',
+                  onTap: () => context.push('/profile/details'),
+                ),
+                _ProfileMenuTile(
+                  icon: Icons.confirmation_number_outlined,
+                  title: 'My Event Tickets',
+                  subtitle: 'Tickets and invitations',
                   onTap: () => context.push('/events/tickets'),
                 ),
-              ),
-              const SizedBox(height: AppSpacing.sm),
-              Card(
-                child: ListTile(
-                  contentPadding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
-                  leading: Container(
-                    width: 44,
-                    height: 44,
-                    decoration: BoxDecoration(
-                      color: AppColors.funeralAccent.withValues(alpha: .10),
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: const Icon(Icons.volunteer_activism_outlined,
-                        color: AppColors.funeralAccent),
-                  ),
-                  title: const Text('My Contributions'),
-                  subtitle: const Text('Community support history'),
-                  trailing: const Icon(Icons.chevron_right_rounded),
+                _ProfileMenuTile(
+                  icon: Icons.volunteer_activism_outlined,
+                  title: 'My Contributions',
+                  subtitle: 'Community support history',
+                  accent: AppColors.funeralAccent,
                   onTap: () => context.push('/services/funeral/contributions'),
                 ),
-              ),
-              const SizedBox(height: AppSpacing.lg),
-              OutlinedButton(
-                onPressed: () => context.push('/profile/edit'),
-                child: const Text('Edit Profile'),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              OutlinedButton(
-                onPressed: () => context.push('/security'),
-                child: const Text('Security Settings'),
-              ),
-              const SizedBox(height: AppSpacing.md),
+              ]),
+              const SizedBox(height: 20),
+              const _ProfileSectionTitle('Preferences and security'),
+              const SizedBox(height: 8),
+              _ProfileMenuGroup(children: [
+                _ProfileMenuTile(
+                  icon: Icons.notifications_none_rounded,
+                  title: 'Notifications',
+                  subtitle: 'View your messages and updates',
+                  onTap: () => context.push('/home/notifications'),
+                ),
+                _ProfileMenuTile(
+                  icon: Icons.shield_outlined,
+                  title: 'Security & PIN',
+                  subtitle: 'PIN, devices and account security',
+                  onTap: () => context.push('/security'),
+                ),
+                _ProfileMenuTile(
+                  icon: Icons.event_note_outlined,
+                  title: 'Event team workspace',
+                  subtitle: 'Manage events with your assigned role',
+                  onTap: () => context.push('/events/operations/login'),
+                ),
+              ]),
+              const SizedBox(height: 20),
+              const _ProfileSectionTitle('Help'),
+              const SizedBox(height: 8),
+              _ProfileMenuGroup(children: [
+                _ProfileMenuTile(
+                  icon: Icons.support_agent_outlined,
+                  title: 'Help and support',
+                  subtitle: 'Get assistance with your account',
+                  onTap: () => context.push('/support'),
+                ),
+              ]),
+              const SizedBox(height: 20),
               OutlinedButton.icon(
-                onPressed: () => context.push('/events/operations/login'),
-                icon: const Icon(Icons.event_note_outlined),
-                label: const Text('Event team workspace'),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              OutlinedButton.icon(
-                onPressed: () => _confirmSignOut(context, ref),
+                onPressed: () => context.push('/profile/sign-out'),
                 icon: const Icon(Icons.logout_rounded, color: AppColors.error),
                 label: const Text('Sign out',
                     style: TextStyle(color: AppColors.error)),
                 style: OutlinedButton.styleFrom(
+                  minimumSize: const Size.fromHeight(52),
                   side: const BorderSide(color: AppColors.error),
                 ),
               ),
@@ -140,42 +162,107 @@ class ProfileScreen extends ConsumerWidget {
   }
 }
 
-class _InfoRow extends StatelessWidget {
-  final String label;
-  final String value;
-  const _InfoRow(this.label, this.value);
+class _ProfileSectionTitle extends StatelessWidget {
+  const _ProfileSectionTitle(this.title);
+  final String title;
 
   @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
-        child:
-            Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-          Text(label, style: AppTypography.label),
-          Text(value, style: AppTypography.body),
-        ]),
+  Widget build(BuildContext context) => Text(
+        title,
+        style: Theme.of(context).textTheme.titleMedium,
       );
 }
 
-Future<void> _confirmSignOut(BuildContext context, WidgetRef ref) async {
-  final confirmed = await showDialog<bool>(
-    context: context,
-    builder: (context) => AlertDialog(
-      icon: const Icon(Icons.logout_rounded, color: AppColors.error),
-      title: const Text('Sign out?'),
-      content: const Text(
-          'You will need your phone number and PIN to sign in again.'),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(false),
-          child: const Text('Cancel'),
+class _ProfileMenuGroup extends StatelessWidget {
+  const _ProfileMenuGroup({required this.children});
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => Card(
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          children: [
+            for (var index = 0; index < children.length; index++) ...[
+              children[index],
+              if (index != children.length - 1)
+                const Divider(height: 1, indent: 58),
+            ],
+          ],
         ),
-        FilledButton(
-          style: FilledButton.styleFrom(backgroundColor: AppColors.error),
-          onPressed: () => Navigator.of(context).pop(true),
-          child: const Text('Sign out'),
+      );
+}
+
+class _ProfileMenuTile extends StatelessWidget {
+  const _ProfileMenuTile({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+    this.accent = AppColors.primary,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+  final Color accent;
+
+  @override
+  Widget build(BuildContext context) => ListTile(
+        minTileHeight: 68,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 3),
+        leading: Container(
+          width: 40,
+          height: 40,
+          decoration: BoxDecoration(
+            color: accent.withValues(alpha: .10),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Icon(icon, color: accent, size: 21),
         ),
-      ],
-    ),
-  );
-  if (confirmed == true) await ref.read(authProvider.notifier).logout();
+        title: Text(title),
+        subtitle: Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
+        trailing: const Icon(Icons.chevron_right_rounded),
+        onTap: onTap,
+      );
+}
+
+class _KycStatusChip extends StatelessWidget {
+  const _KycStatusChip({required this.status});
+  final String status;
+
+  @override
+  Widget build(BuildContext context) {
+    final normalized = status.toLowerCase();
+    final verified = normalized == 'approved' || normalized == 'verified';
+    final color = verified ? AppColors.success : AppColors.warning;
+    final label = switch (normalized) {
+      'approved' || 'verified' => 'Verified',
+      'pending' || 'submitted' || 'under_review' => 'Pending review',
+      'rejected' => 'Action required',
+      _ => 'Not verified',
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      decoration: BoxDecoration(
+        color: (verified ? AppColors.successBg : AppColors.warningBg),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(verified ? Icons.verified_rounded : Icons.info_outline_rounded,
+              size: 14, color: color),
+          const SizedBox(width: 4),
+          Text(
+            label,
+            style: Theme.of(context)
+                .textTheme
+                .labelSmall
+                ?.copyWith(color: color, fontWeight: FontWeight.w600),
+          ),
+        ],
+      ),
+    );
+  }
 }

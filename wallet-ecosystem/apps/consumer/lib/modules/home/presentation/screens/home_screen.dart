@@ -2,11 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../home_providers.dart';
+import '../../../auth/presentation/auth_providers.dart';
 import '../../../../core/theme/design_tokens.dart';
 import '../../../../shared/widgets/error_view.dart';
 import '../../../../shared/widgets/loading_shimmer.dart';
 import '../../../../shared/widgets/transaction_list_tile.dart';
 import '../../../events/presentation/widgets/event_image.dart';
+import '../../../events/presentation/screens/customer_event_catalogue_screen.dart';
 import '../widgets/wallet_summary_card.dart';
 
 class HomeScreen extends ConsumerWidget {
@@ -15,6 +17,14 @@ class HomeScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final summaryAsync = ref.watch(homeSummaryProvider);
+    final customer = ref.watch(authProvider).customer;
+    final firstName = customer?.firstName.trim() ?? '';
+    final hour = DateTime.now().hour;
+    final greeting = hour < 12
+        ? 'Good morning'
+        : hour < 17
+            ? 'Good afternoon'
+            : 'Good evening';
     return Scaffold(
       appBar: AppBar(
         title: Image.asset('assets/branding/olekard-logo.png',
@@ -35,16 +45,6 @@ class HomeScreen extends ConsumerWidget {
               }),
               onPressed: () => context.push('/home/notifications'),
               tooltip: 'Notifications'),
-          IconButton(
-            tooltip: 'Profile',
-            onPressed: () => context.go('/profile'),
-            icon: const CircleAvatar(
-              radius: 15,
-              backgroundColor: AppColors.primaryLight,
-              child: Icon(Icons.person_outline_rounded,
-                  size: 19, color: AppColors.primary),
-            ),
-          ),
           const SizedBox(width: 4),
         ],
       ),
@@ -60,45 +60,56 @@ class HomeScreen extends ConsumerWidget {
           data: (summary) => ListView(
             padding: const EdgeInsets.fromLTRB(20, 4, 20, 28),
             children: [
-              Text(
-                  summary.primaryWallet == null
-                      ? 'Welcome to OleKard'
-                      : 'Your wallet',
-                  style: Theme.of(context).textTheme.headlineSmall),
-              const SizedBox(height: 5),
-              Text(
-                  summary.primaryWallet == null
-                      ? 'Your account and community services in one place.'
-                      : 'A clear view of your money and activity.',
-                  style: Theme.of(context)
-                      .textTheme
-                      .bodyMedium
-                      ?.copyWith(color: AppColors.textSecondary)),
+              Row(
+                children: [
+                  InkWell(
+                    onTap: () => context.go('/profile'),
+                    customBorder: const CircleBorder(),
+                    child: CircleAvatar(
+                      radius: 23,
+                      backgroundColor: AppColors.primaryLight,
+                      child: Text(
+                        firstName.isEmpty
+                            ? 'O'
+                            : firstName.substring(0, 1).toUpperCase(),
+                        style:
+                            Theme.of(context).textTheme.titleMedium?.copyWith(
+                                  color: AppColors.primary,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '$greeting,',
+                          style:
+                              Theme.of(context).textTheme.bodySmall?.copyWith(
+                                    color: AppColors.textSecondary,
+                                  ),
+                        ),
+                        Text(
+                          firstName.isEmpty ? 'Welcome to OleKard' : firstName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context)
+                              .textTheme
+                              .titleLarge
+                              ?.copyWith(fontWeight: FontWeight.w700),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
               const SizedBox(height: 18),
               if (summary.primaryWallet case final wallet?) ...[
                 WalletSummaryCard(wallet: wallet),
                 const SizedBox(height: 24),
-                Text('Quick actions',
-                    style: Theme.of(context).textTheme.titleLarge),
-                const SizedBox(height: 12),
-                Row(children: [
-                  _Shortcut(
-                      icon: Icons.add_rounded,
-                      label: 'Add money',
-                      onTap: () => context.push('/add-money')),
-                  _Shortcut(
-                      icon: Icons.north_east_rounded,
-                      label: 'Send',
-                      onTap: () => context.push('/send')),
-                  _Shortcut(
-                      icon: Icons.south_west_rounded,
-                      label: 'Withdraw',
-                      onTap: () => context.push('/withdraw')),
-                  _Shortcut(
-                      icon: Icons.qr_code_2_rounded,
-                      label: 'Receive',
-                      onTap: () => context.push('/receive')),
-                ]),
               ] else ...[
                 _WalletSetupCard(walletPending: summary.walletPending),
               ],
@@ -112,47 +123,41 @@ class HomeScreen extends ConsumerWidget {
                     child: const Text('View all')),
               ]),
               const SizedBox(height: 8),
-              LayoutBuilder(builder: (context, constraints) {
-                final compact = constraints.maxWidth < 360;
-                return GridView.count(
-                  crossAxisCount: 2,
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  mainAxisSpacing: 10,
-                  crossAxisSpacing: 10,
-                  childAspectRatio: compact ? 2.45 : 2.75,
-                  children: [
-                    _HomeServiceCard(
-                      title: 'Events',
-                      subtitle: 'Discover and book',
-                      icon: Icons.event_available_rounded,
-                      accent: const Color(0xFF7C3AED),
-                      onTap: () => context.go('/events/catalogue'),
-                    ),
-                    _HomeServiceCard(
-                      title: 'Funeral Assistance',
-                      subtitle: 'Support your community',
-                      icon: Icons.volunteer_activism_rounded,
-                      accent: const Color(0xFF15803D),
-                      onTap: () => context.push('/services/funeral'),
-                    ),
-                    _HomeServiceCard(
-                      title: 'My Event Tickets',
-                      subtitle: 'Your event passes',
-                      icon: Icons.confirmation_number_outlined,
-                      accent: const Color(0xFF1D4ED8),
-                      onTap: () => context.push('/events/tickets'),
-                    ),
-                    _HomeServiceCard(
-                      title: 'Wallet',
-                      subtitle: 'Balances and activity',
-                      icon: Icons.account_balance_wallet_outlined,
-                      accent: const Color(0xFF0F766E),
-                      onTap: () => context.go('/wallet'),
-                    ),
-                  ],
-                );
-              }),
+              GridView.count(
+                crossAxisCount: 4,
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                mainAxisSpacing: 4,
+                crossAxisSpacing: 4,
+                childAspectRatio: .82,
+                children: [
+                  _HomeServiceCard(
+                    title: 'Events',
+                    icon: Icons.event_available_rounded,
+                    accent: const Color(0xFF7C3AED),
+                    onTap: () => context.go('/events/catalogue'),
+                  ),
+                  _HomeServiceCard(
+                    title: 'Funeral Assistance',
+                    icon: Icons.volunteer_activism_rounded,
+                    accent: const Color(0xFF15803D),
+                    onTap: () => context.push('/services/funeral'),
+                  ),
+                  _HomeServiceCard(
+                    title: 'Community Support',
+                    icon: Icons.volunteer_activism_outlined,
+                    accent: AppColors.communityAccent,
+                    onTap: () =>
+                        context.push('/services/funeral/contributions'),
+                  ),
+                  _HomeServiceCard(
+                    title: 'More',
+                    icon: Icons.grid_view_rounded,
+                    accent: AppColors.shoppingAccent,
+                    onTap: () => context.go('/services'),
+                  ),
+                ],
+              ),
               const SizedBox(height: 20),
               Consumer(builder: (context, eventRef, _) {
                 final eventsAsync = eventRef.watch(homeUpcomingEventsProvider);
@@ -187,15 +192,35 @@ class HomeScreen extends ConsumerWidget {
                               onTap: () => context.go('/events/catalogue'),
                             )
                           : SizedBox(
-                              height: 112,
+                              height: (246 +
+                                      ((MediaQuery.textScalerOf(context)
+                                                      .scale(14) -
+                                                  14) *
+                                              8)
+                                          .clamp(0, 96))
+                                  .toDouble(),
                               child: ListView.separated(
                                 scrollDirection: Axis.horizontal,
                                 itemCount: events.length,
                                 separatorBuilder: (_, __) =>
                                     const SizedBox(width: 10),
                                 itemBuilder: (context, index) => SizedBox(
-                                  width: 300,
-                                  child: _HomeEventCard(event: events[index]),
+                                  width: MediaQuery.sizeOf(context).width < 380
+                                      ? MediaQuery.sizeOf(context).width - 80
+                                      : 270,
+                                  child: _HomeEventCard(
+                                    event: events[index],
+                                    onTap: () => Navigator.of(context).push(
+                                      MaterialPageRoute<void>(
+                                        builder: (_) =>
+                                            CustomerEventDetailsScreen(
+                                          event: events[index],
+                                          dio: eventRef.read(
+                                              customerEventCatalogueDioProvider),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
@@ -237,54 +262,46 @@ class HomeScreen extends ConsumerWidget {
 class _HomeServiceCard extends StatelessWidget {
   const _HomeServiceCard({
     required this.title,
-    required this.subtitle,
     required this.icon,
     required this.accent,
     required this.onTap,
   });
 
   final String title;
-  final String subtitle;
   final IconData icon;
   final Color accent;
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => Card(
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(18),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            child: Row(children: [
+  Widget build(BuildContext context) => InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(AppRadii.tile),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
               Container(
-                width: 40,
-                height: 40,
+                width: 42,
+                height: 42,
                 decoration: BoxDecoration(
-                  color: accent.withValues(alpha: .10),
-                  borderRadius: BorderRadius.circular(13),
+                  color: accent.withValues(alpha: .11),
+                  borderRadius: BorderRadius.circular(14),
                 ),
-                child: Icon(icon, color: accent, size: 21),
+                child: Icon(icon, color: accent, size: 22),
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Text(title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.labelLarge),
-                    const SizedBox(height: 2),
-                    Text(subtitle,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.bodySmall),
-                  ],
-                ),
+              const SizedBox(height: 6),
+              Text(
+                title,
+                maxLines: 2,
+                textAlign: TextAlign.center,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textPrimary,
+                    ),
               ),
-            ]),
+            ],
           ),
         ),
       );
@@ -340,41 +357,6 @@ class _WalletSetupCard extends StatelessWidget {
             ),
           ],
         ),
-      );
-}
-
-class _Shortcut extends StatelessWidget {
-  const _Shortcut(
-      {required this.icon, required this.label, required this.onTap});
-  final IconData icon;
-  final String label;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => Expanded(
-        child: Semantics(
-            button: true,
-            label: label,
-            child: InkWell(
-              onTap: onTap,
-              borderRadius: BorderRadius.circular(16),
-              child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  child: Column(children: [
-                    Container(
-                        width: 52,
-                        height: 52,
-                        decoration: const BoxDecoration(
-                            color: AppColors.secondary, shape: BoxShape.circle),
-                        child: Icon(icon, color: AppColors.primary, size: 24)),
-                    const SizedBox(height: 8),
-                    Text(label,
-                        style: AppTypography.caption.copyWith(
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.textSecondary),
-                        textAlign: TextAlign.center),
-                  ])),
-            )),
       );
 }
 
@@ -458,8 +440,9 @@ class _FeatureLink extends StatelessWidget {
 }
 
 class _HomeEventCard extends StatelessWidget {
-  const _HomeEventCard({required this.event});
+  const _HomeEventCard({required this.event, required this.onTap});
   final Map<String, dynamic> event;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -473,65 +456,66 @@ class _HomeEventCard extends StatelessWidget {
       margin: EdgeInsets.zero,
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: () => context.go('/events/catalogue'),
-        child: Padding(
-          padding: const EdgeInsets.all(10),
-          child: Row(
-            children: [
-              EventImage(
-                imageUrl: event['image_url']?.toString(),
-                eventId: event['id']?.toString(),
-                eventCategory: event['event_category']?.toString(),
-                width: 72,
-                height: 72,
-                label: 'Event image',
-                iconSize: 24,
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(event['title']?.toString() ?? 'Event',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.titleSmall),
-                    if (start != null)
-                      Text(_homeEventDate(start),
-                          style:
-                              Theme.of(context).textTheme.bodySmall?.copyWith(
-                                    color: AppColors.textSecondary,
-                                  )),
-                    if (city.isNotEmpty || venue.isNotEmpty)
-                      Text(
-                          city.isEmpty
-                              ? venue
-                              : venue.isEmpty
-                                  ? city
-                                  : '$venue · $city',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style:
-                              Theme.of(context).textTheme.bodySmall?.copyWith(
-                                    color: AppColors.textSecondary,
-                                  )),
+        onTap: onTap,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            EventImage(
+              imageUrl: event['image_url']?.toString(),
+              eventId: event['id']?.toString(),
+              eventCategory: event['event_category']?.toString(),
+              width: double.infinity,
+              height: 142,
+              label: 'Artwork for ${event['title'] ?? 'event'}',
+              iconSize: 24,
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 10, 12, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    event['title']?.toString() ?? 'Event',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
+                  const SizedBox(height: 4),
+                  if (start != null)
                     Text(
-                        opensLater
-                            ? 'Booking opens ${_homeEventDate(salesStart)}'
-                            : _homeEventPrice(event),
-                        style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                              color: AppColors.primary,
-                              fontWeight: FontWeight.w700,
-                            ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis),
-                  ],
-                ),
+                      _homeEventDate(start),
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            color: AppColors.textSecondary,
+                          ),
+                    ),
+                  if (city.isNotEmpty || venue.isNotEmpty)
+                    Text(
+                      [venue, city]
+                          .where((part) => part.trim().isNotEmpty)
+                          .join(' · '),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            color: AppColors.textSecondary,
+                          ),
+                    ),
+                  const SizedBox(height: 3),
+                  Text(
+                    opensLater
+                        ? 'Booking opens ${_homeEventDate(salesStart)}'
+                        : _homeEventPrice(event),
+                    style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                          color: AppColors.primary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
               ),
-              const Icon(Icons.chevron_right_rounded,
-                  color: AppColors.textSecondary),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );

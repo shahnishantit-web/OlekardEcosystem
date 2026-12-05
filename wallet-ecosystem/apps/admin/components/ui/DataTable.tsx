@@ -15,7 +15,7 @@ export interface SortState {
 
 interface DataTableProps<T> {
   columns: DataColumn<T>[];
-  data: T[];
+  data?: T[] | null;
   caption?: string;
   emptyMessage?: string;
   getRowKey: (row: T) => string;
@@ -59,6 +59,10 @@ export function DataTable<T>({
   onSort,
   onRowClick,
 }: DataTableProps<T>) {
+  // A successful empty result is valid. Be defensive here as well because API
+  // versions may omit the collection field instead of returning an empty list.
+  const rows = Array.isArray(data) ? data : [];
+
   return (
     <div className="overflow-x-auto rounded-[11px] border border-ok-card-border">
       <table className="w-full text-sm text-left border-collapse">
@@ -102,7 +106,7 @@ export function DataTable<T>({
             Array.from({ length: skeletonRows }).map((_, i) => (
               <SkeletonRow key={i} cols={columns.length} />
             ))
-          ) : data.length === 0 ? (
+          ) : rows.length === 0 ? (
             <tr>
               <td
                 colSpan={columns.length}
@@ -112,7 +116,7 @@ export function DataTable<T>({
               </td>
             </tr>
           ) : (
-            data.map((row) => (
+            rows.map((row) => (
               <tr
                 key={getRowKey(row)}
                 className={[

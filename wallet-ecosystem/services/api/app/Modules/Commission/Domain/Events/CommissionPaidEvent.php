@@ -38,6 +38,8 @@ final class CommissionPaidEvent extends BaseIntegrationEvent
             'amount'         => $this->amount,
             'currency_code'  => $this->currencyCode,
             'journal_id'     => $this->journalId,
+            'correlation_id' => $this->correlationId(),
+            'actor_id'       => $this->actorId(),
         ];
     }
 }

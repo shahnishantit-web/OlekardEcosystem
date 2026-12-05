@@ -10,6 +10,7 @@ use App\Modules\Kyc\Domain\Contracts\KycDocumentStorageContract;
 use App\Modules\Kyc\Domain\Contracts\KycVerificationProvider;
 use App\Modules\Kyc\Infrastructure\Persistence\EloquentKycCaseRepository;
 use App\Modules\Kyc\Infrastructure\Providers\NullKycVerificationProvider;
+use App\Modules\Kyc\Infrastructure\Providers\DemoKycVerificationProvider;
 use App\Modules\Kyc\Infrastructure\Storage\LaravelDiskKycDocumentStorage;
 use App\Modules\Platform\Domain\Contracts\ConfigurationServiceInterface;
 use Illuminate\Console\Scheduling\Schedule;
@@ -31,6 +32,10 @@ final class KycServiceProvider extends ServiceProvider
             /** @var ConfigurationServiceInterface $config */
             $config       = $app->make(ConfigurationServiceInterface::class);
             $providerName = $config->getOrDefault('kyc.provider', null);
+
+            if ($providerName === 'demo') {
+                return $app->make(DemoKycVerificationProvider::class);
+            }
 
             if ($providerName === null || $providerName === '') {
                 return $app->make(NullKycVerificationProvider::class);

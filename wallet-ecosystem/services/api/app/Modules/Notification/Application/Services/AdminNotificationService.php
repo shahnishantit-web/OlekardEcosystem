@@ -115,7 +115,10 @@ final class AdminNotificationService
                 'notification_id' => $notification?->id,
                 'recipient' => $notification?->recipient_label ?? $notification?->recipient_id ?? 'Not linked to an account',
                 'channel' => $d->channel->value,
-                'event' => $notification?->notification_type ?? $notification?->source_event_type,
+                // The delivery log's event column describes the action that
+                // triggered the message; notification_type remains available
+                // through the notification metadata/template fields.
+                'event' => $notification?->source_event_type ?? $notification?->notification_type,
                 'correlation_id' => $notification?->correlation_id,
                 'status' => $d->status->value,
                 'timestamp' => $d->created_at?->toIso8601String(),

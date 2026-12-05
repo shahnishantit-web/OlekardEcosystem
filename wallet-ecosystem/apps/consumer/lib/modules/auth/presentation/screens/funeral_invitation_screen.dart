@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 
 import '../../../../core/di/providers.dart';
 import '../../../../core/security/secure_storage_service.dart';
+import '../../../../shared/widgets/consumer_back_button.dart';
 
 class FuneralInvitationScreen extends ConsumerStatefulWidget {
   const FuneralInvitationScreen({super.key, required this.token});
@@ -99,7 +100,10 @@ class _FuneralInvitationScreenState
     final tokenExists = widget.token?.isNotEmpty == true;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Join a funeral assistance household')),
+      appBar: AppBar(
+        leading: const ConsumerBackButton(fallbackLocation: '/login'),
+        title: const Text('Join a funeral assistance household'),
+      ),
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(

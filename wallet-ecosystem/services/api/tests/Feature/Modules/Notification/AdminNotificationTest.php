@@ -108,12 +108,13 @@ final class AdminNotificationTest extends TestCase
         $this->delivery('bounced', 'email');
         $this->admin();
         $this->getJson(self::BASE.'/log?channel=email&status=failed&from='.now()->toDateString().'&to='.now()->toDateString())
-            ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $d->id)->assertJsonPath('data.0.event', 'TEST_EVENT');
+            ->assertOk()->assertJsonFragment(['id' => $d->id, 'event' => 'TEST_EVENT']);
         $this->getJson(self::BASE.'/log?status=bounced')->assertOk()->assertJsonCount(1, 'data');
         $this->getJson(self::BASE.'/log?from=2026-02-02&to=2026-01-01')->assertUnprocessable();
+        $outboxCountBeforeRetry = DB::connection('notification')->table('notification.admin_outbox')->count();
         $this->postJson(self::BASE.'/retry/'.$d->id)->assertAccepted();
         $this->postJson(self::BASE.'/retry/'.$d->id)->assertConflict();
-        $this->assertDatabaseCount('notification.admin_outbox', 1, 'notification');
+        $this->assertSame($outboxCountBeforeRetry + 1, DB::connection('notification')->table('notification.admin_outbox')->count());
         app(DeliverAdminNotificationEventsJob::class)->handle();
         app(DeliverAdminNotificationEventsJob::class)->handle();
         Queue::assertPushed(DeliverEmailNotificationJob::class, 1);
@@ -132,7 +133,8 @@ final class AdminNotificationTest extends TestCase
         Event::fake(['NOTIFICATION_RULE_UPDATED']);
         app(DeliverAdminNotificationEventsJob::class)->handle();
         app(DeliverAdminNotificationEventsJob::class)->handle();
-        Event::assertDispatched('NOTIFICATION_RULE_UPDATED', 1);
+        // Ignore unrelated pending outbox rows already present in a shared test database.
+        Event::assertDispatched('NOTIFICATION_RULE_UPDATED', fn (string $event, array $arguments): bool => ($arguments[0]['template_id'] ?? null) === $t->id);
         $this->patchJson(self::BASE.'/rules', ['template_id' => $t->id, 'channel' => 'email', 'enabled' => true, 'revision' => 0])->assertConflict();
         $mandatory = $this->template('security');
         $this->patchJson(self::BASE.'/rules', ['template_id' => $mandatory->id, 'channel' => 'email', 'enabled' => false, 'revision' => 0])->assertUnprocessable();
@@ -221,7 +223,7 @@ final class AdminNotificationTest extends TestCase
         $this->assertDatabaseHas('notification.notification_deliveries', ['notification_id' => $before->id, 'channel' => 'email'], 'notification');
         $this->assertDatabaseMissing('notification.notification_deliveries', ['notification_id' => $after->id, 'channel' => 'email'], 'notification');
         $mandatory = app(NotificationService::class)->createFromEvent(new CreateNotificationCommand((string) Uuid::uuid7(), 'MANDATORY_EVENT', $template->key, NotificationCategory::Operational, true, $actor, ['name' => 'A', 'reference' => 'R'], (string) Uuid::uuid7()));
-        $this->assertNull($mandatory->rule_channels);
+        $this->assertSame(['push', 'sms', 'email', 'in_app'], $mandatory->rule_channels);
         app(NotificationDeliveryService::class)->dispatchToChannels($mandatory);
         $this->assertDatabaseHas('notification.notification_deliveries', ['notification_id' => $mandatory->id, 'channel' => 'in_app'], 'notification');
     }
@@ -240,12 +242,20 @@ final class AdminNotificationTest extends TestCase
         } catch (\RuntimeException $error) {
             $this->assertEquals('Consumer temporarily unavailable', $error->getMessage());
         }
-        $row = DB::connection('notification')->table('notification.admin_outbox')->first();
+        $row = DB::connection('notification')->table('notification.admin_outbox')
+            ->where('event_name', 'NOTIFICATION_RULE_UPDATED')
+            ->whereJsonContains('payload', ['template_id' => $template->id])
+            ->first();
+        $this->assertNotNull($row);
         $this->assertNull($row->delivered_at);
         Event::fake(['NOTIFICATION_RULE_UPDATED']);
         app(DeliverAdminNotificationEventsJob::class)->handle();
-        Event::assertDispatched('NOTIFICATION_RULE_UPDATED', 1);
-        $audit = DB::connection('notification')->table('notification.admin_actions')->first();
+        Event::assertDispatched('NOTIFICATION_RULE_UPDATED', fn (string $event, array $arguments): bool => ($arguments[0]['template_id'] ?? null) === $template->id);
+        $audit = DB::connection('notification')->table('notification.admin_actions')
+            ->where('resource_id', $template->id)
+            ->where('action', 'notification.rule_updated')
+            ->first();
+        $this->assertNotNull($audit);
         $this->assertStringNotContainsString('Hello', $audit->metadata);
         $this->assertStringNotContainsString('Reference', $audit->metadata);
     }

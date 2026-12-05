@@ -24,6 +24,16 @@ final class ProviderConfigDraftListAdminController extends Controller
         'settlement_destination',
     ];
 
+    public function pending(Request $request): JsonResponse
+    {
+        $query = PaymentConfigChangeDraftModel::on('payment')->orderByDesc('created_at');
+        $status = $request->query('status', 'pending_approval');
+        if (is_string($status) && $status !== '') $query->where('status', $status);
+        $page = $query->paginate(50);
+        $items = $page->getCollection()->map(fn (PaymentConfigChangeDraftModel $draft): array => $this->safeDraftShape($draft))->all();
+        return response()->json(['data' => $items, 'pagination' => ['total' => $page->total(), 'per_page' => $page->perPage(), 'current_page' => $page->currentPage(), 'last_page' => $page->lastPage()]]);
+    }
+
     public function index(Request $request, string $providerId): JsonResponse
     {
         $query = PaymentConfigChangeDraftModel::on('payment')

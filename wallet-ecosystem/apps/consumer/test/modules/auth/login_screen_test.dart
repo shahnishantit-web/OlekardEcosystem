@@ -51,7 +51,7 @@ void main() {
     await tester.tap(find.byType(TextFormField));
     await tester.showKeyboard(find.byType(TextFormField));
     await tester.pumpAndSettle();
-    expect(find.text('Log In'), findsOneWidget);
+    expect(find.text('Continue'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -74,7 +74,7 @@ void main() {
     router.go('/login');
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextFormField), '+26771000001');
-    await tester.tap(find.text('Log In'));
+    await tester.tap(find.text('Continue'));
     await tester.pump();
     expect(repository.phone, '+26771000001');
     expect(container.read(routerProvider), same(router));

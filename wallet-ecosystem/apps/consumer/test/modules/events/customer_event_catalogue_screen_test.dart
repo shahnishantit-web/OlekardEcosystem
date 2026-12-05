@@ -412,7 +412,13 @@ void main() {
       if (path.endsWith('/tickets')) return {'data': <Object>[]};
       if (path.endsWith('/inventory-holds')) {
         return {
-          'data': {'id': 'hold-demo'}
+          'data': {
+            'id': 'hold-demo',
+            'expires_at': DateTime.now()
+                .toUtc()
+                .add(const Duration(minutes: 5))
+                .toIso8601String(),
+          }
         };
       }
       if (path.endsWith('/quotes')) {
@@ -456,6 +462,11 @@ void main() {
                 'payment_method': 'bank',
                 'display_label': 'Demo Bank',
                 'is_default': true,
+              },
+              {
+                'provider_code': 'olekard_wallet',
+                'provider_account_id': 'wallet-demo',
+                'display_label': 'OleKard Wallet · BWP',
               }
             ],
           }
@@ -492,6 +503,13 @@ void main() {
     await tester.tap(find.text('Book tickets'));
     await tester.pumpAndSettle();
     expect(find.text('Payment'), findsOneWidget);
+    expect(find.textContaining('Demo Bank'), findsOneWidget);
+    expect(find.textContaining('Tickets reserved until'), findsOneWidget);
+    expect(
+      find.byWidgetPredicate((widget) =>
+          widget is Text && widget.data?.startsWith('OleKard Wallet') == true),
+      findsOneWidget,
+    );
     expect(find.text('Pay now'), findsOneWidget);
     expect(find.text('BWP 150.00'), findsWidgets);
     await tester.tap(find.text('Cancel'));

@@ -172,10 +172,19 @@ export interface LifecycleTransitionPayload {
 export interface UpdateModuleConfigPayload {
   modules: Array<{
     module_key: string;
+    display_name?: string;
     is_enabled?: boolean;
     display_order?: number;
     description?: string | null;
   }>;
+}
+
+export interface CreateModuleConfigPayload {
+  module_key: string;
+  display_name: string;
+  description?: string | null;
+  is_enabled?: boolean;
+  display_order?: number;
 }
 
 export interface HighRiskUpdateResponse {
@@ -211,7 +220,7 @@ export interface PaymentProviderAccountDetail extends Omit<PaymentProviderAccoun
 
 export type IntentStatus = 'created' | 'captured' | 'fulfilled' | 'failed' | 'cancelled' | 'pending_ledger' | 'ledger_failed';
 export type RefundStatus = 'pending_approval' | 'approved' | 'rejected' | 'processing' | 'completed' | 'failed';
-export type PayoutRequestStatus = 'awaiting_approval' | 'reservation_pending' | 'approved' | 'rejected' | 'executing' | 'settled' | 'failed';
+export type PayoutRequestStatus = 'pending_verification' | 'awaiting_approval' | 'reserved' | 'reservation_pending' | 'approved' | 'executing' | 'pending_settlement' | 'settled' | 'failed' | 'manual_review' | 'cancelled';
 export type DisputeStatus = 'open' | 'on_hold' | 'under_review' | 'won' | 'lost' | 'closed_reversed';
 
 export interface CurrencyVolume {
@@ -319,6 +328,7 @@ export interface PayoutRequestSummary {
   status: PayoutRequestStatus;
   created_by: string;
   created_at: string;
+  reservation?: { id: string; reserved_amount_minor: number; status: string; maker_id: string; approver_id: string | null; expires_at: string } | null;
 }
 
 export interface ExportRequest {
@@ -484,6 +494,38 @@ export class PaymentApiClient {
     return this.client.get('/api/v1/admin/payment/config/modules');
   }
 
+  getModuleConfigDrafts(): Promise<ApiResponse<{ data: ConfigDraft[]; pagination?: { total: number; per_page: number; current_page: number; last_page: number } } | ConfigDraft[]>> {
+    return this.client.get('/api/v1/admin/payment/config/modules/drafts?status=pending_approval');
+  }
+
+  getPendingPaymentApprovals(): Promise<ApiResponse<ConfigDraft[]>> {
+    return this.client.get('/api/v1/admin/payment/config/approvals?status=pending_approval');
+  }
+
+  approvePaymentConfigDraft(id: string, idempotencyKey: string): Promise<ApiResponse<{ data: { id: string; status: string } }>> {
+    return this.client.post(`/api/v1/admin/payment/config/approvals/${id}/approve`, {}, { idempotencyKey });
+  }
+
+  rejectPaymentConfigDraft(id: string, reason: string): Promise<ApiResponse<{ data: { id: string; status: string } }>> {
+    return this.client.post(`/api/v1/admin/payment/config/approvals/${id}/reject`, { reason });
+  }
+
+  createModuleConfig(payload: CreateModuleConfigPayload): Promise<ApiResponse<HighRiskUpdateResponse>> {
+    return this.client.post('/api/v1/admin/payment/config/modules', payload, {
+      idempotencyKey: crypto.randomUUID(),
+    });
+  }
+
+  approveModuleConfigDraft(draftId: string, notes?: string): Promise<ApiResponse<{ data: { id: string; status: string } }>> {
+    return this.client.post(`/api/v1/admin/payment/config/modules/drafts/${draftId}/approve`, { notes }, {
+      idempotencyKey: crypto.randomUUID(),
+    });
+  }
+
+  rejectModuleConfigDraft(draftId: string, reason: string): Promise<ApiResponse<{ data: { id: string; status: string } }>> {
+    return this.client.post(`/api/v1/admin/payment/config/modules/drafts/${draftId}/reject`, { reason });
+  }
+
   updateModuleConfigs(
     payload: UpdateModuleConfigPayload,
   ): Promise<ApiResponse<HighRiskUpdateResponse>> {
@@ -564,11 +606,19 @@ export class PaymentApiClient {
     return this.client.get(`/api/v1/admin/payment/payout/requests/${id}`);
   }
 
+  getPayoutBalance(id: string): Promise<ApiResponse<{ payable_minor: number; custody_balance_minor: number; confirmed_refunds_minor: number; open_dispute_holds_minor: number; existing_reservations_minor: number; currency_code: string }>> {
+    return this.client.get(`/api/v1/admin/payment/payout/requests/${id}/balance`);
+  }
+
+  reservePayout(id: string, reserved_amount_minor: number, idempotencyKey: string): Promise<ApiResponse<unknown>> {
+    return this.client.post(`/api/v1/admin/payment/payout/requests/${id}/reserve`, { reserved_amount_minor }, { idempotencyKey });
+  }
+
   approvePayoutReservation(id: string, idempotencyKey: string): Promise<ApiResponse<{ message: string }>> {
     return this.client.post(`/api/v1/admin/payment/payout/requests/${id}/approve-reservation`, {}, { idempotencyKey });
   }
 
-  rejectPayoutReservation(id: string, payload: { reason: string }): Promise<ApiResponse<{ message: string }>> {
+  rejectPayoutReservation(id: string, payload: { rejection_reason: string }): Promise<ApiResponse<{ message: string }>> {
     return this.client.post(`/api/v1/admin/payment/payout/requests/${id}/reject-reservation`, payload);
   }
 

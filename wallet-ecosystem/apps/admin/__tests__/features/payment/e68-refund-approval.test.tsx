@@ -265,14 +265,14 @@ describe('PayoutRequestsPage', () => {
     });
   });
 
-  it('shows Pending badge for settled status', async () => {
+  it('shows the settled status and detail link instead of a pending label', async () => {
     mockListPayoutRequests.mockResolvedValue({
       data: { data: [{ ...mockPayout, status: 'settled' }], meta: { last_page: 1 } },
     });
     render(<PayoutRequestsPage />);
     await waitFor(() => {
       expect(screen.getByText(/Settled/)).toBeTruthy();
-      expect(screen.getByText(/Pending — not yet available/)).toBeTruthy();
+      expect(screen.getByRole('link', { name: /View status/i })).toBeTruthy();
     });
   });
 });

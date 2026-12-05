@@ -23,6 +23,17 @@ interface CreateFormData {
   cadence_day_of_week: string;
   cadence_day_of_month: string;
   email_notification_enabled: boolean;
+  recipient_user_ids: string;
+  date_range_start: string;
+  date_range_end: string;
+}
+
+interface ScheduleRun {
+  id: string;
+  job_id: string | null;
+  outcome: string;
+  failure_reason: string | null;
+  triggered_at: string | null;
 }
 
 const REPORT_TYPE_OPTIONS = [
@@ -51,6 +62,9 @@ export function ReportScheduleListPage() {
   const [panelOpen, setPanelOpen]     = useState(false);
   const [submitting, setSubmitting]   = useState(false);
   const [reactivating, setReactivating] = useState<string | null>(null);
+  const [runsFor, setRunsFor] = useState<string | null>(null);
+  const [scheduleRuns, setScheduleRuns] = useState<ScheduleRun[]>([]);
+  const [runsLoading, setRunsLoading] = useState(false);
 
   const [form, setForm] = useState<CreateFormData>({
     name:                       '',
@@ -60,6 +74,9 @@ export function ReportScheduleListPage() {
     cadence_day_of_week:        '1',
     cadence_day_of_month:       '1',
     email_notification_enabled: false,
+    recipient_user_ids: '',
+    date_range_start: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
+    date_range_end: new Date().toISOString().slice(0, 10),
   });
 
   const fetchSchedules = useCallback(async () => {
@@ -82,12 +99,29 @@ export function ReportScheduleListPage() {
     if (!authenticatedClient) return;
     setSubmitting(true);
     try {
+      const recipientIds = form.recipient_user_ids.split(/[\n,;]/).map(value => value.trim()).filter(Boolean);
+      if (form.email_notification_enabled && recipientIds.length === 0) {
+        setError('Add at least one recipient user ID to receive scheduled report notifications.');
+        setSubmitting(false);
+        return;
+      }
+      const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+      if (recipientIds.some(id => !uuidPattern.test(id))) {
+        setError('Recipient user IDs must be valid UUIDs.');
+        setSubmitting(false);
+        return;
+      }
       const body: Record<string, unknown> = {
         name:                       form.name,
         report_type:                form.report_type,
+        filters: {
+          date_range_start: form.date_range_start,
+          date_range_end: form.date_range_end,
+        },
         cadence:                    form.cadence,
         cadence_time:               form.cadence_time,
         email_notification_enabled: form.email_notification_enabled,
+        recipients: recipientIds.map(user_id => ({ user_id })),
       };
       if (form.cadence === 'weekly')  body.cadence_day_of_week  = parseInt(form.cadence_day_of_week, 10);
       if (form.cadence === 'monthly') body.cadence_day_of_month = parseInt(form.cadence_day_of_month, 10);
@@ -101,6 +135,21 @@ export function ReportScheduleListPage() {
       setSubmitting(false);
     }
   }, [authenticatedClient, form, fetchSchedules]);
+
+  const handleRuns = useCallback(async (scheduleId: string) => {
+    if (!authenticatedClient) return;
+    if (runsFor === scheduleId) { setRunsFor(null); return; }
+    setRunsFor(scheduleId);
+    setRunsLoading(true);
+    try {
+      const res = await authenticatedClient.get<ScheduleRun[]>(`/v1/reports/schedules/${scheduleId}/runs?per_page=20`);
+      setScheduleRuns(Array.isArray(res.data) ? res.data : []);
+    } catch {
+      setError('Failed to load scheduled report run history.');
+    } finally {
+      setRunsLoading(false);
+    }
+  }, [authenticatedClient, runsFor]);
 
   const handleDeactivate = useCallback(async (scheduleId: string, scheduleName: string) => {
     if (!authenticatedClient) return;
@@ -167,7 +216,8 @@ export function ReportScheduleListPage() {
                   <td>
                     <Badge variant={s.status === 'active' ? 'success' : 'neutral'} label={s.status.toUpperCase()} />
                   </td>
-                  <td style={{ display: 'flex', gap: '0.5rem' }}>
+                  <td style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                    <Button onClick={() => void handleRuns(s.id)} aria-label={`View runs for ${s.name}`}>Run history</Button>
                     {canManage && s.status === 'active' && (
                       <Button
                         onClick={() => void handleDeactivate(s.id, s.name)}
@@ -188,6 +238,19 @@ export function ReportScheduleListPage() {
                   </td>
                 </tr>
               ))}
+              {runsFor !== null && <tr><td colSpan={6}>
+                <div className="rounded border border-ok-border p-3">
+                  <h3 className="mb-2 font-semibold">Recent runs</h3>
+                  {runsLoading ? <p>Loading run history…</p> : scheduleRuns.length === 0 ? <p>No scheduled runs recorded yet.</p> : (
+                    <ul className="space-y-2">{scheduleRuns.map(run => <li key={run.id} className="flex flex-wrap gap-3 border-t border-ok-border pt-2 text-sm">
+                      <span>{run.triggered_at ? new Date(run.triggered_at).toLocaleString() : 'Time not recorded'}</span>
+                      <Badge label={run.outcome.toUpperCase()} variant={run.outcome === 'failed' ? 'error' : run.outcome === 'dispatched' ? 'success' : 'neutral'} />
+                      {run.job_id && <a className="underline" href={`/reports/${run.job_id}`}>Open report job</a>}
+                      {run.failure_reason && <span role="alert" className="text-error">{run.failure_reason}</span>}
+                    </li>)}</ul>
+                  )}
+                </div>
+              </td></tr>}
             </tbody>
           </Table>
         </Card>
@@ -216,6 +279,25 @@ export function ReportScheduleListPage() {
               <option key={o.value} value={o.value}>{o.label}</option>
             ))}
           </Select>
+
+        <p className="text-sm text-text-secondary">Each run uses this fixed date range. Update the schedule when you need a different reporting period.</p>
+        <label htmlFor="sched-start">Report period start</label>
+        <Input
+          id="sched-start"
+          type="date"
+          value={form.date_range_start}
+          onChange={(e) => setForm((f) => ({ ...f, date_range_start: e.target.value }))}
+          aria-required="true"
+        />
+        <label htmlFor="sched-end">Report period end</label>
+        <Input
+          id="sched-end"
+          type="date"
+          min={form.date_range_start}
+          value={form.date_range_end}
+          onChange={(e) => setForm((f) => ({ ...f, date_range_end: e.target.value }))}
+          aria-required="true"
+        />
 
           <label htmlFor="sched-cadence">Cadence</label>
           <Select
@@ -275,8 +357,20 @@ export function ReportScheduleListPage() {
               onChange={(e) => setForm((f) => ({ ...f, email_notification_enabled: e.target.checked }))}
               aria-label="Enable email notifications"
             />
-            {' '}Email notification on completion
+            {' '}Notify listed users when the scheduled report completes or fails
           </label>
+
+          <label htmlFor="sched-recipients">Notification recipient user IDs</label>
+          <textarea
+            id="sched-recipients"
+            rows={3}
+            value={form.recipient_user_ids}
+            onChange={(e) => setForm((f) => ({ ...f, recipient_user_ids: e.target.value }))}
+            placeholder="One user UUID per line"
+            aria-describedby="sched-recipients-help"
+            className="rounded border border-ok-border px-3 py-2 text-sm"
+          />
+          <p id="sched-recipients-help" className="text-xs text-text-secondary">Recipients must be authorized OleKard users. Delivery follows the active notification rules and configured channels.</p>
 
           <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.5rem' }}>
             <Button

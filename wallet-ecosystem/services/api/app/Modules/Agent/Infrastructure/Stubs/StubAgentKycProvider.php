@@ -18,18 +18,21 @@ final class StubAgentKycProvider implements AgentKycProviderContract
 
     public function verify(AgentKycPayload $payload): AgentKycResult
     {
+        if (app()->environment('production')) {
+            return new AgentKycResult(false, 'REAL_AGENT_KYC_PROVIDER_NOT_CONFIGURED', 'REAL_PROVIDER_REQUIRED');
+        }
         $stubResult = $this->config->getOrDefault('agent.kyc.stub_result', 'passed');
-        $passed     = $stubResult === 'passed';
+        $passed     = in_array($stubResult, ['passed', 'pass', true, 1, '1'], true);
 
         return new AgentKycResult(
             passed:        $passed,
-            reference:     'stub-' . (string) Uuid::uuid7(),
-            failureReason: $passed ? null : 'STUB_KYC_FAILURE',
+            reference:     'DEMO-KYC-' . (string) Uuid::uuid7(),
+            failureReason: $passed ? null : 'DEMO_KYC_FAILURE',
         );
     }
 
     public function providerName(): string
     {
-        return 'stub';
+        return 'demo_identity_simulator';
     }
 }

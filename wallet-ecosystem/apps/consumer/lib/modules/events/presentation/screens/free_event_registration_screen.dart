@@ -6,6 +6,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../../../core/di/providers.dart';
 import '../../../../core/theme/design_tokens.dart';
+import '../../../../shared/widgets/consumer_back_button.dart';
 
 final freeEventRegistrationDioProvider = Provider<Dio>(
   (ref) => ref.watch(apiClientProvider).dio,
@@ -19,12 +20,16 @@ class FreeEventRegistrationScreen extends ConsumerStatefulWidget {
     this.categoryId,
     this.eventTitle,
     this.categoryName,
+    this.eventDate,
+    this.eventVenue,
   });
 
   final String? eventId;
   final String? categoryId;
   final String? eventTitle;
   final String? categoryName;
+  final String? eventDate;
+  final String? eventVenue;
 
   @override
   ConsumerState<FreeEventRegistrationScreen> createState() =>
@@ -65,18 +70,24 @@ class _FreeEventRegistrationScreenState
     try {
       final token = _invitation.text.trim();
       final idempotencyKey = _idempotencyKey ??= const Uuid().v4();
-      await ref.read(freeEventRegistrationDioProvider).post<Object?>(
-            '/v1/events/${_eventId.text.trim()}/free-registrations',
-            data: {
-              'category_id': _categoryId.text.trim(),
-              if (token.isNotEmpty) 'invitation_token': token,
-            },
-            options: Options(headers: {'Idempotency-Key': idempotencyKey}),
-          );
+      final response =
+          await ref.read(freeEventRegistrationDioProvider).post<Object?>(
+                '/v1/events/${_eventId.text.trim()}/free-registrations',
+                data: {
+                  'category_id': _categoryId.text.trim(),
+                  if (token.isNotEmpty) 'invitation_token': token,
+                },
+                options: Options(headers: {'Idempotency-Key': idempotencyKey}),
+              );
       if (!mounted) return;
       context.go('/events/registration-confirmation', extra: {
         'event_title': widget.eventTitle ?? '',
         'category': widget.categoryName ?? '',
+        if (widget.eventDate?.trim().isNotEmpty == true)
+          'event_date': widget.eventDate!.trim(),
+        if (widget.eventVenue?.trim().isNotEmpty == true)
+          'event_venue': widget.eventVenue!.trim(),
+        ..._confirmationResponseDetails(response.data),
       });
     } on DioException catch (error) {
       if (!mounted) return;
@@ -95,9 +106,38 @@ class _FreeEventRegistrationScreenState
     }
   }
 
+  Map<String, String> _confirmationResponseDetails(Object? responseBody) {
+    final data = responseBody is Map && responseBody['data'] is Map
+        ? responseBody['data'] as Map
+        : responseBody is Map
+            ? responseBody
+            : const <Object?, Object?>{};
+    final result = <String, String>{};
+    final status = (data['registration_status'] ??
+            data['payment_status'] ??
+            data['status'] ??
+            '')
+        .toString()
+        .toLowerCase();
+    final quantity = data['quantity'] ?? data['ticket_count'];
+    final reference = data['registration_reference'] ??
+        data['ticket_reference'] ??
+        data['reference'];
+    if (status.isNotEmpty) result['status'] = status;
+    if (quantity != null) result['quantity'] = quantity.toString();
+    if (reference != null && reference.toString().trim().isNotEmpty) {
+      result['reference'] = reference.toString();
+    }
+    return result;
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Free event registration')),
+        appBar: AppBar(
+          leading:
+              const ConsumerBackButton(fallbackLocation: '/events/catalogue'),
+          title: const Text('Free event registration'),
+        ),
         body: ListView(
           padding: const EdgeInsets.all(16),
           children: [

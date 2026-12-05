@@ -18,6 +18,7 @@ use App\Modules\Reporting\Infrastructure\Jobs\GenerateSettlementReportJob;
 use App\Modules\Reporting\Infrastructure\Jobs\GenerateTransactionReportJob;
 use App\Modules\Reporting\Infrastructure\Jobs\GenerateUserReportJob;
 use App\Modules\Reporting\Infrastructure\Jobs\GenerateWalletReportJob;
+use App\Modules\Reporting\Infrastructure\Models\ReportDefinitionModel;
 use App\Modules\Reporting\Infrastructure\Models\ReportJobModel;
 use App\Modules\Reporting\Infrastructure\Models\ReportScheduleModel;
 use App\Modules\Reporting\Infrastructure\Models\ScheduleRunModel;
@@ -61,8 +62,15 @@ final class ProcessReportSchedulesCommand extends Command
 
             try {
                 DB::connection('platform')->transaction(function () use ($schedule, $correlationId): void {
+                    $definitionId = ReportDefinitionModel::active()
+                        ->where('type', $schedule->report_type)
+                        ->value('id');
+                    if ($definitionId === null) {
+                        throw new \RuntimeException('Active report definition is unavailable for scheduled report.');
+                    }
+
                     $job = ReportJobModel::create([
-                        'definition_id'        => null,
+                        'definition_id'        => $definitionId,
                         'report_type'          => $schedule->report_type,
                         'requested_by_user_id' => $schedule->owner_user_id,
                         'correlation_id'       => $correlationId,

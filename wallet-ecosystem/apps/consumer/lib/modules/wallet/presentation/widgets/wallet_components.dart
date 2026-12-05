@@ -14,14 +14,14 @@ class WalletBalanceCard extends StatelessWidget {
     final status = _walletStatus(wallet.status);
 
     return Container(
-      padding: const EdgeInsets.all(22),
+      padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         color: const Color(0xFF0F172A),
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: BorderRadius.circular(20),
         gradient: const LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [Color(0xFF172554), Color(0xFF0F172A)],
+          colors: [Color(0xFF1D4ED8), Color(0xFF123E83)],
         ),
         boxShadow: [
           BoxShadow(

@@ -18,41 +18,47 @@ class TransactionListTile extends StatelessWidget {
           '${tx.status.name}',
       child: ListTile(
         minVerticalPadding: 0,
+        minTileHeight: 76,
         contentPadding: const EdgeInsets.symmetric(
           horizontal: AppSpacing.md,
-          vertical: AppSpacing.xs,
+          vertical: AppSpacing.sm,
         ),
         leading: CircleAvatar(
-          backgroundColor: AppColors.background,
-          child:
-              Icon(_typeIcon(tx.purposeType), color: AppColors.primary, size: 20),
+          radius: 23,
+          backgroundColor: AppColors.primaryLight,
+          child: Icon(_typeIcon(tx.purposeType),
+              color: AppColors.primary, size: 20),
         ),
         title: Text(
           tx.displayTitle,
           style: AppTypography.label,
-          maxLines: 1,
+          maxLines: 2,
           overflow: TextOverflow.ellipsis,
         ),
-        subtitle: Text(
-          DateFormat.yMMMd().format(tx.createdAt),
-          style: Theme.of(context).textTheme.bodySmall,
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              DateFormat.yMMMd().format(tx.createdAt),
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 3),
+            _StatusChip(status: tx.status),
+          ],
         ),
-        trailing: FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: Alignment.centerRight,
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              AmountDisplay(
-                amountMinorUnits: tx.amountMinorUnits,
-                currencyCode: tx.currencyCode,
-                style: AppTypography.label.copyWith(
-                  color: isCredit ? AppColors.success : AppColors.error,
-                ),
+        trailing: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 112),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerRight,
+            child: AmountDisplay(
+              amountMinorUnits: tx.amountMinorUnits,
+              currencyCode: tx.currencyCode,
+              style: AppTypography.label.copyWith(
+                color: isCredit ? AppColors.success : AppColors.textPrimary,
               ),
-              _StatusChip(status: tx.status),
-            ],
+            ),
           ),
         ),
       ),
@@ -96,9 +102,11 @@ class _StatusChip extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(4),
+        borderRadius: BorderRadius.circular(20),
       ),
-      child: Text(label, style: TextStyle(fontSize: 10, color: color)),
+      child: Text(label,
+          style: TextStyle(
+              fontSize: 11, fontWeight: FontWeight.w600, color: color)),
     );
   }
 }

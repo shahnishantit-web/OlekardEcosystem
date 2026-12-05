@@ -17,12 +17,15 @@ import '../../modules/transactions/presentation/screens/transaction_detail_scree
 import '../../modules/transactions/presentation/screens/receipt_screen.dart';
 import '../../modules/wallet/presentation/screens/wallet_detail_screen.dart';
 import '../../modules/wallet/presentation/screens/receive_money_screen.dart';
+import '../../modules/multi_currency/presentation/screens/currency_wallet_list_screen.dart';
 import '../../modules/services/presentation/screens/services_home_screen.dart';
 import '../../modules/services/presentation/screens/funeral_assistance_screen.dart';
 import '../../modules/services/presentation/screens/service_providers_screen.dart';
 import '../../modules/services/presentation/screens/service_history_screen.dart';
 import '../../modules/profile/presentation/screens/profile_screen.dart';
 import '../../modules/profile/presentation/screens/edit_profile_screen.dart';
+import '../../modules/profile/presentation/screens/account_details_screen.dart';
+import '../../modules/profile/presentation/screens/sign_out_screen.dart';
 import '../../modules/security_settings/presentation/screens/security_settings_screen.dart';
 import '../../modules/security_settings/presentation/screens/change_pin_screen.dart';
 import '../../modules/device/presentation/screens/device_list_screen.dart';
@@ -194,6 +197,10 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(
               path: '/wallet', builder: (_, __) => const WalletDetailScreen()),
           GoRoute(
+            path: '/wallet/currencies',
+            builder: (_, __) => const CurrencyWalletListScreen(),
+          ),
+          GoRoute(
               path: '/receive', builder: (_, __) => const ReceiveMoneyScreen()),
           GoRoute(
               path: '/services',
@@ -245,6 +252,14 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(
               path: '/profile/edit',
               builder: (_, __) => const EditProfileScreen()),
+          GoRoute(
+            path: '/profile/details',
+            builder: (_, __) => const AccountDetailsScreen(),
+          ),
+          GoRoute(
+            path: '/profile/sign-out',
+            builder: (_, __) => const SignOutScreen(),
+          ),
           GoRoute(
             path: '/security',
             builder: (_, __) => const SecuritySettingsScreen(),

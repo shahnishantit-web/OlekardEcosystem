@@ -16,6 +16,7 @@ export function BankList() {
   const [banks, setBanks] = useState<ListedBank[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
 
   useEffect(() => {
     if (!authenticatedClient || !allowed) return;
@@ -33,11 +34,12 @@ export function BankList() {
       .catch(() => { if (!controller.signal.aborted) setError(true); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [authenticatedClient, allowed, page, status]);
+  }, [authenticatedClient, allowed, page, status, refreshKey]);
 
   if (!allowed) return <p role="alert">You do not have permission to view bank configuration.</p>;
 
   return <div className="space-y-4">
+    <div className="flex justify-end"><button type="button" onClick={() => setRefreshKey(key => key + 1)} disabled={loading} className="rounded border px-3 py-2 text-sm disabled:opacity-50">{loading ? 'Refreshing…' : 'Refresh'}</button></div>
     <div className="flex gap-2" aria-label="Filter banks by status">
       {(['all', 'draft', 'active', 'suspended', 'retired'] as const).map(value => (
         <button key={value} type="button" aria-pressed={status === value}
@@ -47,7 +49,7 @@ export function BankList() {
         </button>
       ))}
     </div>
-    {loading ? <p role="status">Loading banks…</p> : error ? <p role="alert">Unable to load banks. Refresh the page to retry.</p> :
+    {loading ? <p role="status">Loading banks…</p> : error ? <p role="alert">Unable to load banks. <button type="button" onClick={() => setRefreshKey(key => key + 1)} className="underline">Try again</button></p> :
       banks.length === 0 ? <p>No banks match this filter.</p> : <div className="overflow-x-auto rounded-lg border bg-white">
         <table className="w-full text-left text-sm">
           <caption className="sr-only">Configured bank integrations</caption>

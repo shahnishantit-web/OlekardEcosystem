@@ -49,7 +49,7 @@ export function Table<T extends object>({
     );
   }
 
-  const tableData = actualData ?? [];
+  const tableData = Array.isArray(actualData) ? actualData : [];
   const keyFn =
     actualGetRowKey ??
     ((row: T) => String((row as { id?: unknown }).id ?? JSON.stringify(row)));

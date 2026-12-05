@@ -17,7 +17,7 @@ export function MockBannerAlert({ providerCode }: Props) {
       <span>
         DEVELOPMENT MOCK — NOT FOR PRODUCTION
         {providerCode ? ` (${providerCode})` : ''}
-        . This adapter is permanently blocked in production environments.
+        . This adapter is blocked in production. Configure the POC outcome in Configuration (success, failed, pending, unknown, timeout). <a className="underline" href="/configuration" title="payment.mock_bank.default_outcome">Configure demo outcome</a>.
       </span>
     </div>
   );

@@ -122,13 +122,15 @@ void main() {
     expect(find.byTooltip('Close ticket details'), findsOneWidget);
     await tester.tap(find.text('Close'));
     await tester.pumpAndSettle();
-    expect(find.text('My Tickets'), findsOneWidget);
+    expect(find.text('My Event Tickets'), findsOneWidget);
   });
 
   testWidgets(
       'cancelled ticket status is clear and detail does not show its QR',
       (tester) async {
     await _showTickets(tester, status: 'cancelled', credential: '');
+    await tester.tap(find.text('Past'));
+    await tester.pumpAndSettle();
     expect(find.text('Cancelled'), findsOneWidget);
     await tester.tap(find.text('Community Music Day'));
     await tester.pumpAndSettle();
@@ -152,6 +154,8 @@ void main() {
   testWidgets('expired and used tickets show status without an admission QR',
       (tester) async {
     await _showTickets(tester, status: 'expired', credential: '');
+    await tester.tap(find.text('Past'));
+    await tester.pumpAndSettle();
     expect(find.text('Expired'), findsOneWidget);
     expect(find.byTooltip('Show ticket QR'), findsNothing);
     await tester.tap(find.text('Community Music Day'));

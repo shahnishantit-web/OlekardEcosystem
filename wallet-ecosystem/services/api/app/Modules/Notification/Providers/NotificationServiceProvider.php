@@ -19,6 +19,7 @@ use App\Modules\Notification\Application\Listeners\CommissionCreditedListener;
 use App\Modules\Notification\Application\Listeners\FundingCompletedListener;
 use App\Modules\Notification\Application\Listeners\QrPaymentCompletedListener;
 use App\Modules\Notification\Application\Listeners\SecurityAlertListener;
+use App\Modules\Notification\Application\Listeners\LifecycleStatusNotificationListener;
 use App\Modules\Notification\Application\Listeners\SupportCaseNotificationListener;
 use App\Modules\Notification\Application\Listeners\TransferCompletedListener;
 use App\Modules\Notification\Application\Listeners\WithdrawalProcessedListener;
@@ -43,6 +44,13 @@ use App\Modules\Notification\Application\Listeners\PaymentConfirmedReceiptListen
 use App\Modules\Notification\Application\Listeners\RefundConfirmedReceiptListener;
 use App\Modules\Payment\Domain\Events\PaymentConfirmedEvent;
 use App\Modules\Payment\Domain\Events\RefundConfirmedEvent;
+use App\Modules\Kyc\Domain\Events\KycCaseApprovedEvent;
+use App\Modules\Kyc\Domain\Events\KycCaseRejectedEvent;
+use App\Modules\Kyc\Domain\Events\KycCaseInfoRequestedEvent;
+use App\Modules\Agent\Domain\Events\AgentApprovedEvent;
+use App\Modules\Agent\Domain\Events\AgentRejectedEvent;
+use App\Modules\Agent\Domain\Events\AgentSuspendedEvent;
+use App\Modules\Agent\Domain\Events\AgentReactivatedEvent;
 use App\Modules\Withdrawal\Domain\Events\WithdrawalCompleted;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\ServiceProvider;
@@ -106,6 +114,14 @@ final class NotificationServiceProvider extends ServiceProvider
         Event::listen(PinCreatedEvent::class, SecurityAlertListener::class);
         Event::listen(PinResetEvent::class, SecurityAlertListener::class);
         Event::listen(DeviceSuspiciousDetectedEvent::class, SecurityAlertListener::class);
+
+        Event::listen('Kyc.Case.Approved', [LifecycleStatusNotificationListener::class, 'kycApproved']);
+        Event::listen('Kyc.Case.Rejected', [LifecycleStatusNotificationListener::class, 'kycRejected']);
+        Event::listen('Kyc.Case.InfoRequested', [LifecycleStatusNotificationListener::class, 'kycInfoRequested']);
+        Event::listen('agent.approved', [LifecycleStatusNotificationListener::class, 'agentApproved']);
+        Event::listen('agent.rejected', [LifecycleStatusNotificationListener::class, 'agentRejected']);
+        Event::listen('agent.suspended', [LifecycleStatusNotificationListener::class, 'agentSuspended']);
+        Event::listen('agent.reactivated', [LifecycleStatusNotificationListener::class, 'agentReactivated']);
     }
 
     private function configureHorizonQueues(): void
