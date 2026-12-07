@@ -82,7 +82,8 @@ final class AgentLifecycleService
 
                     $requireMakerChecker = (bool) $this->config->getOrDefault('agent.approval.require_maker_checker', true);
 
-                    if ($requireMakerChecker && $application->last_updated_by === $adminActorId) {
+                    $initiatorId = $application->initiated_by ?? $application->last_updated_by;
+                    if ($requireMakerChecker && $initiatorId === $adminActorId) {
                         throw new MakerCheckerViolationException();
                     }
 

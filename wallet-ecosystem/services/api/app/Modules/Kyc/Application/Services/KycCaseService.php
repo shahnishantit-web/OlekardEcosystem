@@ -21,6 +21,7 @@ use App\Modules\Kyc\Domain\Services\KycDuplicateIdentityChecker;
 use App\Modules\Kyc\Domain\Services\KycStateMachine;
 use App\Modules\Kyc\Infrastructure\Jobs\PerformAutomatedVerificationJob;
 use App\Modules\Kyc\Infrastructure\Models\KycCaseModel;
+use App\Modules\Identity\Application\Services\GeographicMembershipService;
 use App\Modules\Platform\Application\Services\AuditService;
 use App\Modules\Platform\Application\Services\OutboxEventPublisher;
 use App\Modules\Platform\Domain\Contracts\ConfigurationServiceInterface;
@@ -40,6 +41,7 @@ final class KycCaseService
         private readonly OutboxEventPublisher        $outbox,
         private readonly ConfigurationServiceInterface $config,
         private readonly MetricsCollectorInterface   $metrics,
+        private readonly GeographicMembershipService $geography,
     ) {}
 
     public function startCase(
@@ -132,7 +134,15 @@ final class KycCaseService
             throw new KycDuplicateIdentityException();
         }
 
-        DB::connection('kyc')->transaction(function () use ($caseId, $actorId, $data, $nationalIdHash, $correlationId, $actorType, $ipAddress): void {
+        $addressHierarchy = null;
+        if (isset($data['address']['country_id'], $data['address']['state_province_id'], $data['address']['district_id'], $data['address']['city_id'])) {
+            $addressHierarchy = $this->geography->assertHierarchy(
+                $data['address']['country_id'], $data['address']['state_province_id'],
+                $data['address']['district_id'], $data['address']['city_id'],
+            );
+        }
+
+        DB::connection('kyc')->transaction(function () use ($caseId, $actorId, $data, $nationalIdHash, $correlationId, $actorType, $ipAddress, $addressHierarchy): void {
             DB::connection('kyc')->table('kyc.kyc_personal_info')->updateOrInsert(
                 ['kyc_case_id' => $caseId],
                 [
@@ -145,14 +155,27 @@ final class KycCaseService
                     'national_id_hash' => $nationalIdHash,
                     'address_line_1'   => $data['address']['line_1'],
                     'address_line_2'   => $data['address']['line_2'] ?? null,
-                    'city'             => $data['address']['city'],
-                    'state_province'   => $data['address']['state_province'] ?? null,
-                    'postal_code'      => $data['address']['postal_code'],
-                    'country_code'     => $data['address']['country_code'],
+                    'city'             => $addressHierarchy['city']->display_name ?? $data['address']['city'],
+                    'state_province'   => $addressHierarchy['state']->display_name ?? ($data['address']['state_province'] ?? null),
+                    'postal_code'      => $data['address']['postal_code'] ?? null,
+                    'country_code'     => $addressHierarchy['country']->code ?? $data['address']['country_code'],
+                    'country_id' => $data['address']['country_id'] ?? null,
+                    'state_province_id' => $data['address']['state_province_id'] ?? null,
+                    'district_id' => $data['address']['district_id'] ?? null,
+                    'city_id' => $data['address']['city_id'] ?? null,
                     'created_at'       => now(),
                     'updated_at'       => now(),
                 ],
             );
+
+            if ($addressHierarchy !== null) {
+                $this->geography->upsertAddress($actorId, [
+                    'line_1' => $data['address']['line_1'], 'line_2' => $data['address']['line_2'] ?? null,
+                    'postal_code' => $data['address']['postal_code'] ?? null,
+                    'country_id' => $data['address']['country_id'], 'state_province_id' => $data['address']['state_province_id'],
+                    'district_id' => $data['address']['district_id'], 'city_id' => $data['address']['city_id'],
+                ], 'customer_kyc', $actorId);
+            }
 
             $this->audit->record(new AuditEventData(
                 action:       'kyc.case.personal-information-captured',

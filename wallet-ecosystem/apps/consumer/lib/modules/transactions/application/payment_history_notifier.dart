@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,6 +8,7 @@ import '../domain/repositories/transaction_repository.dart';
 import '../infrastructure/payment_cache_store.dart';
 import '../data/models/transaction_dto.dart';
 import '../presentation/transaction_repository_provider.dart';
+import '../../../../core/api/feature_read_cache.dart';
 import '../../../../core/api/paginated_result.dart';
 
 // ─── State ────────────────────────────────────────────────────────────────────
@@ -65,8 +67,7 @@ final class PaymentHistoryError extends PaymentHistoryState {
 
 // ─── Notifier ─────────────────────────────────────────────────────────────────
 
-class PaymentHistoryNotifier
-    extends AsyncNotifier<PaymentHistoryState> {
+class PaymentHistoryNotifier extends AsyncNotifier<PaymentHistoryState> {
   final String userId;
 
   PaymentHistoryNotifier(this.userId);
@@ -77,6 +78,11 @@ class PaymentHistoryNotifier
 
   @override
   Future<PaymentHistoryState> build() async {
+    ref.listen(featureReadCacheRevalidatedProvider, (_, update) {
+      if (update.asData?.value == 'wallet-transactions') {
+        unawaited(_loadFromUpdatedCache());
+      }
+    });
     _repo = ref.watch(transactionRepositoryProvider);
     _cache = ref.watch(paymentCacheStoreProvider);
     return _load(userId, _filter);
@@ -145,6 +151,7 @@ class PaymentHistoryNotifier
   }
 
   Future<void> refresh() async {
+    FeatureReadCache.instance.invalidateTag('wallet-transactions');
     final current = state.value;
     if (current is PaymentHistoryLoaded) {
       state = AsyncValue.data(PaymentHistoryRefreshing(
@@ -156,6 +163,22 @@ class PaymentHistoryNotifier
     }
     _filter = _filter.copyWith(page: 1);
     state = AsyncValue.data(await _load(userId, _filter));
+  }
+
+  /// Rechecks the current account/filter against the feature cache. A fresh
+  /// entry causes no network call; stale content is returned while one
+  /// background refresh runs.
+  Future<void> checkFreshness() async {
+    state = AsyncValue.data(await _load(userId, _filter));
+  }
+
+  Future<void> _loadFromUpdatedCache() async {
+    final current = state.value;
+    final filter = current is PaymentHistoryLoaded
+        ? current.filter.copyWith(page: 1)
+        : _filter.copyWith(page: 1);
+    final latest = await _load(userId, filter);
+    state = AsyncValue.data(latest);
   }
 }
 

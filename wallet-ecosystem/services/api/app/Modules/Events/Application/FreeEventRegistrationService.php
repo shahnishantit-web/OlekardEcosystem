@@ -149,6 +149,7 @@ final class FreeEventRegistrationService
         string $actorId,
         string $idempotencyKey,
         ?string $correlationId,
+        array $requestedEventDayIds = [],
     ): array {
         $invitation = $this->db()->table('community_services.event_invitations')
             ->where('id', $invitationId)
@@ -165,6 +166,7 @@ final class FreeEventRegistrationService
             $this->credentials->recoverForDisplay((string) $invitation->token_encrypted),
             $idempotencyKey,
             $correlationId,
+            $requestedEventDayIds,
         );
     }
 
@@ -176,6 +178,7 @@ final class FreeEventRegistrationService
         ?string $invitationToken,
         string $idempotencyKey,
         ?string $correlationId,
+        array $requestedEventDayIds = [],
     ): array {
         if ($idempotencyKey === '' || mb_strlen($idempotencyKey) > 128) {
             throw ValidationException::withMessages(['idempotency_key' => 'A valid Idempotency-Key is required.']);
@@ -184,10 +187,12 @@ final class FreeEventRegistrationService
             abort(422, 'Invitation is invalid or unavailable.');
         }
         $tokenHash = $invitationToken === null ? null : hash('sha256', $invitationToken);
-        $requestHash = hash('sha256', json_encode([$categoryId, $tokenHash], JSON_THROW_ON_ERROR));
+        $requestedEventDayIds = array_values(array_unique(array_map('strval', $requestedEventDayIds)));
+        sort($requestedEventDayIds);
+        $requestHash = hash('sha256', json_encode([$categoryId, $tokenHash, $requestedEventDayIds], JSON_THROW_ON_ERROR));
 
         $registration = $this->db()->transaction(function () use (
-            $eventId, $categoryId, $actorId, $tokenHash, $idempotencyKey, $correlationId, $requestHash,
+            $eventId, $categoryId, $actorId, $tokenHash, $idempotencyKey, $correlationId, $requestHash, $requestedEventDayIds,
         ): array {
             $db = $this->db();
             $event = $db->table('community_services.event_drafts')->where('id', $eventId)->lockForUpdate()->first();
@@ -208,19 +213,35 @@ final class FreeEventRegistrationService
 
             abort_unless($event->workflow_state === 'published'
                 && (int) $event->published_version === (int) $event->version
-                && ($event->lifecycle_state ?? 'active') === 'active', 409,
+                && ($event->lifecycle_state ?? 'active') === 'active' && ! $event->schedule_review_required
+                && $event->expires_at !== null && ! $event->expiry_review_required && now()->lessThan($event->expires_at), 409,
                 'Registration is available only for the current published event.');
             abort_unless($event->sales_state === 'active', 409, 'Free registration is not open.');
             abort_unless(now()->greaterThanOrEqualTo($event->sales_start_at)
                 && now()->lessThan($event->sales_end_at), 409, 'Free registration is outside its sales window.');
 
+            $days = $db->table('community_services.event_days')->where('event_id', $eventId)->orderBy('local_date')->get(['id','local_date','capacity']);
+            abort_if($days->isEmpty(), 409, 'Event dates need Admin review before registration.');
+            $allDayIds = $days->map(static fn ($day): string => (string) $day->id)->all();
+            $mode = (string) ($event->ticketing_mode ?? 'single_day');
+            if ($mode === 'separate_days') {
+                abort_if($requestedEventDayIds === [], 422, 'Choose at least one event day.');
+                abort_if(array_diff($requestedEventDayIds, $allDayIds) !== [], 422, 'A selected event day does not belong to this event.');
+                $selectedDayIds = $requestedEventDayIds;
+            } else {
+                abort_if($requestedEventDayIds !== [], 422, 'This event does not allow day selection.');
+                abort_if($mode === 'single_day' && count($allDayIds) !== 1, 409, 'Event schedule needs Admin review.');
+                $selectedDayIds = $mode === 'full_event' ? $allDayIds : [$allDayIds[0]];
+            }
+
             $approvalSnapshot = $this->complimentaryApprovalSnapshot($event, $category);
             if ($category->allocation_type === 'complimentary' && $approvalSnapshot !== null) {
-                $approvalUseCount = (int) $db->table('community_services.event_free_registrations')
-                    ->where('event_id', $eventId)
-                    ->where('category_id', $categoryId)
-                    ->where('status', 'registered')
-                    ->whereRaw("approval_snapshot->>'approval_id' = ?", [(string) $approvalSnapshot['approval_id']])
+                $approvalUseCount = (int) $db->table('community_services.event_free_registrations as registration')
+                    ->join('community_services.event_tickets as ticket', 'ticket.free_registration_id', '=', 'registration.id')
+                    ->where('registration.event_id', $eventId)
+                    ->where('registration.category_id', $categoryId)
+                    ->where('registration.status', 'registered')
+                    ->whereRaw("registration.approval_snapshot->>'approval_id' = ?", [(string) $approvalSnapshot['approval_id']])
                     ->count();
                 abort_if($approvalUseCount >= (int) $approvalSnapshot['approved_quota'], 409,
                     'This complimentary approval allocation has reached its approved quota.');
@@ -245,24 +266,32 @@ final class FreeEventRegistrationService
                     409, 'Invitation is invalid or unavailable.');
             }
 
-            $personCount = (int) $db->table('community_services.event_free_registrations')
-                ->where('event_id', $eventId)->where('category_id', $categoryId)->where('attendee_actor_id', $actorId)
-                ->where('status', 'registered')->count();
-            abort_if($personCount >= (int) $category->max_per_person, 409, 'The attendee limit for this allocation has been reached.');
-            $freeCount = (int) $db->table('community_services.event_free_registrations')
-                ->where('event_id', $eventId)->where('category_id', $categoryId)->where('status', 'registered')->count();
+            $ticketUnits = $mode === 'separate_days' ? count($selectedDayIds) : 1;
+            $personCount = (int) $db->table('community_services.event_free_registrations as r')
+                ->join('community_services.event_tickets as t', 't.free_registration_id', '=', 'r.id')
+                ->where('r.event_id', $eventId)->where('r.category_id', $categoryId)->where('r.attendee_actor_id', $actorId)
+                ->where('r.status', 'registered')->count();
+            abort_if($personCount + $ticketUnits > (int) $category->max_per_person, 409, 'The attendee limit for this allocation has been reached.');
+            foreach ($selectedDayIds as $dayId) {
+                $day = $days->firstWhere('id', $dayId);
+                $issuedForDay = (int) $db->table('community_services.event_ticket_days')->where('event_day_id', $dayId)->count();
+                $paidHoldsForDay = (int) $db->table('community_services.event_inventory_holds')
+                    ->where('event_id', $eventId)->where('category_id', $categoryId)->where('status', 'held')
+                    ->where('expires_at', '>', now())->whereRaw('jsonb_exists(event_day_quantities, ?)', [$dayId])
+                    ->selectRaw('COALESCE(SUM((event_day_quantities ->> ?)::integer),0) AS qty', [$dayId])->value('qty');
+                $dayCapacity = $day->capacity === null ? (int) $event->capacity : (int) $day->capacity;
+                abort_if($issuedForDay + (int) $paidHoldsForDay + $ticketUnits > $dayCapacity, 409, 'The selected event date is sold out.');
+            }
             $quota = $category->allocation_type === 'complimentary' ? (int) $category->complimentary_quota : (int) $category->capacity;
-            abort_if($freeCount >= $quota, 409, 'This allocation has reached its limit.');
-
             $activePaidHolds = (int) $db->table('community_services.event_inventory_holds')
                 ->where('event_id', $eventId)->where('category_id', $categoryId)->where('status', 'held')
                 ->where('expires_at', '>', now())->sum('quantity');
+            abort_if((int) $category->issued_quantity + $activePaidHolds + $ticketUnits > $quota, 409, 'This allocation has reached its limit.');
             abort_if((int) $category->issued_quantity + $activePaidHolds >= (int) $category->capacity,
                 409, 'The event allocation is sold out.');
 
             $registrationId = (string) Uuid::uuid7();
-            $ticketId = (string) Uuid::uuid7();
-            $credential = app(AdmissionCredentialVault::class)->create();
+            $ticketIds = [];
             $now = now();
             $source = (string) $category->allocation_type;
             $db->table('community_services.event_free_registrations')->insert([
@@ -270,17 +299,29 @@ final class FreeEventRegistrationService
                 'category_id' => $categoryId, 'invitation_id' => $invitation?->id, 'attendee_actor_id' => $actorId,
                 'entitlement_source' => $source, 'idempotency_key' => $idempotencyKey, 'request_hash' => $requestHash,
                 'approval_snapshot' => $approvalSnapshot === null ? null : json_encode($approvalSnapshot, JSON_THROW_ON_ERROR),
+                'event_day_ids' => json_encode($selectedDayIds, JSON_THROW_ON_ERROR),
+                'ticketing_mode_snapshot' => $mode,
                 'status' => 'registered', 'registered_at' => $now, 'created_at' => $now, 'updated_at' => $now,
             ]);
-            $db->table('community_services.event_tickets')->insert([
-                'id' => $ticketId, 'order_id' => null, 'order_line_id' => null, 'free_registration_id' => $registrationId,
-                'entitlement_source' => $source, 'entitlement_number' => 1, 'event_id' => $eventId,
-                'organisation_id' => $event->organisation_id, 'owner_actor_id' => $actorId, 'category_id' => $categoryId,
-                'category_name' => $category->name, 'credential_hash' => $credential['hash'],
-                'credential_encrypted' => $credential['encrypted'], 'status' => 'valid',
-                'issued_at' => $now, 'created_at' => $now, 'updated_at' => $now,
-            ]);
-            $db->table('community_services.event_draft_categories')->where('id', $categoryId)->increment('issued_quantity');
+            $ticketIssueDays = $mode === 'separate_days' ? $selectedDayIds : [null];
+            foreach ($ticketIssueDays as $index => $dayId) {
+                $credential = app(AdmissionCredentialVault::class)->create();
+                $ticketId = (string) Uuid::uuid7();
+                $ticketIds[] = $ticketId;
+                $db->table('community_services.event_tickets')->insert([
+                    'id' => $ticketId, 'order_id' => null, 'order_line_id' => null, 'free_registration_id' => $registrationId,
+                    'entitlement_source' => $source, 'entitlement_number' => $index + 1, 'event_id' => $eventId,
+                    'organisation_id' => $event->organisation_id, 'owner_actor_id' => $actorId, 'category_id' => $categoryId,
+                    'category_name' => $category->name, 'credential_hash' => $credential['hash'],
+                    'credential_encrypted' => $credential['encrypted'], 'status' => 'valid',
+                    'issued_at' => $now, 'created_at' => $now, 'updated_at' => $now,
+                ]);
+                foreach ($mode === 'full_event' ? $selectedDayIds : [(string) $dayId] as $ticketDayId) {
+                    $db->table('community_services.event_ticket_days')->insert(['ticket_id' => $ticketId, 'event_id' => $eventId,
+                        'event_day_id' => $ticketDayId, 'created_at' => $now]);
+                }
+            }
+            $db->table('community_services.event_draft_categories')->where('id', $categoryId)->increment('issued_quantity', count($ticketIds));
             if ($invitation !== null) {
                 $db->table('community_services.event_invitations')->where('id', $invitation->id)->increment('uses_count');
                 $this->writeInvitationAudit((string) $invitation->id, $eventId, (string) $event->organisation_id,
@@ -291,8 +332,9 @@ final class FreeEventRegistrationService
                 'action' => 'free_entitlement_issued', 'version' => (int) $event->version, 'created_at' => $now,
             ]);
 
-            return ['registration_id' => $registrationId, 'ticket_id' => $ticketId, 'event_id' => $eventId,
-                'category' => (string) $category->name, 'source' => $source];
+            return ['registration_id' => $registrationId, 'ticket_id' => $ticketIds[0], 'event_id' => $eventId,
+                'category' => (string) $category->name, 'source' => $source,
+                ...($mode === 'single_day' ? [] : ['ticket_ids' => $ticketIds, 'event_day_ids' => $selectedDayIds, 'ticketing_mode' => $mode])];
         }, 3);
 
         $event = $this->db()->table('community_services.event_drafts')->where('id', $eventId)->first(['title', 'starts_at']);
@@ -316,17 +358,24 @@ final class FreeEventRegistrationService
         return $registration;
     }
 
-    /** @return array{registration_id:string,ticket_id:string,event_id:string,category:string,source:string} */
+    /** @return array<string,mixed> */
     private function registrationResult(string $registrationId): array
     {
         $row = $this->db()->table('community_services.event_free_registrations as r')
             ->join('community_services.event_tickets as t', 't.free_registration_id', '=', 'r.id')
             ->join('community_services.event_draft_categories as c', 'c.id', '=', 'r.category_id')
-            ->where('r.id', $registrationId)->first(['r.id', 't.id as ticket_id', 'r.event_id', 'c.name', 'r.entitlement_source']);
-        abort_if($row === null, 409, 'The registration entitlement is unavailable for recovery.');
+            ->where('r.id', $registrationId)->orderBy('t.entitlement_number')->get(['r.id', 't.id as ticket_id', 'r.event_id', 'c.name', 'r.entitlement_source', 'r.event_day_ids', 'r.ticketing_mode_snapshot']);
+        abort_if($row->isEmpty(), 409, 'The registration entitlement is unavailable for recovery.');
 
-        return ['registration_id' => (string) $row->id, 'ticket_id' => (string) $row->ticket_id,
-            'event_id' => (string) $row->event_id, 'category' => (string) $row->name, 'source' => (string) $row->entitlement_source];
+        $first = $row->first();
+        $result = ['registration_id' => (string) $first->id, 'ticket_id' => (string) $first->ticket_id,
+            'event_id' => (string) $first->event_id, 'category' => (string) $first->name, 'source' => (string) $first->entitlement_source];
+        if (in_array((string) $first->ticketing_mode_snapshot, ['full_event','separate_days'], true)) {
+            $result += ['ticket_ids' => $row->pluck('ticket_id')->map(static fn ($id) => (string) $id)->all(),
+                'event_day_ids' => json_decode((string) $first->event_day_ids, true, 512, JSON_THROW_ON_ERROR),
+                'ticketing_mode' => (string) $first->ticketing_mode_snapshot];
+        }
+        return $result;
     }
 
     /** @return array<string, int|string|null>|null */

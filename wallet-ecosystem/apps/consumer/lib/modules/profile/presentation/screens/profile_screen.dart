@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../../core/api/feature_read_cache.dart';
 import 'package:go_router/go_router.dart';
 import '../profile_providers.dart';
 import '../../../../core/theme/design_tokens.dart';
@@ -7,11 +8,34 @@ import '../../../../shared/widgets/error_view.dart';
 import '../../../../shared/widgets/loading_shimmer.dart';
 import '../../../../shared/widgets/consumer_back_button.dart';
 
-class ProfileScreen extends ConsumerWidget {
+class ProfileScreen extends ConsumerStatefulWidget {
   const ProfileScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ProfileScreen> createState() => _ProfileScreenState();
+}
+
+class _ProfileScreenState extends ConsumerState<ProfileScreen>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) ref.invalidate(profileProvider);
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final profileAsync = ref.watch(profileProvider);
 
     return Scaffold(
@@ -26,7 +50,10 @@ class ProfileScreen extends ConsumerWidget {
         ),
         error: (e, _) => ErrorView(
             message: e.toString(),
-            onRetry: () => ref.invalidate(profileProvider)),
+            onRetry: () {
+              FeatureReadCache.instance.invalidateTag('profile');
+              ref.invalidate(profileProvider);
+            }),
         data: (profile) => SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
           child: Column(

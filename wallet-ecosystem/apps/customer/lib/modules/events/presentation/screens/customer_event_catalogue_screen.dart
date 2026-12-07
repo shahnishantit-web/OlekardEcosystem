@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -8,6 +10,7 @@ import 'package:intl/intl.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../../core/di/providers.dart';
+import '../../../../core/api/feature_read_cache.dart';
 import '../../../../core/theme/design_tokens.dart';
 import '../widgets/event_category_style.dart';
 import '../widgets/event_image.dart';
@@ -26,9 +29,11 @@ class CustomerEventCatalogueScreen extends ConsumerStatefulWidget {
 }
 
 class _CustomerEventCatalogueScreenState
-    extends ConsumerState<CustomerEventCatalogueScreen> {
+    extends ConsumerState<CustomerEventCatalogueScreen>
+    with WidgetsBindingObserver {
   bool _loading = true;
   String? _error;
+  bool _staleData = false;
   List<Map<String, dynamic>> _events = [];
   String _filter = 'All';
   String? _location;
@@ -36,34 +41,101 @@ class _CustomerEventCatalogueScreenState
   String _selectedCategory = 'all';
   bool _showAll = false;
   bool _showMoreEventsAsCards = false;
+  Timer? _expiryTimer;
+  StreamSubscription<String>? _cacheSubscription;
+  int _loadGeneration = 0;
 
   @override
   void initState() {
     super.initState();
-    _load();
+    WidgetsBinding.instance.addObserver(this);
+    _cacheSubscription = FeatureReadCache.onRevalidated.listen((tag) {
+      if (tag == 'event-discovery' && mounted) {
+        unawaited(_load(showLoading: false));
+      }
+    });
+    unawaited(_load());
   }
 
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _cacheSubscription?.cancel();
+    _expiryTimer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _events.isNotEmpty) {
+      unawaited(_load(showLoading: false));
+    }
+  }
+
+  Future<void> _load(
+      {bool showLoading = true, bool forceRefresh = false}) async {
+    final generation = ++_loadGeneration;
+    if (showLoading) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     try {
       final response = await ref
           .read(customerEventCatalogueDioProvider)
-          .get<Object?>('/v1/events/customer/catalogue');
+          .get<Object?>('/v1/events/customer/catalogue',
+              options: Options(extra: {
+                if (forceRefresh) 'forceFeatureReadRefresh': true,
+              }));
+      if (!mounted || generation != _loadGeneration) return;
+      _staleData = response.extra['feature_read_cache'] == 'stale';
       final body = response.data as Map<String, dynamic>;
       final rows = body['data'] as List<dynamic>? ?? const [];
-      _events = rows.whereType<Map<String, dynamic>>().toList();
+      _events =
+          rows.whereType<Map<String, dynamic>>().where(_notExpired).toList();
+      _error = null;
+      _scheduleExpiryRefresh();
     } on DioException catch (error) {
-      _error = error.response?.data is Map
-          ? (error.response!.data as Map)['message']?.toString()
-          : null;
-      _error ??= 'Could not load events. Check your connection and try again.';
+      if (generation == _loadGeneration && _events.isEmpty) {
+        _error = error.response?.data is Map
+            ? (error.response!.data as Map)['message']?.toString()
+            : null;
+        _error ??=
+            'Could not load events. Check your connection and try again.';
+      }
     } catch (_) {
-      _error = 'Could not load events. Please try again.';
+      if (generation == _loadGeneration && _events.isEmpty) {
+        _error = 'Could not load events. Please try again.';
+      }
     }
-    if (mounted) setState(() => _loading = false);
+    if (mounted && generation == _loadGeneration)
+      setState(() => _loading = false);
+  }
+
+  bool _notExpired(Map<String, dynamic> event) {
+    final cutoff = DateTime.tryParse(event['expires_at']?.toString() ?? '');
+    return cutoff != null && cutoff.toUtc().isAfter(DateTime.now().toUtc());
+  }
+
+  void _scheduleExpiryRefresh() {
+    _expiryTimer?.cancel();
+    final now = DateTime.now().toUtc();
+    final cutoffs = _events
+        .map(
+            (event) => DateTime.tryParse(event['expires_at']?.toString() ?? ''))
+        .whereType<DateTime>()
+        .map((cutoff) => cutoff.toUtc())
+        .where((cutoff) => cutoff.isAfter(now))
+        .toList()
+      ..sort();
+    if (cutoffs.isEmpty) return;
+    _expiryTimer = Timer(cutoffs.first.difference(now), () {
+      if (!mounted) return;
+      setState(() => _events = _events.where(_notExpired).toList());
+      _scheduleExpiryRefresh();
+      unawaited(_load(showLoading: false));
+    });
   }
 
   @override
@@ -227,11 +299,20 @@ class _CustomerEventCatalogueScreenState
                     ),
                     Expanded(
                       child: RefreshIndicator(
-                        onRefresh: _load,
+                        onRefresh: () => _load(forceRefresh: true),
                         child: ListView(
                           physics: const AlwaysScrollableScrollPhysics(),
                           padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
                           children: [
+                            if (_staleData)
+                              const Padding(
+                                padding: EdgeInsets.only(bottom: 12),
+                                child: Text(
+                                  'Showing saved events while we refresh. Pull down to retry.',
+                                  style:
+                                      TextStyle(color: AppColors.textSecondary),
+                                ),
+                              ),
                             if (visibleEvents.isEmpty)
                               const Padding(
                                 padding: EdgeInsets.only(top: 72),
@@ -450,8 +531,15 @@ class _CustomerEventCatalogueScreenState
         : (event['venue_name']?.toString().trim() ?? '');
   }
 
-  void _openEvent(Map<String, dynamic> event) {
-    Navigator.of(context).push(MaterialPageRoute<void>(
+  Future<void> _openEvent(Map<String, dynamic> event) async {
+    if (!_notExpired(event)) {
+      setState(() => _events.removeWhere((item) => item['id'] == event['id']));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('This event is no longer available.')),
+      );
+      return;
+    }
+    await Navigator.of(context).push<void>(MaterialPageRoute<void>(
       builder: (_) => _CustomerEventDetailsScreen(
         event: event,
         dio: ref.read(customerEventCatalogueDioProvider),
@@ -962,6 +1050,7 @@ class _CustomerEventDetailsScreenState
   bool _hasValidTicket = false;
   int _galleryPage = 0;
   final Map<String, int> _selectedPaidTickets = {};
+  final Set<String> _selectedEventDays = {};
   EventCheckoutSession? _checkoutSession;
 
   @override
@@ -1011,7 +1100,11 @@ class _CustomerEventDetailsScreenState
     try {
       await widget.dio.post<Object?>(
         '/v1/events/$eventId/free-registrations',
-        data: {'category_id': categoryId},
+        data: {
+          'category_id': categoryId,
+          if (_separateDayMode)
+            'event_day_ids': _selectedEventDays.toList()..sort()
+        },
         options: Options(headers: {'Idempotency-Key': const Uuid().v4()}),
       );
       if (mounted) {
@@ -1042,12 +1135,24 @@ class _CustomerEventDetailsScreenState
         categoryId: category['id'].toString(),
         eventTitle: event['title']?.toString(),
         categoryName: category['name']?.toString(),
+        eventDays: _scheduledDays(event),
+        ticketingMode: event['ticketing_mode']?.toString() ?? 'single_day',
+        selectedEventDayIds: _selectedEventDays.toList(),
       ),
     ));
   }
 
   bool _hasContent(Map<String, dynamic> event, String field) =>
       event[field]?.toString().trim().isNotEmpty ?? false;
+
+  bool get _separateDayMode =>
+      widget.event['ticketing_mode'] == 'separate_days';
+
+  List<Map<String, dynamic>> _scheduledDays(Map<String, dynamic> event) =>
+      (event['scheduled_days'] as List<dynamic>? ?? const [])
+          .whereType<Map>()
+          .map((day) => Map<String, dynamic>.from(day))
+          .toList();
 
   List<String?> _galleryImages(Map<String, dynamic> event) {
     final images = <String?>[];
@@ -1129,6 +1234,8 @@ class _CustomerEventDetailsScreenState
         selectedQuantities: paidSelection,
         dio: widget.dio,
         session: session,
+        selectedEventDayIds:
+            _separateDayMode ? (_selectedEventDays.toList()..sort()) : const [],
       );
       return;
     }
@@ -1505,8 +1612,46 @@ class _CustomerEventDetailsScreenState
             padding: const EdgeInsets.symmetric(horizontal: 20),
             child: KeyedSubtree(
               key: _ticketSectionKey,
-              child: Text('Available tickets',
-                  style: Theme.of(context).textTheme.titleLarge),
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Available tickets',
+                        style: Theme.of(context).textTheme.titleLarge),
+                    if (_scheduledDays(event).isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                          _separateDayMode
+                              ? 'Select the dates you want to attend. A separate ticket is issued for each selected date.'
+                              : event['ticketing_mode'] == 'full_event'
+                                  ? 'One ticket covers every scheduled event date.'
+                                  : 'Single-day admission.',
+                          style: Theme.of(context).textTheme.bodySmall),
+                      const SizedBox(height: 6),
+                      for (final day in _scheduledDays(event))
+                        if (_separateDayMode)
+                          CheckboxListTile(
+                            contentPadding: EdgeInsets.zero,
+                            dense: true,
+                            value: _selectedEventDays
+                                .contains(day['id']?.toString()),
+                            title: Text(_formatDate(DateTime.tryParse(
+                                    day['local_date']?.toString() ?? '') ??
+                                DateTime(1970))),
+                            onChanged: (value) => setState(() {
+                              final id = day['id']?.toString();
+                              if (id == null) return;
+                              value == true
+                                  ? _selectedEventDays.add(id)
+                                  : _selectedEventDays.remove(id);
+                              _checkoutSession = null;
+                            }),
+                          )
+                        else
+                          Padding(
+                              padding: const EdgeInsets.only(top: 4),
+                              child: Text('• ${day['local_date']}')),
+                    ],
+                  ]),
             ),
           ),
           const SizedBox(height: 12),
@@ -1580,6 +1725,7 @@ class _CustomerEventDetailsScreenState
               final selectedQuantity = _selectedPaidTickets[categoryId] ?? 0;
               final maximumQuantity = _maxSelectableQuantity(event, category);
               final categoryUnavailable = soldOutCategory ||
+                  (_separateDayMode && _selectedEventDays.isEmpty) ||
                   bookingOpensLater ||
                   bookingClosed ||
                   soldOut;

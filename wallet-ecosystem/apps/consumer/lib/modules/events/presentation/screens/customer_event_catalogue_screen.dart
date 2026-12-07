@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -8,6 +10,7 @@ import 'package:intl/intl.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../../core/di/providers.dart';
+import '../../../../core/api/feature_read_cache.dart';
 import '../../../../core/theme/design_tokens.dart';
 import '../../../../shared/widgets/consumer_loading_view.dart';
 import '../../../../shared/widgets/consumer_back_button.dart';
@@ -28,9 +31,11 @@ class CustomerEventCatalogueScreen extends ConsumerStatefulWidget {
 }
 
 class _CustomerEventCatalogueScreenState
-    extends ConsumerState<CustomerEventCatalogueScreen> {
+    extends ConsumerState<CustomerEventCatalogueScreen>
+    with WidgetsBindingObserver {
   bool _loading = true;
   String? _error;
+  bool _staleData = false;
   List<Map<String, dynamic>> _events = [];
   String _filter = 'All';
   String? _location;
@@ -38,14 +43,35 @@ class _CustomerEventCatalogueScreenState
   String _selectedCategory = 'all';
   bool _showAll = false;
   bool _showMoreEventsAsCards = false;
+  Timer? _expiryTimer;
+  StreamSubscription<String>? _cacheSubscription;
 
   @override
   void initState() {
     super.initState();
-    _load();
+    WidgetsBinding.instance.addObserver(this);
+    _cacheSubscription = FeatureReadCache.onRevalidated.listen((tag) {
+      if (tag == 'event-discovery' && mounted) unawaited(_load());
+    });
+    unawaited(_load());
   }
 
-  Future<void> _load() async {
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _expiryTimer?.cancel();
+    _cacheSubscription?.cancel();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _events.isNotEmpty) {
+      unawaited(_load());
+    }
+  }
+
+  Future<void> _load({bool forceRefresh = false}) async {
     setState(() {
       _loading = true;
       _error = null;
@@ -53,10 +79,16 @@ class _CustomerEventCatalogueScreenState
     try {
       final response = await ref
           .read(customerEventCatalogueDioProvider)
-          .get<Object?>('/v1/events/customer/catalogue');
+          .get<Object?>('/v1/events/customer/catalogue',
+              options: Options(extra: {
+                if (forceRefresh) 'forceFeatureReadRefresh': true,
+              }));
       final body = response.data as Map<String, dynamic>;
+      _staleData = response.extra['feature_read_cache'] == 'stale';
       final rows = body['data'] as List<dynamic>? ?? const [];
-      _events = rows.whereType<Map<String, dynamic>>().toList();
+      _events =
+          rows.whereType<Map<String, dynamic>>().where(_notExpired).toList();
+      _scheduleExpiryRefresh();
     } on DioException catch (error) {
       _error = error.response?.data is Map
           ? (error.response!.data as Map)['message']?.toString()
@@ -66,6 +98,31 @@ class _CustomerEventCatalogueScreenState
       _error = 'Could not load events. Please try again.';
     }
     if (mounted) setState(() => _loading = false);
+  }
+
+  bool _notExpired(Map<String, dynamic> event) {
+    final cutoff = DateTime.tryParse(event['expires_at']?.toString() ?? '');
+    return cutoff != null && cutoff.toUtc().isAfter(DateTime.now().toUtc());
+  }
+
+  void _scheduleExpiryRefresh() {
+    _expiryTimer?.cancel();
+    final now = DateTime.now().toUtc();
+    final cutoffs = _events
+        .map(
+            (event) => DateTime.tryParse(event['expires_at']?.toString() ?? ''))
+        .whereType<DateTime>()
+        .map((cutoff) => cutoff.toUtc())
+        .where((cutoff) => cutoff.isAfter(now))
+        .toList()
+      ..sort();
+    if (cutoffs.isEmpty) return;
+    _expiryTimer = Timer(cutoffs.first.difference(now), () {
+      if (!mounted) return;
+      setState(() => _events = _events.where(_notExpired).toList());
+      _scheduleExpiryRefresh();
+      unawaited(_load());
+    });
   }
 
   @override
@@ -233,11 +290,20 @@ class _CustomerEventCatalogueScreenState
                     ),
                     Expanded(
                       child: RefreshIndicator(
-                        onRefresh: _load,
+                        onRefresh: () => _load(forceRefresh: true),
                         child: ListView(
                           physics: const AlwaysScrollableScrollPhysics(),
                           padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
                           children: [
+                            if (_staleData)
+                              const Padding(
+                                padding: EdgeInsets.only(bottom: 12),
+                                child: Text(
+                                  'Showing saved events while we refresh. Pull down to retry.',
+                                  style:
+                                      TextStyle(color: AppColors.textSecondary),
+                                ),
+                              ),
                             if (visibleEvents.isEmpty)
                               const Padding(
                                 padding: EdgeInsets.only(top: 72),

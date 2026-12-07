@@ -88,8 +88,12 @@ final class KycCaseController extends Controller
             'address.line_2'        => 'nullable|string|max:255',
             'address.city'          => 'required|string|max:100',
             'address.state_province' => 'nullable|string|max:100',
-            'address.postal_code'   => 'required|string|max:20',
-            'address.country_code'  => 'required|string|size:2',
+            'address.postal_code'   => 'nullable|string|max:32',
+            'address.country_code'  => 'required_without:address.country_id|string|size:2',
+            'address.country_id' => 'nullable|uuid|required_with:address.city_id,address.district_id,address.state_province_id',
+            'address.state_province_id' => 'nullable|uuid|required_with:address.country_id,address.district_id,address.city_id',
+            'address.district_id' => 'nullable|uuid|required_with:address.country_id,address.state_province_id,address.city_id',
+            'address.city_id' => 'nullable|uuid|required_with:address.country_id,address.state_province_id,address.district_id',
         ]);
 
         try {

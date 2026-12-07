@@ -12,6 +12,7 @@ import '../../../core/security/pin_service.dart';
 import '../../../core/security/biometric_service.dart';
 import '../../../core/notifications/push_notification_service.dart';
 import '../../../core/session/session_event_bus.dart';
+import '../../../core/api/feature_read_cache.dart';
 
 enum AuthStateEnum {
   unauthenticated,
@@ -19,6 +20,7 @@ enum AuthStateEnum {
   verifyingPin,
   authenticated,
   registering,
+  verifyingOtp,
   otpPending,
   profileSetup,
 }
@@ -34,7 +36,10 @@ class AuthState {
   final String? registrationFirstName;
   final String? registrationLastName;
   final String? errorCode;
+  final int? retryAfterSeconds;
   final bool mustChangePin;
+  final String? registrationNextAction;
+  final bool registrationLegacyActivation;
 
   const AuthState({
     required this.status,
@@ -47,7 +52,10 @@ class AuthState {
     this.registrationFirstName,
     this.registrationLastName,
     this.errorCode,
+    this.retryAfterSeconds,
     this.mustChangePin = false,
+    this.registrationNextAction,
+    this.registrationLegacyActivation = false,
   });
 
   bool get isAuthenticated => status == AuthStateEnum.authenticated;
@@ -63,21 +71,36 @@ class AuthState {
     String? registrationFirstName,
     String? registrationLastName,
     String? errorCode,
+    int? retryAfterSeconds,
     bool? mustChangePin,
+    String? registrationNextAction,
+    bool clearRegistrationNextAction = false,
+    bool clearRegistrationToken = false,
+    bool clearOtpReference = false,
+    bool? registrationLegacyActivation,
   }) =>
       AuthState(
         status: status ?? this.status,
         customer: customer ?? this.customer,
         error: error,
-        otpReference: otpReference ?? this.otpReference,
+        otpReference:
+            clearOtpReference ? null : otpReference ?? this.otpReference,
         challengeToken: challengeToken ?? this.challengeToken,
-        registrationToken: registrationToken ?? this.registrationToken,
+        registrationToken: clearRegistrationToken
+            ? null
+            : registrationToken ?? this.registrationToken,
         registrationPhone: registrationPhone ?? this.registrationPhone,
         registrationFirstName:
             registrationFirstName ?? this.registrationFirstName,
         registrationLastName: registrationLastName ?? this.registrationLastName,
         errorCode: errorCode,
+        retryAfterSeconds: retryAfterSeconds,
         mustChangePin: mustChangePin ?? this.mustChangePin,
+        registrationNextAction: clearRegistrationNextAction
+            ? null
+            : registrationNextAction ?? this.registrationNextAction,
+        registrationLegacyActivation:
+            registrationLegacyActivation ?? this.registrationLegacyActivation,
       );
 }
 
@@ -135,7 +158,12 @@ class AuthNotifier extends StateNotifier<AuthState> {
   }
 
   Future<void> register(String phone) async {
-    state = state.copyWith(status: AuthStateEnum.registering);
+    state = state.copyWith(
+      status: AuthStateEnum.registering,
+      error: null,
+      clearRegistrationToken: true,
+      clearOtpReference: true,
+    );
     try {
       final otpRef = await _repo.register(
         phone: phone,
@@ -148,6 +176,10 @@ class AuthNotifier extends StateNotifier<AuthState> {
         registrationPhone: phone,
         registrationFirstName: '',
         registrationLastName: '',
+        clearRegistrationNextAction: true,
+        registrationLegacyActivation: false,
+        error: null,
+        errorCode: null,
       );
     } catch (e) {
       state = state.copyWith(
@@ -162,30 +194,51 @@ class AuthNotifier extends StateNotifier<AuthState> {
 
   Future<void> initiateRegistration({
     required String phone,
-    required String firstName,
-    required String lastName,
+    String firstName = '',
+    String lastName = '',
+    Map<String, dynamic>? address,
   }) async {
-    state = state.copyWith(status: AuthStateEnum.registering);
+    final samePhone =
+        _phoneKey(phone) == _phoneKey(state.registrationPhone ?? '');
+    state = state.copyWith(
+      status: AuthStateEnum.registering,
+      error: null,
+      clearRegistrationToken: true,
+      clearOtpReference: true,
+    );
     try {
       final otpRef = await _repo.register(
         phone: phone,
         firstName: firstName,
         lastName: lastName,
+        address: address,
       );
       state = state.copyWith(
         status: AuthStateEnum.otpPending,
         otpReference: otpRef,
         registrationPhone: phone,
-        registrationFirstName: firstName,
-        registrationLastName: lastName,
+        registrationFirstName: firstName.isNotEmpty
+            ? firstName
+            : (samePhone ? state.registrationFirstName ?? '' : ''),
+        registrationLastName: lastName.isNotEmpty
+            ? lastName
+            : (samePhone ? state.registrationLastName ?? '' : ''),
+        clearRegistrationNextAction: true,
+        registrationLegacyActivation: false,
+        error: null,
+        errorCode: null,
       );
     } catch (e) {
       state = state.copyWith(
         status: AuthStateEnum.unauthenticated,
         error: e.toString(),
         registrationPhone: phone,
-        registrationFirstName: firstName,
-        registrationLastName: lastName,
+        registrationFirstName: firstName.isNotEmpty
+            ? firstName
+            : (samePhone ? state.registrationFirstName ?? '' : ''),
+        registrationLastName: lastName.isNotEmpty
+            ? lastName
+            : (samePhone ? state.registrationLastName ?? '' : ''),
       );
     }
   }
@@ -194,17 +247,39 @@ class AuthNotifier extends StateNotifier<AuthState> {
     final otpRef = state.otpReference;
     if (otpRef == null) return;
 
+    state = state.copyWith(status: AuthStateEnum.verifyingOtp, error: null);
     try {
-      final regToken = await _repo.verifyOtp(
+      final verification = await _repo.verifyOtp(
         otpReference: otpRef,
         otpCode: code,
       );
+      if (verification.nextAction == 'sign_in') {
+        state = state.copyWith(
+          status: AuthStateEnum.unauthenticated,
+          registrationNextAction: 'sign_in',
+          clearRegistrationToken: true,
+          clearOtpReference: true,
+          error:
+              'Your number is verified. Sign in or use Forgot PIN to continue.',
+        );
+        return;
+      }
       state = state.copyWith(
         status: AuthStateEnum.profileSetup,
-        registrationToken: regToken,
+        registrationToken: verification.registrationToken,
+        registrationFirstName:
+            verification.firstName ?? state.registrationFirstName,
+        registrationLastName:
+            verification.lastName ?? state.registrationLastName,
+        registrationNextAction: verification.nextAction,
+        registrationLegacyActivation:
+            verification.nextAction == 'agent_customer_activation',
+        error: null,
+        errorCode: null,
       );
     } catch (e) {
       state = state.copyWith(
+        status: AuthStateEnum.otpPending,
         error: e.toString(),
         errorCode: e is AuthException ? e.code : null,
       );
@@ -212,6 +287,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
   }
 
   Future<void> restartRegistrationVerification() async {
+    final returnStatus = state.status;
     final phone = state.registrationPhone;
     final firstName = state.registrationFirstName;
     final lastName = state.registrationLastName;
@@ -227,19 +303,56 @@ class AuthNotifier extends StateNotifier<AuthState> {
       state = state.copyWith(
         status: AuthStateEnum.otpPending,
         otpReference: otpReference,
+        clearRegistrationToken: true,
         error: null,
         errorCode: null,
       );
     } catch (e) {
       state = state.copyWith(
-        status: AuthStateEnum.profileSetup,
+        // Preserve the current step: an OTP resend failure should not eject
+        // the customer from OTP entry, while an expired setup token stays on
+        // the profile/setup recovery screen.
+        status: returnStatus,
         error: e.toString(),
         errorCode: e is AuthException ? e.code : null,
       );
     }
   }
 
-  Future<void> completeRegistration() async {
+  /// Return to phone entry after OTP has been consumed. Keep the verified
+  /// phone and non-sensitive name fields, but discard the one-time token/code.
+  void returnToRegistrationPhone() {
+    state = state.copyWith(
+      status: AuthStateEnum.unauthenticated,
+      clearRegistrationToken: true,
+      clearOtpReference: true,
+      clearRegistrationNextAction: true,
+      registrationLegacyActivation: false,
+      error: null,
+      errorCode: null,
+    );
+  }
+
+  void updateRegistrationName(
+      {required String firstName, required String lastName}) {
+    state = state.copyWith(
+      registrationFirstName: firstName,
+      registrationLastName: lastName,
+    );
+  }
+
+  String _phoneKey(String phone) {
+    final digits = phone.replaceAll(RegExp(r'\D'), '');
+    return digits.length == 8 ? '267$digits' : digits;
+  }
+
+  Future<void> completeRegistration({
+    String? firstName,
+    String? lastName,
+    String? pin,
+    String? pinConfirmation,
+    bool termsAccepted = false,
+  }) async {
     final regToken = state.registrationToken;
     if (regToken == null) return;
 
@@ -247,6 +360,12 @@ class AuthNotifier extends StateNotifier<AuthState> {
     try {
       final customer = await _repo.completeRegistration(
         registrationToken: regToken,
+        firstName: state.registrationLegacyActivation ? null : firstName,
+        lastName: state.registrationLegacyActivation ? null : lastName,
+        pin: state.registrationLegacyActivation ? null : pin,
+        pinConfirmation:
+            state.registrationLegacyActivation ? null : pinConfirmation,
+        termsAccepted: termsAccepted,
       );
       const storage = SecureStorageService();
       await storage.writePinChangeRequired(customer.mustChangePin);
@@ -254,6 +373,8 @@ class AuthNotifier extends StateNotifier<AuthState> {
         status: AuthStateEnum.authenticated,
         customer: customer,
         mustChangePin: customer.mustChangePin,
+        clearRegistrationToken: true,
+        clearOtpReference: true,
         errorCode: null,
       );
       if (!customer.mustChangePin) await _registerPushToken();
@@ -321,6 +442,8 @@ class AuthNotifier extends StateNotifier<AuthState> {
       state = state.copyWith(
         status: AuthStateEnum.otpPending,
         error: e.toString(),
+        errorCode: e is AuthException ? e.code : null,
+        retryAfterSeconds: e is AuthException ? e.retryAfterSeconds : null,
       );
     } finally {
       _loginVerificationInProgress = false;
@@ -350,10 +473,12 @@ class AuthNotifier extends StateNotifier<AuthState> {
       newPin: newPin,
     );
     await const SecureStorageService().clearCustomerAuthSession();
+    FeatureReadCache.instance.clear();
     state = const AuthState(status: AuthStateEnum.unauthenticated);
   }
 
   void requireReauth() {
+    FeatureReadCache.instance.clear();
     state = const AuthState(status: AuthStateEnum.unauthenticated);
   }
 

@@ -26,6 +26,10 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
+    registrationToken:
+      type: http
+      scheme: bearer
+      description: Short-lived, single-use opaque token returned after Customer phone verification.
 
   schemas:
     Error:
@@ -99,7 +103,177 @@ components:
         token_type:    { type: string, enum: [Bearer] }
         expires_in:    { type: integer, description: seconds until access token expiry }
 
+    CanonicalAddressRequest:
+      type: object
+      required: [address]
+      properties:
+        address:
+          type: object
+          required: [line_1, country_id, state_province_id, district_id, city_id]
+          properties:
+            line_1: { type: string, maxLength: 255 }
+            line_2: { type: string, nullable: true, maxLength: 255 }
+            postal_code: { type: string, nullable: true, maxLength: 32 }
+            country_id: { type: string, format: uuid }
+            state_province_id: { type: string, format: uuid }
+            district_id: { type: string, format: uuid }
+            city_id: { type: string, format: uuid }
+
+    OrganisationCityRuleRequest:
+      type: object
+      required: [country_id, state_province_id, district_id, city_id]
+      properties:
+        country_id: { type: string, format: uuid }
+        state_province_id: { type: string, format: uuid }
+        district_id: { type: string, format: uuid }
+        city_id: { type: string, format: uuid }
+
 paths:
+  /customer/auth/register/initiate:
+    post:
+      operationId: initiateCustomerPhoneRegistration
+      summary: Start or resume Customer phone verification
+      description: |
+        Public and rate limited. Accepts a local Botswana subscriber number or an
+        international number with a calling code. The server normalizes the phone
+        number and returns the same challenge shape for new, pending, and existing
+        accounts. Account status and profile information are never disclosed here.
+        Optional address fields remain for compatible clients; new signup defers
+        address collection until an existing service requires locality.
+      tags: [Registration]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [phone]
+              properties:
+                phone: { type: string, example: "71000001" }
+                first_name: { type: string, maxLength: 100, deprecated: true }
+                last_name: { type: string, maxLength: 100, deprecated: true }
+      responses:
+        "202":
+          description: OTP challenge created or reissued; no OTP is returned
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  otp_reference: { type: string, format: uuid }
+                  expires_at: { type: string, format: date-time }
+        "422": { description: Invalid phone number }
+        "429": { description: Verification request rate limit reached }
+
+  /customer/auth/register/verify:
+    post:
+      operationId: verifyCustomerRegistrationPhone
+      summary: Verify phone ownership and choose the next registration step
+      description: |
+        A successful new or pending Customer verification returns a short-lived,
+        single-use registration_token and next_action=finish_setup. Admin-assisted
+        name prefill is returned only after this OTP succeeds. An existing account
+        returns next_action=sign_in without a registration token. Invalid, expired,
+        consumed, or over-attempt OTP challenges are rejected by Identity policy.
+      tags: [Registration]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [otp_reference, otp_code]
+              properties:
+                otp_reference: { type: string, format: uuid }
+                otp_code: { type: string, minLength: 4, maxLength: 8 }
+      responses:
+        "200":
+          description: Phone verified; next action and optional verified profile prefill
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  registration_token: { type: string }
+                  next_action: { type: string, enum: [finish_setup, sign_in, agent_customer_activation] }
+                  prefill:
+                    type: object
+                    nullable: true
+                    properties:
+                      first_name: { type: string, nullable: true }
+                      last_name: { type: string, nullable: true }
+        "401": { description: OTP invalid or expired }
+
+  /customer/auth/register/complete:
+    post:
+      operationId: completeCustomerRegistration
+      summary: Save Customer name, private PIN and terms acceptance
+      description: |
+        Requires the short-lived registration token as a Bearer credential. Current
+        clients submit name, PIN confirmation, and terms acceptance. Legacy clients
+        may omit these fields and continue through the compatible temporary-PIN
+        path. The API never returns a PIN or OTP.
+      tags: [Registration]
+      security:
+        - registrationToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                first_name: { type: string, maxLength: 100 }
+                last_name: { type: string, maxLength: 100 }
+                pin: { type: string, pattern: '^\\d{6}$' }
+                pin_confirmation: { type: string }
+                terms_accepted: { type: boolean }
+                email: { type: string, format: email, nullable: true }
+      responses:
+        "200": { description: Setup saved and the existing activation status/next action returned }
+        "401": { description: Registration token invalid or expired }
+        "409": { description: Registration setup cannot be resumed for this account }
+        "422": { description: PIN policy or terms validation failed }
+
+  /agent/auth/onboarding/initiate:
+    post:
+      operationId: initiateAdminInvitedAgentOnboarding
+      summary: Reissue verification for a pending Admin-invited Agent applicant
+      description: |
+        Public and rate-limited. This does not create an account. It only issues a
+        registration challenge for an existing pending Agent application with no
+        PIN credential. The OTP is delivered through the configured channel and
+        is never returned in the response.
+      tags: [Registration]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [phone]
+              properties:
+                phone: { type: string, pattern: '^\\+[1-9][0-9]{7,14}$' }
+      responses:
+        "202": { description: Verification challenge reference and expiry; no OTP value }
+        "404": { description: No eligible pending Agent application was found }
+        "429": { description: Verification request rate limit reached }
+        "422": { description: Invalid phone format }
+
+  /agent-applications/me:
+    get:
+      operationId: getMyAgentApplicantStatus
+      summary: Read the authenticated applicant's Agent application status
+      description: Requires an AGENT actor with the restricted agent.application.read permission. Returns only the applicant's own application and document type/status metadata.
+      tags: [Registration]
+      responses:
+        "200": { description: Application status, KYC outcome, and uploaded document statuses }
+        "403": { description: Applicant permission is missing }
+        "404": { description: No non-rejected application exists for the current user }
+
   # ────────────────────────────────────────────────────────────────────────────
   # Registration & OTP (Phase 5)
   # ────────────────────────────────────────────────────────────────────────────
@@ -1655,6 +1829,145 @@ paths:
       responses:
         "200":
           description: Device unblocked
+
+  /identity/locations:
+    get:
+      operationId: listGeographicLocations
+      summary: List countries or child locations
+      description: Returns active country rows when parent_id is omitted, otherwise the active children of the supplied canonical parent ID.
+      security: []
+      tags: [Registration]
+      parameters:
+        - name: parent_id
+          in: query
+          required: false
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Location rows with stable IDs and parent references
+
+  /identity/profile/address:
+    get:
+      operationId: getMyCanonicalAddress
+      summary: Read the authenticated actor's saved address
+      tags: [Registration]
+      responses:
+        "200":
+          description: Canonical address or null when the record is legacy/incomplete
+    put:
+      operationId: saveMyCanonicalAddress
+      summary: Complete or update the authenticated actor's address
+      tags: [Registration]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CanonicalAddressRequest'
+      responses:
+        "200":
+          description: Address stored after validating the complete parent hierarchy
+        "422":
+          description: Invalid or mismatched location hierarchy
+
+  /admin/identity/locations/import:
+    post:
+      operationId: importApprovedGeography
+      summary: Import an approved, parent-first geography snapshot
+      description: Requires Admin actor, configuration.policy.update, and Idempotency-Key. Do not import example or unapproved geography.
+      tags: [Admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [locations]
+              properties:
+                locations:
+                  type: array
+                  maxItems: 5000
+                  items:
+                    type: object
+                    required: [level, code, display_name]
+                    properties:
+                      ref: { type: string }
+                      parent_ref: { type: string }
+                      parent_id: { type: string, format: uuid, nullable: true }
+                      level: { type: string, enum: [country, state_province, district, city] }
+                      code: { type: string, maxLength: 32 }
+                      display_name: { type: string, maxLength: 120 }
+      responses:
+        "200":
+          description: Imported or refreshed rows with stable IDs
+        "403":
+          description: Missing configuration permission
+        "422":
+          description: Invalid parent ordering or geography row
+
+  /identity/organisations/{id}/membership-rule/preview:
+    post:
+      operationId: previewOrganisationCityMembershipRule
+      summary: Preview eligible Customer matching count for an organisation city
+      description: Requires organisation.registry.request. No memberships are changed.
+      tags: [Admin]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrganisationCityRuleRequest'
+      responses:
+        "200": { description: Matching, already-member, and eligible-to-enrol counts }
+        "422": { description: Invalid hierarchy or organisation-country mismatch }
+
+  /identity/organisations/{id}/membership-rule:
+    get:
+      operationId: getOrganisationCityMembershipRule
+      summary: Read an organisation's saved city membership rule
+      description: Requires organisation.registry.read.
+      tags: [Admin]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200": { description: Saved rule or null }
+    put:
+      operationId: configureOrganisationCityMembershipRule
+      summary: Activate or update an organisation city membership rule
+      description: Requires organisation.registry.request and Idempotency-Key. Enrols matching active Customer actors only; existing memberships are preserved.
+      tags: [Admin]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrganisationCityRuleRequest'
+      responses:
+        "201": { description: Rule status, match/enrollment counts, and preservation count }
+        "403": { description: Missing registry request permission }
+        "422": { description: Invalid hierarchy or organisation-country mismatch }
+
+  /identity/organisations/membership-rule-reviews:
+    get:
+      operationId: listOrganisationMembershipCityReviews
+      summary: List open city-change membership review cases
+      description: Requires organisation.registry.read. Existing membership statuses are retained pending an approved lifecycle policy.
+      tags: [Admin]
+      responses:
+        "200": { description: Open review cases }
 
 tags:
   - name: Registration

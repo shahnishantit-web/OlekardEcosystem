@@ -41,6 +41,14 @@ final class KycController
             }
         }
 
+        if ($userId = $request->query('user_id')) {
+            if (Uuid::isValid((string) $userId)) {
+                $query->where('k.user_id', (string) $userId);
+            } else {
+                $query->whereRaw('1 = 0');
+            }
+        }
+
         if ($tier = $request->query('tier')) {
             // KYC cases do not own a tier field. Preserve an honest unassigned tier instead of
             // interpreting attempt_number or another module's data as a KYC tier.
@@ -128,6 +136,19 @@ final class KycController
             ->get(['provider_name', 'outcome', 'confidence_score', 'created_at']);
         $documentType = $documents->first()?->document_type ?? 'unknown';
         $name = trim(($profile->first_name ?? '').' '.($profile->last_name ?? ''));
+        $locationNames = [];
+        if ($personal !== null) {
+            $locationIds = array_values(array_filter([
+                $personal->country_id ?? null,
+                $personal->state_province_id ?? null,
+                $personal->district_id ?? null,
+                $personal->city_id ?? null,
+            ]));
+            if ($locationIds !== []) {
+                $locationNames = DB::connection('identity')->table('identity.geographic_locations')
+                    ->whereIn('id', $locationIds)->pluck('display_name', 'id')->all();
+            }
+        }
 
         return response()->json(['data' => [
             'id'                 => $item->id,
@@ -156,8 +177,13 @@ final class KycController
                 'nationality'     => $personal->nationality,
                 'address'         => [
                     'line_1'        => $personal->address_line_1,
-                    'city'          => $personal->city,
+                    'line_2'        => $personal->address_line_2,
+                    'city'          => $locationNames[$personal->city_id ?? ''] ?? $personal->city,
+                    'state_province' => $locationNames[$personal->state_province_id ?? ''] ?? $personal->state_province,
+                    'district'      => $locationNames[$personal->district_id ?? ''] ?? null,
                     'country_code'  => $personal->country_code,
+                    'country_name'  => $locationNames[$personal->country_id ?? ''] ?? null,
+                    'postal_code'   => $personal->postal_code,
                 ],
             ] : null,
             'verification_results' => $verificationResults->map(fn ($result): array => [

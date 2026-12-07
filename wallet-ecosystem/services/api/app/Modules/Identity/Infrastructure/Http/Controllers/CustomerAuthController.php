@@ -8,6 +8,7 @@ use App\Modules\Identity\Application\Commands\LoginWithPinCommand;
 use App\Modules\Identity\Application\Commands\CreatePinCommand;
 use App\Modules\Identity\Application\Commands\RegisterUserCommand;
 use App\Modules\Identity\Application\Commands\VerifyOtpCommand;
+use App\Modules\Identity\Application\Services\PhoneNumberNormalizer;
 use App\Modules\Identity\Domain\Contracts\TokenServiceContract;
 use App\Modules\Identity\Domain\Contracts\UserRepositoryInterface;
 use App\Modules\Identity\Domain\Exceptions\AccountLockedException;
@@ -17,16 +18,20 @@ use App\Modules\Identity\Domain\Exceptions\IdentifierAlreadyRegisteredException;
 use App\Modules\Identity\Domain\Exceptions\InvalidCredentialsException;
 use App\Modules\Identity\Domain\Exceptions\OtpInvalidOrExpiredException;
 use App\Modules\Identity\Domain\Exceptions\OtpRateLimitException;
+use App\Modules\Identity\Domain\Exceptions\PinComplexityException;
 use App\Modules\Identity\Domain\Exceptions\PinBlockedException;
 use App\Modules\Identity\Domain\Services\CredentialService;
 use App\Modules\Identity\Domain\Services\AuthenticationService;
 use App\Modules\Identity\Domain\Services\RegistrationService;
+use App\Modules\Platform\Domain\Contracts\AuditServiceInterface;
+use App\Modules\Platform\Domain\ValueObjects\AuditEventData;
 use App\Modules\Identity\Infrastructure\Cache\IdentityRedisKeys;
 use App\Modules\Identity\Infrastructure\Security\IpHasher;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Redis;
 use Illuminate\Support\Str;
 
@@ -47,6 +52,8 @@ final class CustomerAuthController extends Controller
         private readonly TokenServiceContract  $tokenService,
         private readonly UserRepositoryInterface $users,
         private readonly IpHasher              $ipHasher,
+        private readonly AuditServiceInterface $audit,
+        private readonly PhoneNumberNormalizer $phoneNumbers,
     ) {}
 
     // -------------------------------------------------------------------------
@@ -60,24 +67,61 @@ final class CustomerAuthController extends Controller
      */
     public function initiateRegistration(Request $request): JsonResponse
     {
-        $correlationId  = $request->header('X-Correlation-ID', (string) Str::uuid());
+        $correlationId = $request->header('X-Correlation-ID', (string) Str::uuid());
+        $phoneInput = $request->input('phone');
+        if (! is_string($phoneInput) || trim($phoneInput) === '') {
+            return $this->errorResponse('VALIDATION', 'phone is required.', 422, $correlationId);
+        }
+        $request->validate([
+            'phone' => ['string', 'max:40'],
+            'address.line_1' => ['nullable', 'string', 'max:255'],
+            'address.line_2' => ['nullable', 'string', 'max:255'],
+            'address.postal_code' => ['nullable', 'string', 'max:32'],
+            // Some country hierarchies (including Botswana) go directly from
+            // country to district. State/province is therefore optional; the
+            // canonical hierarchy check below validates whether it is required.
+            'address.country_id' => ['nullable', 'uuid', 'required_with:address.city_id'],
+            'address.state_province_id' => ['nullable', 'uuid'],
+            'address.district_id' => ['nullable', 'uuid', 'required_with:address.city_id'],
+            'address.city_id' => ['nullable', 'uuid', 'required_with:address.country_id,address.district_id,address.state_province_id'],
+            'address.country_code' => ['nullable', 'string', 'size:2'],
+        ]);
+        $address = (array) $request->input('address', []);
+        if (isset($address['country_id'], $address['district_id'], $address['city_id'])) {
+            if (empty($address['line_1'])) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['address.line_1' => 'Address line is required when selecting a city.']);
+            }
+            app(\App\Modules\Identity\Application\Services\GeographicMembershipService::class)->assertHierarchy(
+                $address['country_id'], $address['state_province_id'] ?? null, $address['district_id'], $address['city_id'],
+            );
+        }
         $idempotencyKey = $request->header('X-Idempotency-Key', '');
         $ipHash         = $this->ipHasher->hash($request->ip() ?? '0.0.0.0');
 
-        $phone     = (string) $request->input('phone', '');
+        $phone     = $this->phoneNumbers->normalize($phoneInput);
         $firstName = (string) $request->input('first_name', '');
         $lastName  = (string) $request->input('last_name', '');
 
-        if ($phone === '') {
-            return $this->errorResponse('VALIDATION', 'phone is required.', 422, $correlationId);
-        }
-
         try {
             $existingUser = $this->users->findByMobile($phone);
-            if ($existingUser !== null && $existingUser->status === 'pending_kyc') {
+            if ($existingUser !== null && $existingUser->actor_type === 'CUSTOMER'
+                && $existingUser->status === 'pending_kyc'
+                && ! DB::connection('identity')->table('identity.credentials')
+                    ->where('user_id', $existingUser->id)->where('credential_type', 'pin')->exists()) {
                 $challenge = $this->registration->initiateAgentCustomerActivation($phone, $correlationId, $ipHash);
-            } elseif ($existingUser !== null && $existingUser->status === 'pending_verification') {
+            } elseif ($existingUser !== null
+                && $existingUser->actor_type === 'CUSTOMER'
+                && $existingUser->status === 'pending_verification'
+                && ! DB::connection('identity')->table('identity.credentials')
+                    ->where('user_id', $existingUser->id)->where('credential_type', 'pin')->exists()) {
                 $challenge = $this->registration->reinitiatePendingRegistration($phone, $correlationId, $ipHash);
+            } elseif ($existingUser !== null) {
+                // Keep the initiation response indistinguishable from a new
+                // registration. Account state is disclosed only after OTP proof.
+                $challenge = $this->registration->initiateExistingAccountVerification(
+                    $phone, (string) $existingUser->id, (string) $existingUser->actor_type,
+                    $correlationId, $ipHash,
+                );
             } else {
                 $challenge = $this->registration->initiateRegistration(new RegisterUserCommand(
                     actorType:      'CUSTOMER',
@@ -89,21 +133,31 @@ final class CustomerAuthController extends Controller
                 ));
             }
 
-            // Upsert profile with supplied name — handles async listener race.
-            DB::connection('profile')->table('profile.user_profiles')->upsert(
-                [
-                    'id'            => (string) Str::orderedUuid(),
-                    'user_id'       => $challenge->user_id,
-                    'first_name'    => $firstName ?: null,
-                    'last_name'     => $lastName ?: null,
-                    'mobile_number' => $phone,
-                    'email'         => $existingUser?->email,
-                    'created_at'    => now(),
-                    'updated_at'    => now(),
-                ],
-                ['user_id'],
-                ['first_name', 'last_name', 'mobile_number', 'email', 'updated_at'],
-            );
+            // Admin-assisted applications already have profile names. A new
+            // self-service registration collects them only after OTP proof.
+            if ($existingUser === null && ($firstName !== '' || $lastName !== '')) {
+                DB::connection('profile')->table('profile.user_profiles')->upsert(
+                    [[
+                        'id' => (string) Str::orderedUuid(), 'user_id' => $challenge->user_id,
+                        'first_name' => $firstName ?: null, 'last_name' => $lastName ?: null,
+                        'mobile_number' => $phone, 'email' => $existingUser?->email,
+                        'created_at' => now(), 'updated_at' => now(),
+                    ]],
+                    ['user_id'],
+                    ['first_name', 'last_name', 'mobile_number', 'email', 'updated_at'],
+                );
+            }
+
+            if ($existingUser === null) {
+                DB::connection('identity')->table('identity.users')->where('id', $challenge->user_id)
+                    ->whereNull('onboarding_channel')->update(['onboarding_channel' => 'customer_app', 'updated_at' => now()]);
+            }
+
+            if (isset($address['country_id'], $address['district_id'], $address['city_id'])) {
+                app(\App\Modules\Identity\Application\Services\GeographicMembershipService::class)->upsertAddress(
+                    (string) $challenge->user_id, $address, 'customer_self_service', (string) $challenge->user_id,
+                );
+            }
 
             return response()->json([
                 'success'       => true,
@@ -111,7 +165,7 @@ final class CustomerAuthController extends Controller
                 'expires_at'    => $challenge->expires_at,
             ], 202, ['X-Correlation-ID' => $correlationId]);
         } catch (IdentifierAlreadyRegisteredException) {
-            return $this->errorResponse('IDENTITY_007', 'An account with this phone number already exists.', 409, $correlationId);
+            return $this->errorResponse('IDENTITY_007', 'Unable to start verification. Check the number or try again later.', 409, $correlationId);
         } catch (OtpRateLimitException) {
             return $this->errorResponse('IDENTITY_005', 'Rate limit exceeded. Try again later.', 429, $correlationId);
         }
@@ -137,6 +191,21 @@ final class CustomerAuthController extends Controller
                 ipHash:         $ipHash,
             ));
 
+            $verifiedUser = $challenge->user_id !== null ? $this->users->findById((string) $challenge->user_id) : null;
+            $hasPin = $verifiedUser !== null && DB::connection('identity')->table('identity.credentials')
+                ->where('user_id', $verifiedUser->id)->where('credential_type', 'pin')->exists();
+
+            if ($verifiedUser === null || $verifiedUser->actor_type !== 'CUSTOMER'
+                || ($verifiedUser->status !== 'pending_verification' && $verifiedUser->status !== 'pending_kyc')
+                || ($verifiedUser->status === 'pending_verification' && $hasPin)
+                || ($verifiedUser->status === 'pending_kyc' && $hasPin)) {
+                return response()->json([
+                    'success' => true,
+                    'next_action' => 'sign_in',
+                    'message' => 'Your number is verified. Sign in or use account recovery to continue.',
+                ], 200, ['X-Correlation-ID' => $correlationId]);
+            }
+
             // Issue a single-use registration token (same mechanism as setup_token).
             $rawToken  = base64_encode(random_bytes(32));
             $tokenHash = hash('sha256', $rawToken);
@@ -146,21 +215,29 @@ final class CustomerAuthController extends Controller
             return response()->json([
                 'success'            => true,
                 'registration_token' => $rawToken,
+                'next_action'        => $verifiedUser->status === 'pending_kyc' ? 'agent_customer_activation' : 'finish_setup',
+                'prefill'             => $verifiedUser->status === 'pending_verification'
+                    ? $this->verifiedNamePrefill((string) $verifiedUser->id)
+                    : null,
             ], 200, ['X-Correlation-ID' => $correlationId]);
         } catch (OtpInvalidOrExpiredException) {
             return $this->errorResponse('IDENTITY_003', 'OTP is invalid or expired.', 401, $correlationId);
         }
     }
 
-    /**
-     * POST /v1/customer/auth/register/complete
-     * Expects: Bearer registration_token + {email?}. A temporary POC PIN is assigned.
-     * Returns: {access_token, refresh_token, expires_in, customer}
-     */
+    /** Finish setup after phone verification. Legacy clients may still omit PIN fields. */
     public function completeRegistration(Request $request): JsonResponse
     {
         $correlationId = $request->header('X-Correlation-ID', (string) Str::uuid());
         $ipHash        = $this->ipHasher->hash($request->ip() ?? '0.0.0.0');
+        $data = $request->validate([
+            'first_name' => ['required_with:pin', 'string', 'max:100'],
+            'last_name' => ['required_with:pin', 'string', 'max:100'],
+            'pin' => ['sometimes', 'required', 'string', 'regex:/^\d{6}$/'],
+            'pin_confirmation' => ['required_with:pin', 'same:pin'],
+            'terms_accepted' => ['required_with:pin', 'accepted'],
+            'email' => ['nullable', 'email:rfc', 'max:255'],
+        ]);
 
         $authorization = trim((string) $request->header('Authorization', ''));
         $rawToken = preg_match('/^Bearer\s+(\S+)$/i', $authorization, $matches) === 1
@@ -175,30 +252,69 @@ final class CustomerAuthController extends Controller
             return $this->errorResponse('IDENTITY_018', 'Invalid or expired registration token.', 401, $correlationId);
         }
 
-        $email   = $request->input('email');
-
-        $temporaryPin = (string) config('identity_poc.default_temporary_pin', '111111');
-        if (preg_match('/^\d{6}$/', $temporaryPin) !== 1) $temporaryPin = '111111';
-        $this->credentialService->createTemporaryPin(new CreatePinCommand(
-            userId: (string) $userId,
-            pin: $temporaryPin,
-            correlationId: $correlationId,
-            ipHash: $ipHash,
-        ));
-
-        // Consume the registration token (single-use).
-        Redis::connection(IdentityRedisKeys::REDIS_CONNECTION)
-            ->del(IdentityRedisKeys::setupToken($tokenHash));
-
-        // Update email on profile if supplied.
-        if ($email !== null) {
-            DB::connection('profile')->table('profile.user_profiles')
-                ->where('user_id', (string) $userId)
-                ->update(['email' => $email, 'updated_at' => now()]);
+        $user = $this->users->findById((string) $userId);
+        if ($user === null || $user->actor_type !== 'CUSTOMER') {
+            return $this->errorResponse('IDENTITY_018', 'Invalid or expired registration token.', 401, $correlationId);
         }
 
+        $isNewSetup = isset($data['pin']);
+        if ($isNewSetup && $user->status !== 'pending_verification') {
+            return $this->errorResponse('IDENTITY_018', 'This registration flow is no longer available. Sign in or contact support.', 409, $correlationId);
+        }
+
+        try {
+            if ($isNewSetup) {
+                $existingPin = DB::connection('identity')->table('identity.credentials')
+                    ->where('user_id', (string) $userId)
+                    ->where('credential_type', 'pin')
+                    ->first(['credential_hash', 'status']);
+                if ($existingPin === null) {
+                    $this->credentialService->createPin(new CreatePinCommand(
+                        userId: (string) $userId,
+                        pin: $data['pin'],
+                        correlationId: $correlationId,
+                        ipHash: $ipHash,
+                    ));
+                } elseif ($existingPin->status !== 'active' || ! Hash::driver('argon2id')->check($data['pin'], $existingPin->credential_hash)) {
+                    return $this->errorResponse('IDENTITY_019', 'Setup was already completed with another PIN. Sign in or use account recovery.', 409, $correlationId);
+                }
+                DB::connection('profile')->table('profile.user_profiles')->upsert([[
+                    'id' => (string) Str::orderedUuid(), 'user_id' => (string) $userId,
+                    'first_name' => trim($data['first_name']), 'last_name' => trim($data['last_name']),
+                    'mobile_number' => $user->mobile_number, 'created_at' => now(), 'updated_at' => now(),
+                ]], ['user_id'], ['first_name', 'last_name', 'mobile_number', 'updated_at']);
+                DB::connection('identity')->table('identity.users')->where('id', (string) $userId)
+                    ->where('status', 'pending_verification')->update(['status' => 'active', 'updated_at' => now()]);
+
+                $termsVersion = (string) config('identity.customer_terms_version', 'customer-onboarding-v1');
+                $this->audit->record(new AuditEventData(
+                    action: 'identity.customer.terms-accepted', actorType: 'CUSTOMER', resourceType: 'identity.user',
+                    correlationId: $correlationId, outcome: 'success', actorId: (string) $userId, resourceId: (string) $userId,
+                    afterState: ['terms_version' => $termsVersion, 'accepted' => true], ipAddress: $ipHash,
+                ));
+            } else {
+                // Compatibility for older clients and the Agent-assisted pending_kyc flow.
+                $temporaryPin = (string) config('identity_poc.default_temporary_pin', '111111');
+                if (preg_match('/^\d{6}$/', $temporaryPin) !== 1) $temporaryPin = '111111';
+                $this->credentialService->createTemporaryPin(new CreatePinCommand(
+                    userId: (string) $userId, pin: $temporaryPin, correlationId: $correlationId, ipHash: $ipHash,
+                ));
+            }
+        } catch (\DomainException $exception) {
+            return $this->errorResponse('IDENTITY_019', $exception->getMessage(), 409, $correlationId);
+        } catch (PinComplexityException $exception) {
+            return $this->errorResponse('PIN_POLICY', $exception->getMessage(), 422, $correlationId);
+        }
+
+        if (($data['email'] ?? null) !== null) {
+            DB::connection('profile')->table('profile.user_profiles')
+                ->where('user_id', (string) $userId)->update(['email' => $data['email'], 'updated_at' => now()]);
+        }
+
+        // Consume only after successful credential/profile completion.
+        Redis::connection(IdentityRedisKeys::REDIS_CONNECTION)->del(IdentityRedisKeys::setupToken($tokenHash));
+
         // Pre-trust the device that just completed phone OTP verification.
-        $user           = $this->users->findById((string) $userId);
         $phone          = $user?->mobile_number ?? '';
         $rawFingerprint = self::RAW_FINGERPRINT_PREFIX . $phone;
         $fingerprintHash = hash('sha256', $rawFingerprint);
@@ -244,12 +360,15 @@ final class CustomerAuthController extends Controller
             ->where('user_id', (string) $userId)
             ->first();
 
+        $mustChangePin = ! $isNewSetup;
         return response()->json([
             'success'       => true,
             'access_token'  => $session->accessToken,
             'refresh_token' => $session->refreshToken,
             'expires_in'    => $session->expiresIn,
-            'must_change_pin' => true,
+            'must_change_pin' => $mustChangePin,
+            'status' => $isNewSetup ? 'active' : $user->status,
+            'next_action' => $isNewSetup ? 'home' : 'change_temporary_pin',
             'customer'      => $this->buildCustomerPayload((string) $userId, $phone, $profile),
         ], 200, ['X-Correlation-ID' => $correlationId]);
     }
@@ -379,14 +498,45 @@ final class CustomerAuthController extends Controller
             return $this->errorResponse('IDENTITY_016', 'PIN is blocked. Use recovery flow to unblock.', 423, $correlationId);
         } catch (InvalidCredentialsException) {
             return $this->errorResponse('IDENTITY_002', 'Invalid credentials.', 401, $correlationId);
-        } catch (AccountLockedException) {
-            return $this->errorResponse('IDENTITY_004', 'Account is locked.', 423, $correlationId);
+        } catch (AccountLockedException $exception) {
+            $lockedUntil = $exception->lockedUntil;
+            $retryAfterSeconds = $lockedUntil === null
+                ? null
+                : max(0, $lockedUntil->getTimestamp() - now()->timestamp);
+
+            return response()->json([
+                'success' => false,
+                'error' => [
+                    'code' => 'IDENTITY_004',
+                    'message' => 'Account is locked.',
+                    'retry_after_seconds' => $retryAfterSeconds,
+                    'locked_until' => $lockedUntil?->format(DATE_ATOM),
+                    'trace_id' => $correlationId,
+                ],
+            ], 423, array_filter([
+                'X-Correlation-ID' => $correlationId,
+                'Retry-After' => $retryAfterSeconds === null
+                    ? null
+                    : (string) $retryAfterSeconds,
+            ], static fn (mixed $value): bool => $value !== null));
         }
     }
 
     // -------------------------------------------------------------------------
     // Helpers
     // -------------------------------------------------------------------------
+
+    /** @param object|null $profile */
+    private function verifiedNamePrefill(string $userId): array
+    {
+        $profile = DB::connection('profile')->table('profile.user_profiles')
+            ->where('user_id', $userId)->first(['first_name', 'last_name']);
+
+        return [
+            'first_name' => $profile?->first_name,
+            'last_name' => $profile?->last_name,
+        ];
+    }
 
     /** @param object|null $profile */
     private function buildCustomerPayload(string $userId, string $phone, mixed $profile): array

@@ -170,16 +170,41 @@ final class EventPaymentConfirmationConsumer
                     throw new \LogicException('Inventory hold disappeared during locked ticket issuance.');
                 }
                 $db->table('community_services.event_draft_categories')->where('id', $line->category_id)->lockForUpdate()->increment('issued_quantity', (int) $line->quantity);
-                for ($n = 1; $n <= (int) $line->quantity; $n++) {
+                $dayIds = json_decode((string) ($hold->event_day_ids ?? '[]'), true, 512, JSON_THROW_ON_ERROR);
+                $dayQuantities = json_decode((string) ($hold->event_day_quantities ?? '{}'), true, 512, JSON_THROW_ON_ERROR);
+                $mode = (string) ($event->ticketing_mode ?? 'single_day');
+                abort_if($dayIds === [] || ! is_array($dayIds) || ! in_array($mode, ['single_day','full_event','separate_days'], true), 409,
+                    'Ticket day allocation is missing or requires reconciliation.');
+                $ticketDayAllocations = [];
+                if ($mode === 'separate_days') {
+                    foreach ($dayIds as $dayId) {
+                        $perDay = (int) ($dayQuantities[$dayId] ?? 0);
+                        abort_if($perDay < 1, 409, 'Day-specific ticket quantity is missing from the inventory hold.');
+                        for ($n = 0; $n < $perDay; $n++) $ticketDayAllocations[] = [(string) $dayId];
+                    }
+                } else {
+                    $perTicketDays = $mode === 'full_event' ? array_map('strval', $dayIds) : [(string) $dayIds[0]];
+                    for ($n = 0; $n < (int) $line->quantity; $n++) $ticketDayAllocations[] = $perTicketDays;
+                }
+                abort_unless(count($ticketDayAllocations) === (int) $line->quantity, 409,
+                    'Ticket quantity does not match its scheduled day allocation.');
+                foreach ($ticketDayAllocations as $n => $ticketDayIds) {
                     $secret = $this->credentials->create();
+                    $ticketId = (string) Uuid::uuid7();
                     $db->table('community_services.event_tickets')->insert([
-                        'id' => (string) Uuid::uuid7(), 'order_id' => $order->id, 'order_line_id' => $line->id,
-                        'entitlement_number' => $n, 'event_id' => $order->event_id, 'organisation_id' => $order->organisation_id,
+                        'id' => $ticketId, 'order_id' => $order->id, 'order_line_id' => $line->id,
+                        'entitlement_number' => $n + 1, 'event_id' => $order->event_id, 'organisation_id' => $order->organisation_id,
                         'owner_actor_id' => $order->purchaser_actor_id, 'category_id' => $line->category_id,
                         'category_name' => $line->category_name, 'credential_hash' => $secret['hash'],
                         'credential_encrypted' => $secret['encrypted'], 'status' => 'valid',
                         'issued_at' => now(), 'created_at' => now(), 'updated_at' => now(),
                     ]);
+                    foreach ($ticketDayIds as $ticketDayId) {
+                        $db->table('community_services.event_ticket_days')->insert([
+                            'ticket_id' => $ticketId, 'event_id' => $order->event_id,
+                            'event_day_id' => $ticketDayId, 'created_at' => now(),
+                        ]);
+                    }
                 }
                 $db->table('community_services.event_inventory_holds')->where('id', $hold->id)->update(['status' => 'consumed', 'updated_at' => now()]);
             }

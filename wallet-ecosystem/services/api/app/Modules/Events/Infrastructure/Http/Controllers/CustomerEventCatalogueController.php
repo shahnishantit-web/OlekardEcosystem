@@ -22,7 +22,7 @@ final class CustomerEventCatalogueController extends Controller
         $now = now();
         $events = DB::connection('community_services')->table('community_services.event_drafts')
             ->where('workflow_state', 'published')->where('sales_state', 'active')->where('lifecycle_state', 'active')
-            ->where('starts_at', '>', $now)->where('sales_end_at', '>', $now)
+            ->whereNotNull('expires_at')->where('expires_at', '>', $now)->where('expiry_review_required', false)->where('schedule_review_required', false)
             // Invitation-only events stay visible through the recipient-specific
             // invitations endpoint, never through public discovery.
             ->whereExists(static function ($query): void {
@@ -79,8 +79,10 @@ final class CustomerEventCatalogueController extends Controller
                 'event_category' => $event->event_category ?? 'other',
                 'organiser_name' => $event->organiser_name,
                 'starts_at' => $event->starts_at, 'ends_at' => $event->ends_at, 'timezone' => $event->timezone,
+                'expires_at' => $event->expires_at, 'ticketing_mode' => $event->ticketing_mode ?? 'single_day',
+                'scheduled_days' => DB::connection('community_services')->table('community_services.event_days')->where('event_id', $event->id)->orderBy('local_date')->get(['id', 'local_date']),
                 'sales_start_at' => $event->sales_start_at, 'sales_end_at' => $event->sales_end_at,
-                'booking_status' => now()->lt($event->sales_start_at) ? 'upcoming' : 'open',
+                'booking_status' => now()->lt($event->sales_start_at) ? 'upcoming' : (now()->greaterThanOrEqualTo($event->sales_end_at) ? 'closed' : 'open'),
                 'availability_status' => $isSoldOut ? 'sold_out' : 'available',
                 'event_format' => $event->event_format, 'venue_country_code' => $event->venue_country_code,
                 'venue_name' => $event->venue_name, 'venue_city' => $event->venue_city ?? null,
@@ -113,11 +115,13 @@ final class CustomerEventCatalogueController extends Controller
             ->whereColumn('i.uses_count', '<', 'i.max_uses')
             ->where('e.workflow_state', 'published')->whereColumn('e.published_version', 'e.version')
             ->where('e.lifecycle_state', 'active')->where('e.starts_at', '>', $now)
-            ->where('e.sales_state', 'active')->where('e.sales_end_at', '>', $now)
+            ->whereNotNull('e.expires_at')->where('e.expires_at', '>', $now)->where('e.expiry_review_required', false)->where('e.schedule_review_required', false)
+            ->where('e.sales_state', 'active')
             ->orderBy('e.starts_at')
             ->get([
                 'i.id as invitation_id', 'i.expires_at', 'i.max_uses', 'i.uses_count',
                 'e.id as event_id', 'e.title as event_title', 'e.image_url', 'e.starts_at', 'e.ends_at',
+                'e.expires_at', 'e.ticketing_mode',
                 'e.event_category',
                 'e.sales_start_at', 'e.venue_name', 'e.venue_city', 'e.venue_address', 'e.organiser_name',
                 'e.currency_code', 'e.currency_precision_snapshot', 'c.id as category_id',
@@ -133,6 +137,8 @@ final class CustomerEventCatalogueController extends Controller
                 'event_category' => $row->event_category === null ? 'other' : (string) $row->event_category,
                 'starts_at' => (string) $row->starts_at,
                 'ends_at' => (string) $row->ends_at,
+                'expires_at' => (string) $row->expires_at,
+                'ticketing_mode' => (string) ($row->ticketing_mode ?? 'single_day'),
                 'sales_start_at' => (string) $row->sales_start_at,
                 'venue_name' => $row->venue_name === null ? null : (string) $row->venue_name,
                 'venue_city' => $row->venue_city === null ? null : (string) $row->venue_city,
@@ -145,7 +151,12 @@ final class CustomerEventCatalogueController extends Controller
                 'price_minor' => (int) $row->price_minor,
                 'allocation_type' => (string) $row->allocation_type,
                 'booking_status' => now()->lt($row->sales_start_at) ? 'upcoming' : 'open',
-            ])->values();
+            ])->map(function (array $invitation): array {
+                $invitation['scheduled_days'] = DB::connection('community_services')->table('community_services.event_days')
+                    ->where('event_id', $invitation['event_id'])->orderBy('local_date')->get(['id','local_date'])
+                    ->map(static fn ($day) => ['id' => (string) $day->id, 'local_date' => (string) $day->local_date])->all();
+                return $invitation;
+            })->values();
 
         return response()->json(['data' => $rows])->header('Cache-Control', 'private, no-store, max-age=0');
     }

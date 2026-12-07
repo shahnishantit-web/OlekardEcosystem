@@ -1,6 +1,7 @@
 import { throwForSystemStatus } from '@/lib/system/http-status';
 import { generateCorrelationId } from '@/lib/utils/correlation';
 import { isApiError, type ApiError } from '@/lib/utils/errors';
+import { reportApiFailure } from '@/lib/system/api-failure';
 export interface ApiResponse<T> {
     success: true;
     data: T;
@@ -34,15 +35,29 @@ export class ApiClient {
             throw new Error('NEXT_PUBLIC_API_URL is not configured for the Admin Panel.');
         }
         const url = `${this.baseUrl}${path}`;
-        const response = await fetch(url, {
-            method,
-            headers: this.buildHeaders(options),
-            ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-            ...(options.signal !== undefined ? { signal: options.signal } : {}),
-        });
+        let response: Response;
+        try {
+            response = await fetch(url, {
+                method,
+                headers: this.buildHeaders(options),
+                ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+                ...(options.signal !== undefined ? { signal: options.signal } : {}),
+            });
+        } catch (cause) {
+            if (!(cause instanceof DOMException && cause.name === 'AbortError'))
+                reportApiFailure(cause, undefined, 'The request could not reach the OleKard service. Check your connection and try again.');
+            throw cause;
+        }
         throwForSystemStatus(response);
-        const json: ApiResult<T> = await response.json();
+        let json: ApiResult<T>;
+        try {
+            json = await response.json();
+        } catch (cause) {
+            reportApiFailure(null, response.status, 'The service returned an unreadable response. Please retry.');
+            throw cause;
+        }
         if (!response.ok || isApiError(json)) {
+            reportApiFailure(json, response.status);
             throw json;
         }
         return json as ApiResponse<T>;

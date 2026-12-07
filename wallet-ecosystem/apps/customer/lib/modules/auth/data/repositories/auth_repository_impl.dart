@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 import '../../domain/entities/customer.dart';
+import '../../domain/entities/registration_verification.dart';
 import '../../domain/repositories/auth_repository.dart';
 import '../models/auth_response_dto.dart';
 import '../../../../core/api/api_client.dart';
@@ -8,7 +9,8 @@ import '../../../../core/security/secure_storage_service.dart';
 class AuthException implements Exception {
   final String message;
   final String? code;
-  const AuthException(this.message, {this.code});
+  final int? retryAfterSeconds;
+  const AuthException(this.message, {this.code, this.retryAfterSeconds});
 
   @override
   String toString() => message;
@@ -36,12 +38,14 @@ class AuthRepositoryImpl implements AuthRepository {
     required String phone,
     required String firstName,
     required String lastName,
+    Map<String, dynamic>? address,
   }) async {
     try {
       final res = await _dio.post('/v1/customer/auth/register/initiate', data: {
         'phone': phone,
         'first_name': firstName,
         'last_name': lastName,
+        if (address != null) 'address': address,
       });
       return res.data['otp_reference'] as String;
     } on DioException catch (e) {
@@ -50,7 +54,7 @@ class AuthRepositoryImpl implements AuthRepository {
   }
 
   @override
-  Future<String> verifyOtp({
+  Future<RegistrationVerification> verifyOtp({
     required String otpReference,
     required String otpCode,
   }) async {
@@ -59,7 +63,13 @@ class AuthRepositoryImpl implements AuthRepository {
         'otp_reference': otpReference,
         'otp_code': otpCode,
       });
-      return res.data['registration_token'] as String;
+      final prefill = res.data['prefill'];
+      return RegistrationVerification(
+        nextAction: res.data['next_action'] as String? ?? 'finish_setup',
+        registrationToken: res.data['registration_token'] as String?,
+        firstName: prefill is Map ? prefill['first_name'] as String? : null,
+        lastName: prefill is Map ? prefill['last_name'] as String? : null,
+      );
     } on DioException catch (e) {
       _handleDioError(e);
     }
@@ -69,11 +79,23 @@ class AuthRepositoryImpl implements AuthRepository {
   Future<Customer> completeRegistration({
     required String registrationToken,
     String? email,
+    String? firstName,
+    String? lastName,
+    String? pin,
+    String? pinConfirmation,
+    bool termsAccepted = false,
   }) async {
     try {
       final res = await _dio.post(
         '/v1/customer/auth/register/complete',
-        data: {if (email != null) 'email': email},
+        data: {
+          if (email != null) 'email': email,
+          if (firstName != null) 'first_name': firstName,
+          if (lastName != null) 'last_name': lastName,
+          if (pin != null) 'pin': pin,
+          if (pinConfirmation != null) 'pin_confirmation': pinConfirmation,
+          if (pin != null) 'terms_accepted': termsAccepted,
+        },
         options:
             Options(headers: {'Authorization': 'Bearer $registrationToken'}),
       );
@@ -219,21 +241,57 @@ class AuthRepositoryImpl implements AuthRepository {
         ? error['message']
         : (body is Map ? body['message'] : null);
     final errors = body is Map ? body['errors'] : null;
-    if (e.response?.statusCode == 422 && errors is Map<String, dynamic>) {
-      final fields = errors.map(
-        (k, v) => MapEntry(k, (v as List).cast<String>()),
-      );
-      throw ValidationException(fields);
+    final details = error is Map ? error['details'] : null;
+    if (e.response?.statusCode == 422) {
+      final fields = <String, List<String>>{};
+      if (errors is Map) {
+        for (final entry in errors.entries) {
+          final values = entry.value;
+          if (values is List) {
+            fields[entry.key.toString()] =
+                values.map((value) => value.toString()).toList();
+          }
+        }
+      }
+      if (fields.isEmpty && details is List) {
+        for (final detail in details.whereType<Map>()) {
+          final field = detail['field']?.toString();
+          final detailMessage = detail['message']?.toString();
+          if (field != null &&
+              field.isNotEmpty &&
+              detailMessage != null &&
+              detailMessage.isNotEmpty) {
+            fields.putIfAbsent(field, () => []).add(detailMessage);
+          }
+        }
+      }
+      if (fields.isNotEmpty) throw ValidationException(fields);
     }
+    if (e.response?.statusCode == 422 &&
+        message is String &&
+        message.trim().isNotEmpty) {
+      // Preserve the server's clear validation summary when no field details
+      // were supplied (for example, a legacy API response).
+      throw AuthException(message,
+          code: error is Map && error['code'] is String
+              ? error['code'] as String
+              : 'VALIDATION_ERROR');
+    }
+    final code = error is Map && error['code'] is String
+        ? error['code'] as String
+        : null;
+    final rawRetryAfter = error is Map ? error['retry_after_seconds'] : null;
+    final retryAfterSeconds = rawRetryAfter is num
+        ? rawRetryAfter.toInt()
+        : int.tryParse(rawRetryAfter?.toString() ?? '');
     throw AuthException(
       message is String
           ? message
           : e.message?.contains('API_BASE_URL is not configured') == true
               ? e.message!
               : 'Unable to authenticate. Please try again.',
-      code: error is Map && error['code'] is String
-          ? error['code'] as String
-          : null,
+      code: code,
+      retryAfterSeconds: code == 'IDENTITY_004' ? retryAfterSeconds : null,
     );
   }
 }

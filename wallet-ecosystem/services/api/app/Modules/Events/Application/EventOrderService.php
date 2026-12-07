@@ -376,7 +376,9 @@ final class EventOrderService
         abort_if($event === null, 404, 'Event was not found.');
         abort_unless($event->workflow_state === 'published' && $event->sales_state === 'active'
             && ($event->lifecycle_state ?? 'active') === 'active'
-            && (int) $event->published_version === (int) $event->version, 409, 'Event is not in its current approved sales state.');
+            && (int) $event->published_version === (int) $event->version
+            && $event->expires_at !== null && ! $event->expiry_review_required && ! $event->schedule_review_required
+            && now()->lessThan($event->expires_at), 409, 'Event is not in its current approved sales state or has expired.');
         abort_unless(($event->event_format ?? 'physical') === 'physical' && preg_match('/^[A-Z]{2}$/D', (string) $event->venue_country_code) === 1,
             409, 'Paid event orders require one approved physical venue country.');
         abort_unless($event->currency_code !== null && $event->currency_precision_snapshot !== null, 409, 'Finance currency assignment is required.');

@@ -170,6 +170,61 @@ paths:
 
   # ─── Users ───────────────────────────────────────────────────────────────────
 
+  /v1/admin/customers/onboarding:
+    post:
+      tags: [users]
+      operationId: initiateOrResumeCustomerOnboarding
+      summary: Start or resume Admin-assisted Customer onboarding
+      description: |
+        Requires admin.write and Idempotency-Key. Creates or resumes the pending
+        Customer identity used by the public Customer phone-registration flow.
+        Staff provide a phone number and name; full address is optional unless a
+        separate policy requires it. The response contains status and the
+        Customer's next action only. OTPs, PINs, registration tokens and sessions
+        are never returned to Admin.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [phone, first_name, last_name]
+              properties:
+                phone: { type: string, example: "71000001" }
+                first_name: { type: string, maxLength: 100 }
+                last_name: { type: string, maxLength: 100 }
+                email: { type: string, format: email, nullable: true }
+                address: { type: object, nullable: true, description: Optional complete canonical address when an existing workflow requires it. }
+      responses:
+        "202":
+          description: Customer verification is pending; no OTP or credential is returned
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      user_id: { type: string, format: uuid }
+                      status: { type: string, example: pending_verification }
+                      channel: { type: string, example: admin }
+                      initiated_by: { type: string, format: uuid, nullable: true }
+                      phone_masked: { type: string }
+                      verification: { type: string, example: pending_customer_verification }
+                      next_action: { type: string }
+        "401": { description: Unauthenticated }
+        "403": { description: Insufficient permissions (requires admin.write) }
+        "409": { description: Phone number is associated with an account that cannot be resumed }
+        "422": { description: Validation or canonical address hierarchy error }
+
   /v1/admin/users:
     get:
       tags: [users]

@@ -73,6 +73,29 @@ it('audits a wrong PIN in its own transaction and returns 401 instead of 500', f
         ->where('event_name', 'Identity.Session.LoginFailed')->exists())->toBeTrue();
 });
 
+it('returns the configured retry time when the customer account is locked', function (): void {
+    DB::connection('identity')->table('identity.users')
+        ->where('id', $this->customer->id)
+        ->update([
+            'locked_at' => now(),
+            'lockout_episode_count' => 1,
+        ]);
+
+    $response = $this->postJson('/v1/customer/auth/login/verify', [
+        'challenge_token' => $this->challenge,
+        'pin' => '123456',
+    ]);
+
+    $response->assertStatus(423)
+        ->assertJsonPath('error.code', 'IDENTITY_004')
+        ->assertJsonPath('error.message', 'Account is locked.')
+        ->assertJsonStructure(['error' => ['retry_after_seconds', 'locked_until']]);
+
+    expect($response->json('error.retry_after_seconds'))->toBeInt()->toBeGreaterThan(0);
+    expect($response->headers->get('Retry-After'))
+        ->toBe((string) $response->json('error.retry_after_seconds'));
+});
+
 it('rejects a client bcrypt hash without counting it as a PIN attempt', function (): void {
     $this->postJson('/v1/customer/auth/login/verify', [
         'challenge_token' => $this->challenge, 'pin_hash' => Hash::make('123456'),

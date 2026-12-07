@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,6 +9,7 @@ import 'package:shared_payment/shared_payment.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../../core/di/providers.dart';
+import '../../../../core/api/feature_read_cache.dart';
 import '../../../../core/theme/design_tokens.dart';
 import '../widgets/event_image.dart';
 
@@ -22,37 +25,59 @@ class CustomerEventTicketsScreen extends ConsumerStatefulWidget {
 
 class _CustomerEventTicketsScreenState
     extends ConsumerState<CustomerEventTicketsScreen>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   List<Map<String, dynamic>> _tickets = const [];
   List<Map<String, dynamic>> _invitations = const [];
   bool _loading = true;
   String? _error;
   String? _invitationError;
   late final TabController _tabController;
+  StreamSubscription<String>? _cacheSubscription;
   final Map<String, String> _invitationIdempotencyKeys = {};
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _tabController = TabController(length: 2, vsync: this);
+    _cacheSubscription = FeatureReadCache.onRevalidated.listen((tag) {
+      if ((tag == 'event-tickets' || tag == 'event-invitations') && mounted) {
+        unawaited(_load());
+      }
+    });
     _load();
   }
 
   @override
   void dispose() {
     _tabController.dispose();
+    _cacheSubscription?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_load(forceRefresh: false, showLoading: false));
+    }
+  }
+
+  Future<void> _load(
+      {bool forceRefresh = false, bool showLoading = true}) async {
+    if (showLoading) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     try {
       final response = await ref
           .read(eventTicketsApiProvider)
-          .get<Object?>('/v1/events/tickets');
+          .get<Object?>('/v1/events/tickets',
+              options: Options(extra: {
+                if (forceRefresh) 'forceFeatureReadRefresh': true,
+              }));
       final body = response.data! as Map<String, dynamic>;
       final data = body['data']! as List<dynamic>;
       if (mounted) setState(() => _tickets = data.cast<Map<String, dynamic>>());
@@ -63,7 +88,10 @@ class _CustomerEventTicketsScreenState
       try {
         final response = await ref
             .read(eventTicketsApiProvider)
-            .get<Object?>('/v1/events/customer/invitations');
+            .get<Object?>('/v1/events/customer/invitations',
+                options: Options(extra: {
+                  if (forceRefresh) 'forceFeatureReadRefresh': true,
+                }));
         final body = response.data! as Map<String, dynamic>;
         final rows = body['data'] as List<dynamic>? ?? const [];
         if (mounted) {
@@ -85,12 +113,69 @@ class _CustomerEventTicketsScreenState
   Future<void> _acceptInvitation(Map<String, dynamic> invitation) async {
     final invitationId = invitation['invitation_id']?.toString();
     if (invitationId == null || invitationId.isEmpty) return;
+    final days = (invitation['scheduled_days'] as List<dynamic>? ?? const [])
+        .whereType<Map>()
+        .map((day) => Map<String, dynamic>.from(day))
+        .toList();
+    final selectedDays = <String>[];
+    if (invitation['ticketing_mode'] == 'separate_days') {
+      final result = await showModalBottomSheet<List<String>>(
+        context: context,
+        isScrollControlled: true,
+        builder: (context) {
+          final selected = <String>{};
+          return StatefulBuilder(
+              builder: (context, setModalState) => SafeArea(
+                    child: Padding(
+                        padding: const EdgeInsets.all(20),
+                        child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('Choose event days',
+                                  style:
+                                      Theme.of(context).textTheme.titleLarge),
+                              const SizedBox(height: 8),
+                              const Text(
+                                  'A separate invitation ticket will be issued for each selected day.'),
+                              for (final day in days)
+                                CheckboxListTile(
+                                  contentPadding: EdgeInsets.zero,
+                                  value:
+                                      selected.contains(day['id']?.toString()),
+                                  title:
+                                      Text(day['local_date']?.toString() ?? ''),
+                                  onChanged: (value) => setModalState(() {
+                                    final id = day['id']?.toString();
+                                    if (id == null) return;
+                                    value == true
+                                        ? selected.add(id)
+                                        : selected.remove(id);
+                                  }),
+                                ),
+                              SizedBox(
+                                  width: double.infinity,
+                                  child: FilledButton(
+                                    onPressed: selected.isEmpty
+                                        ? null
+                                        : () => Navigator.of(context)
+                                            .pop(selected.toList()..sort()),
+                                    child: const Text('Continue'),
+                                  )),
+                            ])),
+                  ));
+        },
+      );
+      if (result == null || result.isEmpty) return;
+      selectedDays.addAll(result);
+    }
     try {
       await ref.read(eventTicketsApiProvider).post<Object?>(
             '/v1/events/customer/invitations/$invitationId/accept',
+            data: {if (selectedDays.isNotEmpty) 'event_day_ids': selectedDays},
             options: Options(headers: {
               'Idempotency-Key': _invitationIdempotencyKeys.putIfAbsent(
-                invitationId,
+                '$invitationId:${selectedDays.join(',')}',
                 () => const Uuid().v4(),
               ),
             }),
@@ -165,12 +250,14 @@ class _CustomerEventTicketsScreenState
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               Text(_error!, textAlign: TextAlign.center),
               const SizedBox(height: 14),
-              FilledButton(onPressed: _load, child: const Text('Try again')),
+              FilledButton(
+                  onPressed: () => _load(forceRefresh: true),
+                  child: const Text('Try again')),
             ]),
           ),
         )
       : RefreshIndicator(
-          onRefresh: _load,
+          onRefresh: () => _load(forceRefresh: true),
           child: _tickets.isEmpty
               ? ListView(
                   physics: const AlwaysScrollableScrollPhysics(),
@@ -216,7 +303,7 @@ class _CustomerEventTicketsScreenState
         );
 
   Widget _invitationList() => RefreshIndicator(
-        onRefresh: _load,
+        onRefresh: () => _load(forceRefresh: true),
         child: _invitationError != null
             ? ListView(
                 physics: const AlwaysScrollableScrollPhysics(),
@@ -324,6 +411,15 @@ class _CustomerEventTicketsScreenState
             const SizedBox(height: 12),
             Text('Invitation · ${invitation['category_name'] ?? 'Ticket'}',
                 style: Theme.of(context).textTheme.labelLarge),
+            if (invitation['ticketing_mode'] == 'full_event')
+              const Padding(
+                  padding: EdgeInsets.only(top: 4),
+                  child: Text('One ticket covers all scheduled event days.')),
+            if (invitation['ticketing_mode'] == 'separate_days' &&
+                (invitation['scheduled_days'] as List? ?? const []).isNotEmpty)
+              const Padding(
+                  padding: EdgeInsets.only(top: 4),
+                  child: Text('Choose one or more event days when accepting.')),
             const SizedBox(height: 4),
             Text(
               bookingOpen
@@ -416,6 +512,14 @@ class _CustomerEventTicketsScreenState
                                   color: AppColors.textSecondary,
                                 ),
                       ),
+                      if ((ticket['valid_event_dates'] as List? ?? const [])
+                          .isNotEmpty)
+                        Text(
+                            'Valid: ${(ticket['valid_event_dates'] as List).join(', ')}',
+                            style: Theme.of(context)
+                                .textTheme
+                                .labelSmall
+                                ?.copyWith(color: AppColors.primary)),
                       if (status != 'valid') ...[
                         const SizedBox(height: 5),
                         _StatusPill(status: status),
@@ -569,6 +673,17 @@ class _TicketDetailScreenState extends ConsumerState<_TicketDetailScreen> {
                 textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.headlineSmall,
               ),
+              if ((_ticket['valid_event_dates'] as List? ?? const [])
+                  .isNotEmpty)
+                Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(
+                        'Valid admission date${(_ticket['valid_event_dates'] as List).length == 1 ? '' : 's'}: ${(_ticket['valid_event_dates'] as List).join(', ')}',
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context)
+                            .textTheme
+                            .titleSmall
+                            ?.copyWith(color: AppColors.primary))),
               const SizedBox(height: 10),
               Center(child: _StatusPill(status: status)),
               const SizedBox(height: 8),

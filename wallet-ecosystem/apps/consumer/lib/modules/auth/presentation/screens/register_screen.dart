@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -15,15 +16,20 @@ class RegisterScreen extends ConsumerStatefulWidget {
 
 class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _phoneController = TextEditingController();
-  final _firstNameController = TextEditingController();
-  final _lastNameController = TextEditingController();
+  late final TextEditingController _phoneController;
+
+  @override
+  void initState() {
+    super.initState();
+    final saved = ref.read(authProvider).registrationPhone;
+    _phoneController = TextEditingController(
+      text: saved?.isNotEmpty == true ? saved : '+267',
+    );
+  }
 
   @override
   void dispose() {
     _phoneController.dispose();
-    _firstNameController.dispose();
-    _lastNameController.dispose();
     super.dispose();
   }
 
@@ -35,8 +41,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     ref.listen(authProvider, (_, next) {
       if (next.status == AuthStateEnum.otpPending) {
         context.push('/register/otp');
-      }
-      if (next.error != null) {
+      } else if (next.error != null) {
         ScaffoldMessenger.of(context)
           ..hideCurrentSnackBar()
           ..showSnackBar(SnackBar(content: Text(next.error!)));
@@ -44,128 +49,85 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     });
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Create Account')),
+      appBar: AppBar(title: const Text('Get started')),
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 460),
+            constraints: const BoxConstraints(maxWidth: 480),
             child: SingleChildScrollView(
               keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-              padding: const EdgeInsets.fromLTRB(24, 16, 24, 28),
+              padding: const EdgeInsets.all(AppSpacing.lg),
               child: Form(
                 key: _formKey,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Center(
-                      child: Image.asset(
-                        'assets/branding/olekard-logo.png',
-                        semanticLabel: 'OleKard',
-                        width: 152,
-                        height: 46,
-                        fit: BoxFit.contain,
-                      ),
-                    ),
-                    const SizedBox(height: 24),
-                    Text('Create your OleKard account',
-                        style: Theme.of(context).textTheme.headlineSmall),
-                    const SizedBox(height: 7),
+                    const SizedBox(height: AppSpacing.xl),
+                    const Icon(Icons.phone_iphone_rounded,
+                        size: 48, color: AppColors.primary),
+                    const SizedBox(height: AppSpacing.lg),
+                    Text('Your mobile number',
+                        style: Theme.of(context).textTheme.headlineMedium,
+                        textAlign: TextAlign.center),
+                    const SizedBox(height: AppSpacing.sm),
                     Text(
-                      'Enter your details to start setting up your account.',
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                            color: AppColors.textSecondary,
-                          ),
+                      'We’ll verify this number before creating or resuming your OleKard account.',
+                      style: Theme.of(context)
+                          .textTheme
+                          .bodyMedium
+                          ?.copyWith(color: AppColors.textSecondary),
+                      textAlign: TextAlign.center,
                     ),
-                    const SizedBox(height: 24),
-                    TextFormField(
-                      controller: _firstNameController,
-                      textCapitalization: TextCapitalization.words,
-                      autofillHints: const [AutofillHints.givenName],
-                      decoration: const InputDecoration(
-                        labelText: 'First name',
-                        prefixIcon: Icon(Icons.person_outline_rounded),
-                      ),
-                      validator: (v) => v == null || v.trim().isEmpty
-                          ? 'First name required'
-                          : null,
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-                    TextFormField(
-                      controller: _lastNameController,
-                      textCapitalization: TextCapitalization.words,
-                      autofillHints: const [AutofillHints.familyName],
-                      decoration: const InputDecoration(
-                        labelText: 'Last name',
-                        prefixIcon: Icon(Icons.person_outline_rounded),
-                      ),
-                      validator: (v) => v == null || v.trim().isEmpty
-                          ? 'Last name required'
-                          : null,
-                    ),
-                    const SizedBox(height: AppSpacing.md),
+                    const SizedBox(height: AppSpacing.xl),
                     TextFormField(
                       controller: _phoneController,
-                      keyboardType: TextInputType.phone,
+                      keyboardType:
+                          kIsWeb ? TextInputType.text : TextInputType.phone,
                       textInputAction: TextInputAction.done,
                       autofillHints: const [AutofillHints.telephoneNumber],
                       inputFormatters: [
                         FilteringTextInputFormatter.allow(
-                            RegExp(r'[+0-9 ()-]')),
+                            RegExp(r'[0-9+ ()-]')),
                       ],
+                      onFieldSubmitted: (_) => _submit(),
                       decoration: const InputDecoration(
-                        labelText: 'Phone number',
+                        labelText: 'Mobile number',
                         hintText: '+267 71 000 000',
                         prefixIcon: Icon(Icons.phone_iphone_rounded),
+                        helperText:
+                            'Botswana is preselected. Include a country code for other countries.',
                       ),
-                      validator: (v) {
-                        if (v == null || v.trim().isEmpty) {
-                          return 'Phone number required';
+                      validator: (value) {
+                        final phone =
+                            (value ?? '').replaceAll(RegExp(r'[\s()-]'), '');
+                        if (phone.isEmpty || phone == '+267') {
+                          return 'Enter your mobile number';
                         }
-                        final normalized = v.replaceAll(RegExp(r'[\s()-]'), '');
-                        if (!RegExp(r'^\+\d{10,15}$').hasMatch(normalized)) {
-                          return 'Enter a valid phone number in E.164 format';
-                        }
-                        return null;
+                        final digits = phone.replaceAll('+', '');
+                        if (RegExp(r'^\d{8}$').hasMatch(digits)) return null;
+                        if (RegExp(r'^267\d{8}$').hasMatch(digits)) return null;
+                        if (phone.startsWith('+') &&
+                            RegExp(r'^\+[1-9]\d{7,14}$').hasMatch(phone))
+                          return null;
+                        return 'Enter a valid number with a country calling code';
                       },
                     ),
-                    const SizedBox(height: AppSpacing.lg),
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: AppColors.infoBg,
-                        borderRadius: BorderRadius.circular(AppRadii.tile),
-                      ),
-                      child: const Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Icon(Icons.verified_user_outlined,
-                              color: AppColors.primary, size: 20),
-                          SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              'We’ll verify your phone number before completing registration.',
-                              style: AppTypography.caption,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.lg),
+                    if (auth.error != null) ...[
+                      const SizedBox(height: AppSpacing.md),
+                      Text(auth.error!,
+                          style: const TextStyle(color: AppColors.error),
+                          textAlign: TextAlign.center),
+                    ],
+                    const SizedBox(height: AppSpacing.xl),
                     PrimaryButton(
-                      label: 'Continue',
+                      label: 'Get started',
                       isLoading: isLoading,
-                      onPressed: _submit,
+                      onPressed: isLoading ? null : _submit,
                     ),
                     const SizedBox(height: AppSpacing.md),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        const Flexible(child: Text('Already have an account?')),
-                        TextButton(
-                          onPressed: () => context.go('/login'),
-                          child: const Text('Log In instead'),
-                        ),
-                      ],
+                    TextButton(
+                      onPressed: isLoading ? null : () => context.go('/login'),
+                      child: const Text('Already have an account? Sign in'),
                     ),
                   ],
                 ),
@@ -178,13 +140,9 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   }
 
   void _submit() {
-    if (_formKey.currentState!.validate()) {
-      ref.read(authProvider.notifier).initiateRegistration(
-            phone:
-                _phoneController.text.trim().replaceAll(RegExp(r'[\s()-]'), ''),
-            firstName: _firstNameController.text.trim(),
-            lastName: _lastNameController.text.trim(),
-          );
-    }
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+    ref.read(authProvider.notifier).initiateRegistration(
+          phone: _phoneController.text.trim(),
+        );
   }
 }

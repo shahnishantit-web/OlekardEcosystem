@@ -5,6 +5,7 @@ class CustomerProfile {
   final String nationalId;
   final String idType;
   final String? email;
+  final Map<String, dynamic>? address;
 
   const CustomerProfile({
     required this.firstName,
@@ -13,6 +14,7 @@ class CustomerProfile {
     required this.nationalId,
     this.idType = 'national_id',
     this.email,
+    this.address,
   });
 
   String get fullName => '$firstName $lastName';

@@ -7,6 +7,7 @@ class CustomerRegistrationRequestDto {
   final String nationalId;
   final String idType;
   final String? email;
+  final Map<String, dynamic>? address;
 
   const CustomerRegistrationRequestDto({
     required this.firstName,
@@ -15,6 +16,7 @@ class CustomerRegistrationRequestDto {
     required this.nationalId,
     required this.idType,
     this.email,
+    this.address,
   });
 
   factory CustomerRegistrationRequestDto.fromProfile(CustomerProfile p) =>
@@ -25,6 +27,7 @@ class CustomerRegistrationRequestDto {
         nationalId: p.nationalId,
         idType: p.idType,
         email: p.email,
+        address: p.address,
       );
 
   Map<String, dynamic> toJson() => {
@@ -34,6 +37,7 @@ class CustomerRegistrationRequestDto {
         'id_type': idType,
         'id_number': nationalId,
         if (email != null) 'email': email,
+        if (address != null) 'address': address,
       };
 }
 

@@ -209,7 +209,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             const SizedBox(height: 14),
             OutlinedButton(
               onPressed: () => context.push('/register'),
-              child: const Text('Create an account'),
+              child: const Text('Get started'),
             ),
           ],
         ),
@@ -260,7 +260,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           onCompleted: (pin) =>
               unawaited(ref.read(authProvider.notifier).verifyLogin(pin)),
         ),
-        if (auth.error != null) _inlineError(auth.error!),
+        if (auth.error != null)
+          auth.errorCode == 'IDENTITY_004'
+              ? _accountLockedMessage(auth.retryAfterSeconds)
+              : _inlineError(auth.error!),
         if (verifying) ...[
           const SizedBox(height: 12),
           const LinearProgressIndicator(),
@@ -293,6 +296,47 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           ]),
         ),
       );
+
+  Widget _accountLockedMessage(int? retryAfterSeconds) {
+    final retryMessage = switch (retryAfterSeconds) {
+      final seconds? when seconds >= 60 =>
+        'Please try again in ${seconds ~/ 60} min ${seconds % 60} sec.',
+      final seconds? when seconds > 0 =>
+        'Please try again in about $seconds seconds.',
+      _ => 'Please wait for the configured lockout period before retrying.',
+    };
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: AppColors.errorBg,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Icon(Icons.lock_clock_outlined,
+                size: 20, color: AppColors.error),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Account is Locked',
+                      style: TextStyle(
+                          color: AppColors.error, fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 4),
+                  Text(retryMessage,
+                      style: const TextStyle(color: AppColors.error)),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   void _submit() {
     if (_formKey.currentState!.validate()) {

@@ -4,6 +4,8 @@ import '../profile_providers.dart';
 import '../../domain/entities/profile.dart';
 import '../../../../core/theme/design_tokens.dart';
 import '../../../../shared/widgets/primary_button.dart';
+import '../../../../shared/widgets/geographic_address_fields.dart';
+import '../../../../core/di/providers.dart';
 
 class EditProfileScreen extends ConsumerStatefulWidget {
   const EditProfileScreen({super.key});
@@ -17,6 +19,9 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
   final _lastNameCtrl = TextEditingController();
   final _phoneCtrl = TextEditingController();
   final _formKey = GlobalKey<FormState>();
+  final _addressFormKey = GlobalKey<FormState>();
+  final _addressKey = GlobalKey<GeographicAddressFieldsState>();
+  Map<String, dynamic>? _existingAddress;
   bool _isLoading = true;
   String? _error;
 
@@ -29,6 +34,12 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
   Future<void> _load() async {
     try {
       final profile = await ref.read(profileProvider.future);
+      try {
+        _existingAddress =
+            await ref.read(profileRepositoryProvider).getAddress();
+      } catch (_) {
+        // Keep older API deployments editable when they do not expose address reads.
+      }
       if (!mounted) return;
       _firstNameCtrl.text = profile.firstName;
       _lastNameCtrl.text = profile.lastName;
@@ -54,43 +65,66 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
       appBar: AppBar(title: const Text('Edit Profile')),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(AppSpacing.lg),
-        child: Form(
-            key: _formKey,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                TextFormField(
-                  controller: _firstNameCtrl,
-                  validator: _requiredName,
-                  decoration: const InputDecoration(labelText: 'First Name'),
-                ),
-                const SizedBox(height: AppSpacing.md),
-                TextFormField(
-                  controller: _lastNameCtrl,
-                  validator: _requiredName,
-                  decoration: const InputDecoration(labelText: 'Last Name'),
-                ),
-                const SizedBox(height: AppSpacing.md),
-                TextFormField(
-                  controller: _phoneCtrl,
-                  readOnly: true,
-                  keyboardType: TextInputType.phone,
-                  decoration: const InputDecoration(
-                      labelText: 'Phone Number',
-                      helperText: 'Phone changes require verification.'),
-                ),
-                if (_error != null) ...[
-                  const SizedBox(height: AppSpacing.sm),
-                  Text(_error!, style: const TextStyle(color: AppColors.error)),
-                ],
-                const SizedBox(height: AppSpacing.lg),
-                PrimaryButton(
-                  label: 'Save Changes',
-                  isLoading: _isLoading,
-                  onPressed: _save,
-                ),
-              ],
-            )),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Form(
+              key: _formKey,
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    TextFormField(
+                      controller: _firstNameCtrl,
+                      validator: _requiredName,
+                      decoration:
+                          const InputDecoration(labelText: 'First Name'),
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                    TextFormField(
+                      controller: _lastNameCtrl,
+                      validator: _requiredName,
+                      decoration: const InputDecoration(labelText: 'Last Name'),
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                    TextFormField(
+                      controller: _phoneCtrl,
+                      readOnly: true,
+                      keyboardType: TextInputType.phone,
+                      decoration: const InputDecoration(
+                          labelText: 'Phone Number',
+                          helperText: 'Phone changes require verification.'),
+                    ),
+                  ]),
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            Text('Address', style: AppTypography.headline),
+            const SizedBox(height: AppSpacing.md),
+            Form(
+              key: _addressFormKey,
+              child: GeographicAddressFields(
+                key: _addressKey,
+                dio: ref.read(apiClientProvider).dio,
+                initialAddress: _existingAddress,
+              ),
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: AppSpacing.sm),
+              Text(_error!, style: const TextStyle(color: AppColors.error)),
+            ],
+            const SizedBox(height: AppSpacing.lg),
+            PrimaryButton(
+              label: 'Save Changes',
+              isLoading: _isLoading,
+              onPressed: _save,
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            PrimaryButton(
+              label: 'Save Address',
+              isLoading: _isLoading,
+              onPressed: _saveAddress,
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -109,6 +143,30 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
             ),
           );
       ref.invalidate(profileProvider);
+      if (mounted) Navigator.of(context).pop();
+    } catch (e) {
+      if (mounted) setState(() => _error = e.toString());
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  Future<void> _saveAddress() async {
+    final address = _addressKey.currentState?.address;
+    if (_isLoading ||
+        address == null ||
+        !(_addressFormKey.currentState?.validate() ?? false) ||
+        !_addressKey.currentState!.validate()) {
+      setState(
+          () => _error = 'Enter the address and select a complete location.');
+      return;
+    }
+    setState(() {
+      _isLoading = true;
+      _error = null;
+    });
+    try {
+      await ref.read(profileRepositoryProvider).updateAddress(address);
       if (mounted) Navigator.of(context).pop();
     } catch (e) {
       if (mounted) setState(() => _error = e.toString());

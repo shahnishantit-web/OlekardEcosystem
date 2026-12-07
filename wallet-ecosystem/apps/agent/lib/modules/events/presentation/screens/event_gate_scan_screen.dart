@@ -38,6 +38,7 @@ class _EventGateScanScreenState extends ConsumerState<EventGateScanScreen> {
   bool _scanEnabled = true;
   String? _status;
   String? _category;
+  String? _validEventDate;
   String? _resultReason;
   String? _inputError;
 
@@ -50,6 +51,8 @@ class _EventGateScanScreenState extends ConsumerState<EventGateScanScreen> {
           id: assignment.eventId,
           title: assignment.eventTitle,
           startsAt: assignment.eventStartsAt,
+          ticketingMode: assignment.ticketingMode,
+          scheduledDays: assignment.scheduledDays,
         ),
       );
     }
@@ -97,6 +100,7 @@ class _EventGateScanScreenState extends ConsumerState<EventGateScanScreen> {
       _scannerStep = true;
       _status = null;
       _category = null;
+      _validEventDate = null;
       _resultReason = null;
       _inputError = null;
       _scanEnabled = true;
@@ -200,6 +204,7 @@ class _EventGateScanScreenState extends ConsumerState<EventGateScanScreen> {
       _scanEnabled = false;
       _status = null;
       _category = null;
+      _validEventDate = null;
       _resultReason = null;
       _inputError = null;
     });
@@ -211,7 +216,12 @@ class _EventGateScanScreenState extends ConsumerState<EventGateScanScreen> {
       );
       final data = response.data?['data'] as Map<String, dynamic>?;
       final returnedStatus = data?['status'] as String?;
-      const knownStatuses = {'admitted', 'already_admitted', 'denied'};
+      const knownStatuses = {
+        'admitted',
+        'already_admitted',
+        'denied',
+        'wrong_day'
+      };
       if (mounted) {
         setState(() {
           _status = knownStatuses.contains(returnedStatus)
@@ -219,6 +229,7 @@ class _EventGateScanScreenState extends ConsumerState<EventGateScanScreen> {
               : 'unknown';
           _category =
               _status == 'unknown' ? null : data?['category'] as String?;
+          _validEventDate = data?['valid_event_date']?.toString();
           _resultReason = _status == 'denied'
               ? 'This ticket is not valid for admission at this event and gate.'
               : null;
@@ -269,6 +280,7 @@ class _EventGateScanScreenState extends ConsumerState<EventGateScanScreen> {
     setState(() {
       _status = null;
       _category = null;
+      _validEventDate = null;
       _resultReason = null;
       _inputError = null;
       _scanEnabled = true;
@@ -278,6 +290,7 @@ class _EventGateScanScreenState extends ConsumerState<EventGateScanScreen> {
   Color _resultColor() => switch (_status) {
         'admitted' => AppColors.success,
         'already_admitted' => AppColors.warning,
+        'wrong_day' => AppColors.warning,
         'denied' => AppColors.error,
         _ => AppColors.info,
       };
@@ -285,6 +298,7 @@ class _EventGateScanScreenState extends ConsumerState<EventGateScanScreen> {
   IconData _resultIcon() => switch (_status) {
         'admitted' => Icons.check_circle_rounded,
         'already_admitted' => Icons.warning_amber_rounded,
+        'wrong_day' => Icons.event_busy_outlined,
         'denied' => Icons.block_rounded,
         _ => Icons.help_outline_rounded,
       };
@@ -292,6 +306,7 @@ class _EventGateScanScreenState extends ConsumerState<EventGateScanScreen> {
   String _resultTitle() => switch (_status) {
         'admitted' => 'Admit',
         'already_admitted' => 'Already admitted',
+        'wrong_day' => 'Ticket is not valid for today',
         'denied' => 'Denied',
         _ => 'Admission not confirmed',
       };
@@ -301,6 +316,8 @@ class _EventGateScanScreenState extends ConsumerState<EventGateScanScreen> {
     final isOnline = ref.watch(connectivityProvider);
     final events = _events;
     final gates = _selectedEventGates;
+    final selectedEvent =
+        events.where((event) => event.id == _selectedEventId).firstOrNull;
 
     return Scaffold(
       appBar: AppBar(
@@ -437,6 +454,23 @@ class _EventGateScanScreenState extends ConsumerState<EventGateScanScreen> {
                             .toList(),
                         onChanged: gates.isEmpty ? null : _selectGate,
                       ),
+                      if (selectedEvent != null) ...[
+                        const SizedBox(height: AppSpacing.sm),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(AppSpacing.sm),
+                          decoration: BoxDecoration(
+                            color: AppColors.surfaceVariant,
+                            borderRadius: BorderRadius.circular(
+                                AppSpacing.borderRadiusSm),
+                          ),
+                          child: Text(
+                            '${selectedEvent.modeLabel}\nScheduled: ${selectedEvent.scheduleLabel}',
+                            style: AppTypography.bodySmall
+                                .copyWith(color: AppColors.textSecondary),
+                          ),
+                        ),
+                      ],
                     ],
                     ExpansionTile(
                       tilePadding: EdgeInsets.zero,
@@ -569,6 +603,7 @@ class _EventGateScanScreenState extends ConsumerState<EventGateScanScreen> {
               _AdmissionResultCard(
                 status: _status!,
                 category: _category,
+                validEventDate: _validEventDate,
                 reason: _resultReason,
                 color: _resultColor(),
                 icon: _resultIcon(),
@@ -858,6 +893,8 @@ class _AssignedGate {
   final String eventStartsAt;
   final String gateId;
   final String gateName;
+  final String ticketingMode;
+  final List<String> scheduledDays;
 
   const _AssignedGate({
     required this.eventId,
@@ -865,6 +902,8 @@ class _AssignedGate {
     required this.eventStartsAt,
     required this.gateId,
     required this.gateName,
+    required this.ticketingMode,
+    required this.scheduledDays,
   });
 
   factory _AssignedGate.fromJson(Map<String, dynamic> json) => _AssignedGate(
@@ -873,6 +912,10 @@ class _AssignedGate {
         eventStartsAt: json['event_starts_at'] as String? ?? '',
         gateId: json['gate_id'] as String? ?? '',
         gateName: json['gate_name'] as String? ?? '',
+        ticketingMode: json['ticketing_mode'] as String? ?? 'single_day',
+        scheduledDays: (json['scheduled_days'] as List? ?? const [])
+            .map((day) => day.toString())
+            .toList(),
       );
 }
 
@@ -880,11 +923,15 @@ class _AssignedEvent {
   final String id;
   final String title;
   final String startsAt;
+  final String ticketingMode;
+  final List<String> scheduledDays;
 
   const _AssignedEvent({
     required this.id,
     required this.title,
     required this.startsAt,
+    required this.ticketingMode,
+    required this.scheduledDays,
   });
 
   String get label {
@@ -906,11 +953,47 @@ class _AssignedEvent {
     ];
     return '$title · ${date.day} ${months[date.month - 1]} ${date.year}';
   }
+
+  String get modeLabel => switch (ticketingMode) {
+        'full_event' => 'One ticket for all event days',
+        'separate_days' => 'Separate tickets by day',
+        _ => 'Single-day ticket',
+      };
+
+  String get scheduleLabel => scheduledDays.isEmpty
+      ? 'Schedule unavailable'
+      : scheduledDays.map(_formatLocalDate).join(', ');
+
+  static String _formatLocalDate(String value) {
+    final parts = value.split('-');
+    if (parts.length != 3) return value;
+    final year = int.tryParse(parts[0]);
+    final month = int.tryParse(parts[1]);
+    final day = int.tryParse(parts[2]);
+    if (year == null || month == null || day == null || month < 1 || month > 12)
+      return value;
+    const months = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec'
+    ];
+    return '$day ${months[month - 1]} $year';
+  }
 }
 
 class _AdmissionResultCard extends StatelessWidget {
   final String status;
   final String? category;
+  final String? validEventDate;
   final String? reason;
   final String title;
   final Color color;
@@ -920,6 +1003,7 @@ class _AdmissionResultCard extends StatelessWidget {
   const _AdmissionResultCard({
     required this.status,
     required this.category,
+    required this.validEventDate,
     required this.reason,
     required this.title,
     required this.color,
@@ -929,14 +1013,20 @@ class _AdmissionResultCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final admittedDetails = [
+      if (category != null) 'Ticket category: $category',
+      if (validEventDate != null) 'Valid event date: $validEventDate',
+    ].join(' · ');
     final subtitle = status == 'unknown'
         ? reason ?? 'Do not admit until the server confirms the result.'
         : status == 'admitted'
-            ? category == null
+            ? admittedDetails.isEmpty
                 ? 'Ticket validated successfully.'
-                : 'Ticket category: $category'
-            : reason ??
-                (category == null ? null : 'Ticket category: $category');
+                : admittedDetails
+            : status == 'wrong_day' && validEventDate != null
+                ? 'Ticket valid for: $validEventDate'
+                : reason ??
+                    (category == null ? null : 'Ticket category: $category');
 
     return Card(
       color: color.withValues(alpha: 0.14),

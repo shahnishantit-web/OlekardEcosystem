@@ -33,7 +33,7 @@ final class AgentProfileController extends Controller
             ], 404, ['X-Correlation-ID' => $correlationId]);
         }
 
-        if ($profile['status'] !== 'active') {
+        if ($profile['status'] !== 'active' && $profile['status'] !== 'pending') {
             return response()->json([
                 'success' => false,
                 'data' => null,

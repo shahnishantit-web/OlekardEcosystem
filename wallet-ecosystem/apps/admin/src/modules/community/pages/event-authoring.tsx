@@ -33,6 +33,10 @@ type EventDraft = {
   timezone: string;
   starts_at: string;
   ends_at: string;
+  expires_at?: string | null;
+  expiry_on?: string | null;
+  ticketing_mode?: 'single_day' | 'full_event' | 'separate_days';
+  scheduled_days?: Array<{ id: string; local_date: string; capacity: number | null }>;
   sales_start_at: string;
   sales_end_at: string;
   max_tickets_per_order: number;
@@ -58,7 +62,8 @@ type POCEventEnd = { id: string; actor_id: string; simulated_at: string };
 type EventForm = {
   title: string; image_url: string; gallery_image_urls: string; description: string; lineup: string; event_category: 'community' | 'music' | 'sports' | 'club_game' | 'business' | 'arts' | 'family' | 'other'; event_format: 'physical' | 'online' | 'hybrid'; venue_country_code: string; venue_name: string; venue_city: string; venue_address: string;
   organiser_name: string; sponsors: string; capacity: string; timezone: string; starts_at: string;
-  ends_at: string; sales_start_at: string; sales_end_at: string; max_tickets_per_order: string;
+  ends_at: string; expiry_on: string; ticketing_mode: 'single_day' | 'full_event' | 'separate_days'; scheduled_days: string;
+  sales_start_at: string; sales_end_at: string; max_tickets_per_order: string;
   cancellation_policy: string; transfer_policy: string; entry_policy: string; categories: Array<{
     name: string; capacity: string; price_minor: string; allocation_type: 'paid' | 'free' | 'complimentary';
     complimentary_quota: string; max_per_person: string;
@@ -67,7 +72,7 @@ type EventForm = {
 
 const emptyEventForm: EventForm = {
   title: '', image_url: '', gallery_image_urls: '', description: '', lineup: '', event_category: 'community', event_format: 'physical', venue_country_code: '', venue_name: '', venue_city: '', venue_address: '', organiser_name: '', sponsors: '', capacity: '',
-  timezone: 'Africa/Gaborone', starts_at: '', ends_at: '', sales_start_at: '', sales_end_at: '',
+  timezone: 'Africa/Gaborone', starts_at: '', ends_at: '', expiry_on: '', ticketing_mode: 'single_day', scheduled_days: '', sales_start_at: '', sales_end_at: '',
   max_tickets_per_order: '', cancellation_policy: '', transfer_policy: '', entry_policy: '', categories: [],
 };
 
@@ -405,6 +410,8 @@ export function EventAuthoringPage() {
       title: value.title, image_url: value.image_url ?? '', gallery_image_urls: Array.isArray(value.gallery_image_urls) ? value.gallery_image_urls.join('\n') : '', description: value.description ?? '', lineup: value.lineup ?? '', event_category: value.event_category ?? 'other', event_format: value.event_format ?? 'physical', venue_country_code: value.venue_country_code ?? '', venue_name: value.venue_name ?? '', venue_city: value.venue_city ?? '', venue_address: value.venue_address ?? '',
       organiser_name: value.organiser_name, sponsors: (value.sponsors ?? []).join(', '), capacity: String(value.capacity),
       timezone: value.timezone, starts_at: toLocalDateTime(value.starts_at, value.timezone), ends_at: toLocalDateTime(value.ends_at, value.timezone),
+      expiry_on: value.expiry_on ?? '', ticketing_mode: value.ticketing_mode ?? 'single_day',
+      scheduled_days: (value.scheduled_days ?? []).map(day => day.local_date.slice(0, 10)).join('\n'),
       sales_start_at: toLocalDateTime(value.sales_start_at, value.timezone), sales_end_at: toLocalDateTime(value.sales_end_at, value.timezone),
       max_tickets_per_order: String(value.max_tickets_per_order ?? ''), cancellation_policy: value.cancellation_policy,
       transfer_policy: value.transfer_policy, entry_policy: value.entry_policy,
@@ -695,7 +702,7 @@ export function EventAuthoringPage() {
           <label className="flex flex-col gap-1 text-sm">Existing event
             <select value={eventId} onChange={event => setEventId(event.target.value)} disabled={!organisationId} className="rounded border border-border px-3 py-2">
               <option value="">{eventRows.length === 0 && hasPermission('events.event.create') && eventSearch.trim() === '' ? 'You haven’t created any events yet' : 'Create a new event or choose an existing event'}</option>
-              {eventRows.map(row => <option key={row.id} value={row.id}>{row.title} · {row.status} · version {row.version}</option>)}
+              {eventRows.map(row => <option key={row.id} value={row.id}>{row.title} · {row.status} · {(row.ticketing_mode ?? 'single_day') === 'full_event' ? 'one full-event ticket' : (row.ticketing_mode ?? 'single_day') === 'separate_days' ? 'tickets by day' : 'single day'} · {(row.scheduled_days ?? []).map(day => day.local_date).join(', ') || 'schedule review'} · expiry {row.expiry_on ?? 'review required'}</option>)}
             </select>
           </label>
           <label className="flex flex-col gap-1 text-sm">Search events
@@ -732,6 +739,7 @@ export function EventAuthoringPage() {
       {draft && <Card className="p-4">
         <h2 className="mb-2 text-lg font-semibold">{draft.title} · version {draft.version}</h2>
         <p className="mb-3 text-sm">State: {draft.status} · lifecycle: {draft.lifecycle_state ?? 'active'} · sales: {draft.sales_state}</p>
+        <p className="mb-4 rounded border border-border bg-slate-50 p-3 text-sm">Schedule: {(draft.scheduled_days ?? []).map(day => day.local_date).join(', ') || 'review required'} · Ticket mode: {(draft.ticketing_mode ?? 'single_day') === 'full_event' ? 'one ticket for all days' : (draft.ticketing_mode ?? 'single_day') === 'separate_days' ? 'separate ticket for each selected day' : 'single day'} · Customer visibility expiry: {draft.expiry_on ?? 'review required'} (event local time zone)</p>
         <section aria-label="Event currency assignment" className="mb-4 rounded border border-border p-3">
           <h3 className="mb-2 font-semibold">Finance currency assignment</h3>
           <p className="mb-2 text-sm text-text-secondary">Current currency: {draft.currency_code ?? 'not assigned'}. POC events must use an active currency from the local currency registry.</p>
@@ -869,6 +877,8 @@ function buildEventPayload(form: EventForm): Record<string, unknown> {
     event_format: form.event_format, organiser_name: form.organiser_name.trim(),
     sponsors: form.sponsors.split(',').map(name => name.trim()).filter(Boolean), capacity: Number(form.capacity),
     timezone: form.timezone.trim(), starts_at: toZonedIso(form.starts_at, form.timezone), ends_at: toZonedIso(form.ends_at, form.timezone),
+    expiry_on: form.expiry_on.trim(), ticketing_mode: form.ticketing_mode,
+    scheduled_days: form.scheduled_days.split(/\r?\n/).map(day => day.trim()).filter(Boolean),
     sales_start_at: toZonedIso(form.sales_start_at, form.timezone), sales_end_at: toZonedIso(form.sales_end_at, form.timezone),
     max_tickets_per_order: Number(form.max_tickets_per_order), cancellation_policy: form.cancellation_policy.trim(),
     transfer_policy: form.transfer_policy.trim(), entry_policy: form.entry_policy.trim(),
@@ -931,6 +941,18 @@ function getScheduleErrors(value: EventForm): string[] {
   if (value.sales_end_at && value.starts_at && value.sales_end_at >= value.starts_at) {
     errors.push('Ticket sales end time must be before event start time.');
   }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value.expiry_on)) errors.push('Set an event expiry date. The event remains visible through this local date.');
+  const dates = value.scheduled_days.split(/\r?\n/).map(day => day.trim()).filter(Boolean);
+  if (value.starts_at && value.ends_at) {
+    const startDate = value.starts_at.slice(0, 10); const endDate = value.ends_at.slice(0, 10);
+    const effectiveDays = dates.length ? [...new Set(dates)].sort() : [startDate];
+    const firstScheduledDay = effectiveDays.at(0);
+    const finalScheduledDay = effectiveDays.at(-1);
+    if (firstScheduledDay !== startDate || finalScheduledDay !== endDate) errors.push('Scheduled days must include the local start and final dates. Enter one local date per day; non-consecutive dates are supported.');
+    if (effectiveDays.length > 1 && !['full_event', 'separate_days'].includes(value.ticketing_mode)) errors.push('Select a ticketing mode for this multi-day event.');
+    if (effectiveDays.length === 1 && value.ticketing_mode !== 'single_day') errors.push('One-day events use the single-day ticket mode.');
+    if (value.expiry_on && finalScheduledDay && value.expiry_on < finalScheduledDay) errors.push('Expiry must be on or after the final scheduled event date.');
+  }
   return errors;
 }
 
@@ -962,6 +984,9 @@ function EventDraftFields({ value, onChange }: { value: EventForm; onChange: <K 
       <label className="flex flex-col gap-1 text-sm">Event capacity<input required type="number" min={1} value={value.capacity} onChange={e => onChange('capacity', e.target.value)} className="rounded border border-border px-3 py-2" /></label>
       <label className="flex flex-col gap-1 text-sm">Maximum tickets per order<input required type="number" min={1} value={value.max_tickets_per_order} onChange={e => onChange('max_tickets_per_order', e.target.value)} className="rounded border border-border px-3 py-2" /></label>
       <label className="flex flex-col gap-1 text-sm">Time zone (IANA)<input required placeholder="Africa/Gaborone" value={value.timezone} onChange={e => onChange('timezone', e.target.value)} className="rounded border border-border px-3 py-2" /></label>
+      <label className="flex flex-col gap-1 text-sm">Event expiry date (local)<input required type="date" value={value.expiry_on} onChange={e => onChange('expiry_on', e.target.value)} className="rounded border border-border px-3 py-2" /><span className="text-xs text-text-secondary">Visible through this date in the event time zone; hidden at midnight the following day.</span></label>
+      <label className="flex flex-col gap-1 text-sm">Scheduled event days<textarea rows={3} value={value.scheduled_days} onChange={e => onChange('scheduled_days', e.target.value)} placeholder="For multi-day events, one YYYY-MM-DD date per line" className="rounded border border-border px-3 py-2" /><span className="text-xs text-text-secondary">Leave blank for a single-day event. Enter each actual date; do not include unscheduled dates.</span></label>
+      <label className="flex flex-col gap-1 text-sm">Multi-day ticket mode<select value={value.ticketing_mode} onChange={e => onChange('ticketing_mode', e.target.value as EventForm['ticketing_mode'])} className="rounded border border-border px-3 py-2"><option value="single_day">Single-day event</option><option value="full_event">One ticket for the full event</option><option value="separate_days">Separate tickets by day</option></select></label>
       <label className="flex flex-col gap-1 text-sm">Legacy sponsor labels<input value={value.sponsors} onChange={e => onChange('sponsors', e.target.value)} className="rounded border border-border px-3 py-2" /><span className="text-xs text-text-secondary">For POC sponsor profiles and branding, create and link structured sponsors below.</span></label>
       {([['starts_at','Event starts'],['ends_at','Event ends'],['sales_start_at','Ticket sales start'],['sales_end_at','Ticket sales end']] as const).map(([key,label]) => <label key={key} className="flex flex-col gap-1 text-sm">{label}<input required type="datetime-local" value={value[key]} onChange={e => onChange(key, e.target.value)} className="rounded border border-border px-3 py-2" /></label>)}
       {scheduleErrors.length > 0 && <ul role="alert" className="space-y-1 text-sm text-error">{scheduleErrors.map(error => <li key={error}>{error}</li>)}</ul>}

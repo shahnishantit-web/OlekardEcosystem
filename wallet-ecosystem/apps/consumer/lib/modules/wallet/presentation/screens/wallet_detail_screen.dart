@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../../../core/api/feature_read_cache.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../wallet_providers.dart';
@@ -20,19 +21,30 @@ class WalletDetailScreen extends ConsumerStatefulWidget {
   ConsumerState<WalletDetailScreen> createState() => _WalletDetailScreenState();
 }
 
-class _WalletDetailScreenState extends ConsumerState<WalletDetailScreen> {
+class _WalletDetailScreenState extends ConsumerState<WalletDetailScreen>
+    with WidgetsBindingObserver {
   final _guard = ScreenshotGuard();
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _guard.enable();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _guard.disable();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      ref.invalidate(walletProvider);
+      ref.invalidate(currencyWalletsProvider);
+    }
   }
 
   @override
@@ -47,7 +59,10 @@ class _WalletDetailScreenState extends ConsumerState<WalletDetailScreen> {
         actions: [
           IconButton(
             tooltip: 'Refresh wallet',
-            onPressed: () => ref.invalidate(walletProvider),
+            onPressed: () {
+              FeatureReadCache.instance.invalidateTag('wallet');
+              ref.invalidate(walletProvider);
+            },
             icon: const Icon(Icons.refresh_rounded),
           ),
           const SizedBox(width: 4),
@@ -60,10 +75,14 @@ class _WalletDetailScreenState extends ConsumerState<WalletDetailScreen> {
         ),
         error: (error, _) => ErrorView(
           message: error.toString(),
-          onRetry: () => ref.invalidate(walletProvider),
+          onRetry: () {
+            FeatureReadCache.instance.invalidateTag('wallet');
+            ref.invalidate(walletProvider);
+          },
         ),
         data: (wallet) => RefreshIndicator(
           onRefresh: () async {
+            FeatureReadCache.instance.invalidateTag('wallet');
             ref.invalidate(walletProvider);
             try {
               await ref.read(walletProvider.future);

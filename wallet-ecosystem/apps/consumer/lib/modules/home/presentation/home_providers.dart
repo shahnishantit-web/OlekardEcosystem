@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart' show StateProvider;
 import 'package:dio/dio.dart';
 import '../../../../core/di/providers.dart';
+import '../../../../core/api/feature_read_cache.dart';
 import '../domain/entities/home_summary.dart';
 import '../../wallet/domain/entities/wallet.dart';
 import '../../wallet/presentation/wallet_providers.dart';
@@ -12,6 +13,9 @@ final balanceVisibleProvider = StateProvider<bool>((_) => true);
 
 final homeUpcomingEventsProvider =
     FutureProvider.autoDispose<List<Map<String, dynamic>>>((ref) async {
+  ref.listen(featureReadCacheRevalidatedProvider, (_, update) {
+    if (update.asData?.value == 'event-discovery') ref.invalidateSelf();
+  });
   final dio = ref.watch(apiClientProvider).dio;
   final response = await dio.get<Object?>('/v1/events/customer/catalogue');
   final body = response.data as Map<String, dynamic>;

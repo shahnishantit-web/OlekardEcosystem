@@ -41,18 +41,21 @@ final class ReviewedOrganisationMembershipService implements OrganisationMembers
     }
 
     /** @return array<string, mixed> */
-    public function requestOrganisation(string $reference, string $name, string $evidence, string $actorId): array
+    public function requestOrganisation(string $reference, string $name, string $evidence, string $actorId, ?string $countryId = null): array
     {
         $this->requireAdmin($actorId, 'organisation.registry.request');
         $id = (string) Uuid::uuid7();
         try {
-            $this->db()->transaction(function () use ($id, $reference, $name, $evidence, $actorId): void {
+            $this->db()->transaction(function () use ($id, $reference, $name, $evidence, $actorId, $countryId): void {
+                if ($countryId !== null && ! $this->db()->table('identity.geographic_locations')->where('id', $countryId)->where('level', 'country')->whereNull('parent_id')->where('active', true)->exists()) {
+                    throw ValidationException::withMessages(['country_id' => 'Select an active country from the location catalogue.']);
+                }
                 if ($this->db()->table('identity.organisations')->where('registry_reference', $reference)->exists()) {
                     abort(409, 'Organisation registry reference already exists.');
                 }
                 $this->db()->table('identity.organisations')->insert([
                     'id' => $id, 'registry_reference' => $reference, 'display_name' => $name,
-                    'status' => 'pending_review', 'evidence_reference' => $evidence,
+                    'status' => 'pending_review', 'evidence_reference' => $evidence, 'country_id' => $countryId,
                     'requested_by' => $actorId, 'created_at' => now(), 'updated_at' => now(),
                 ]);
                 $this->event('organisation', $id, 'requested', $actorId, null, 'pending_review');
@@ -109,18 +112,26 @@ final class ReviewedOrganisationMembershipService implements OrganisationMembers
     }
 
     /** @return array<string, mixed> */
-    public function updateOrganisation(string $id, string $reference, string $name, string $actorId): array
+    public function updateOrganisation(string $id, string $reference, string $name, string $actorId, ?string $countryId = null): array
     {
         $this->requireAdmin($actorId, 'organisation.registry.request');
         try {
-            $this->db()->transaction(function () use ($id, $reference, $name, $actorId): void {
+            $this->db()->transaction(function () use ($id, $reference, $name, $actorId, $countryId): void {
                 $org = $this->db()->table('identity.organisations')->where('id', $id)->lockForUpdate()->first();
                 if ($org === null || $org->status === 'deleted') abort(404, 'Organisation not found.');
+                if ($countryId !== null && ! $this->db()->table('identity.geographic_locations')->where('id', $countryId)->where('level', 'country')->whereNull('parent_id')->where('active', true)->exists()) {
+                    throw ValidationException::withMessages(['country_id' => 'Select an active country from the location catalogue.']);
+                }
+                if ($countryId !== null && $org->country_id !== null && $countryId !== $org->country_id
+                    && $this->db()->table('identity.organisation_membership_rules')->where('organisation_id', $id)->where('status', 'active')->exists()) {
+                    throw ValidationException::withMessages(['country_id' => 'This organisation has an active city membership rule. Resolve or replace that rule before changing its country.']);
+                }
                 if ($this->db()->table('identity.organisations')->where('registry_reference', $reference)->where('id', '<>', $id)->exists()) {
                     abort(409, 'Organisation registry reference already exists.');
                 }
                 $this->db()->table('identity.organisations')->where('id', $id)->update([
-                    'registry_reference' => $reference, 'display_name' => $name, 'updated_at' => now(),
+                    'registry_reference' => $reference, 'display_name' => $name,
+                    'country_id' => $countryId ?? $org->country_id, 'updated_at' => now(),
                 ]);
                 $this->event('organisation', $id, 'updated', $actorId, $org->status, $org->status);
             });
@@ -213,6 +224,7 @@ final class ReviewedOrganisationMembershipService implements OrganisationMembers
             }
             $id = $membership === null ? (string) Uuid::uuid7() : (string) $membership->id;
             $fields = ['status' => 'pending_review', 'evidence_reference' => $evidence,
+                'membership_source' => 'manual', 'source_reference' => null,
                 'requested_by' => $actorId, 'reviewed_by' => null, 'updated_at' => now()];
             if ($membership === null) {
                 $this->db()->table('identity.organisation_memberships')->insert($fields + [
@@ -252,6 +264,7 @@ final class ReviewedOrganisationMembershipService implements OrganisationMembers
             ->select(
                 'membership.id', 'membership.organisation_id', 'membership.user_id', 'membership.status',
                 'membership.evidence_reference', 'membership.requested_by', 'membership.reviewed_by',
+                'membership.membership_source', 'membership.source_reference',
                 'membership.created_at', 'membership.updated_at', 'organisation.display_name as organisation_name',
                 'organisation.registry_reference', 'target.email as user_email', 'requester.email as requester_email',
                 'target.mobile_number as user_mobile_number', 'target.status as user_status',

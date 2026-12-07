@@ -91,6 +91,98 @@ final class EventDraftFoundationTest extends IntegrationTestCase
         }
     }
 
+    public function test_full_event_hold_reserves_each_day_but_keeps_one_ticket_quantity(): void
+    {
+        $event = $this->publishedInventoryEvent(3600, [
+            'ends_at' => '2027-03-03T18:00:00+02:00',
+            'expiry_on' => '2027-03-03',
+            'ticketing_mode' => 'full_event',
+            'scheduled_days' => ['2027-03-01', '2027-03-03'],
+        ]);
+        $hold = app(EventInventoryHoldService::class)->createHold(
+            $event['id'], (string) $event['categories'][0]->id, $this->actor, 2,
+            'full-event-days-'.Uuid::uuid7(), (string) Uuid::uuid7(),
+        );
+
+        $this->assertSame(2, (int) $hold['quantity']);
+        $this->assertSame(2, count(json_decode((string) $hold['event_day_ids'], true, 512, JSON_THROW_ON_ERROR)));
+        $this->assertSame([2, 2], array_values(json_decode((string) $hold['event_day_quantities'], true, 512, JSON_THROW_ON_ERROR)));
+        $this->assertSame('2027-03-03', $event['expiry_on']);
+    }
+
+    public function test_separate_day_hold_charges_and_reserves_one_ticket_per_selected_day(): void
+    {
+        $event = $this->publishedInventoryEvent(3600, [
+            'ends_at' => '2027-03-03T18:00:00+02:00',
+            'expiry_on' => '2027-03-03',
+            'ticketing_mode' => 'separate_days',
+            'scheduled_days' => ['2027-03-01', '2027-03-03'],
+        ]);
+        $dayIds = array_column($event['scheduled_days'], 'id');
+        $hold = app(EventInventoryHoldService::class)->createHold(
+            $event['id'], (string) $event['categories'][0]->id, $this->actor, 2,
+            'separate-day-units-'.Uuid::uuid7(), (string) Uuid::uuid7(), $dayIds,
+        );
+
+        $this->assertSame(4, (int) $hold['quantity']);
+        $this->assertSame([2, 2], array_values(json_decode((string) $hold['event_day_quantities'], true, 512, JSON_THROW_ON_ERROR)));
+    }
+
+    public function test_event_expiry_is_exclusive_midnight_after_local_expiry_date(): void
+    {
+        $this->allowTestAuthorizer();
+        $event = app(EventDraftService::class)->create($this->organisation, $this->actor, $this->input());
+
+        $this->assertSame('2027-03-01', $event['expiry_on']);
+        $this->assertSame('2027-03-01T22:00:00+00:00', (new \DateTimeImmutable((string) $event['expires_at']))->setTimezone(new \DateTimeZone('UTC'))->format(DATE_ATOM));
+    }
+
+    public function test_full_event_ticket_is_admitted_once_on_each_scheduled_day(): void
+    {
+        $fixture = $this->issueAdmissionTicket(1, [
+            'ends_at' => '2027-03-03T18:00:00+02:00', 'expiry_on' => '2027-03-03',
+            'ticketing_mode' => 'full_event', 'scheduled_days' => ['2027-03-01', '2027-03-03'],
+        ]);
+        $ticketDays = DB::connection('community_services')->table('community_services.event_ticket_days')
+            ->where('ticket_id', $fixture['ticket_id'])->count();
+        $this->assertSame(2, $ticketDays);
+        $this->allowPermissions(['events.gate.validate']);
+        $this->grantScope($this->actor, $this->organisation, $fixture['gate_id'], 'gate', EventPermissions::GATE_VALIDATE, $fixture['event_id']);
+        \Carbon\Support\Carbon::setTestNow('2027-03-01T10:00:00+02:00');
+        try {
+            $service = app(EventAdmissionService::class);
+            $this->assertSame('admitted', $service->validateOnline($fixture['event_id'], $fixture['gate_id'], $this->actor, $fixture['credential'], null)['status']);
+            $this->assertSame('already_admitted', $service->validateOnline($fixture['event_id'], $fixture['gate_id'], $this->actor, $fixture['credential'], null)['status']);
+            \Carbon\Support\Carbon::setTestNow('2027-03-03T10:00:00+02:00');
+            $nextDay = $service->validateOnline($fixture['event_id'], $fixture['gate_id'], $this->actor, $fixture['credential'], null);
+            $this->assertSame('admitted', $nextDay['status']);
+            $this->assertSame('2027-03-03', $nextDay['valid_event_date']);
+        } finally {
+            \Carbon\Support\Carbon::setTestNow();
+        }
+    }
+
+    public function test_separate_day_ticket_is_denied_on_another_date_and_admitted_on_its_assigned_date(): void
+    {
+        $fixture = $this->issueAdmissionTicket(1, [
+            'ends_at' => '2027-03-03T18:00:00+02:00', 'expiry_on' => '2027-03-03',
+            'ticketing_mode' => 'separate_days', 'scheduled_days' => ['2027-03-01', '2027-03-03'],
+        ]);
+        $this->allowPermissions(['events.gate.validate']);
+        $this->grantScope($this->actor, $this->organisation, $fixture['gate_id'], 'gate', EventPermissions::GATE_VALIDATE, $fixture['event_id']);
+        \Carbon\Support\Carbon::setTestNow('2027-03-01T10:00:00+02:00');
+        try {
+            $service = app(EventAdmissionService::class);
+            $wrongDay = $service->validateOnline($fixture['event_id'], $fixture['gate_id'], $this->actor, $fixture['credential'], null);
+            $this->assertSame('wrong_day', $wrongDay['status']);
+            $this->assertSame('2027-03-03', $wrongDay['valid_event_date']);
+            \Carbon\Support\Carbon::setTestNow('2027-03-03T10:00:00+02:00');
+            $this->assertSame('admitted', $service->validateOnline($fixture['event_id'], $fixture['gate_id'], $this->actor, $fixture['credential'], null)['status']);
+        } finally {
+            \Carbon\Support\Carbon::setTestNow();
+        }
+    }
+
     public function test_order_locks_currency_and_idempotently_issues_distinct_per_ticket_credentials(): void
     {
         $event = $this->publishedInventoryEvent(3600);
@@ -481,12 +573,17 @@ final class EventDraftFoundationTest extends IntegrationTestCase
     }
 
     /** @return array{event:array<string,mixed>,order:array<string,mixed>} */
-    private function prepareOrder(int $quantity, string $key): array
+    private function prepareOrder(int $quantity, string $key, array $eventOverrides = [], array $eventDayIds = []): array
     {
-        $event = $this->publishedInventoryEvent(3600);
+        $event = $this->publishedInventoryEvent(3600, $eventOverrides);
+        if ($eventDayIds === [] && ($eventOverrides['ticketing_mode'] ?? 'single_day') === 'separate_days') {
+            $scheduledDays = $event['scheduled_days'];
+            $lastScheduledDay = end($scheduledDays);
+            $eventDayIds = [(string) $lastScheduledDay['id']];
+        }
         $this->bindTestPricing();
         $hold = app(EventInventoryHoldService::class)->createHold($event['id'], (string) $event['categories'][0]->id,
-            $this->actor, $quantity, $key.'-hold', (string) Uuid::uuid7());
+            $this->actor, $quantity, $key.'-hold', (string) Uuid::uuid7(), $eventDayIds);
         $service = app(EventOrderService::class);
         $quote = $service->createQuote($event['id'], $this->actor, [$hold['id']], $key.'-quote');
         $order = $service->confirmAndCreateOrder($event['id'], $this->actor, $quote['quote_id'], $key.'-order');
@@ -828,7 +925,12 @@ final class EventDraftFoundationTest extends IntegrationTestCase
             ->where('id', $registration['ticket_id'])->first();
         $credential = app(AdmissionCredentialVault::class)->recoverForDisplay((string) $ticket->credential_encrypted);
 
-        $result = app(EventAdmissionService::class)->validateOnline($event['id'], $gateId, $this->actor, $credential, null);
+        $this->setEventScanTime('2027-03-01');
+        try {
+            $result = app(EventAdmissionService::class)->validateOnline($event['id'], $gateId, $this->actor, $credential, null);
+        } finally {
+            $this->resetEventScanTime();
+        }
         $this->assertSame(['status' => 'admitted', 'category' => (string) $ticket->category_name], $result);
         $this->assertSame(1, DB::connection('community_services')->table('community_services.event_attendance')
             ->where('ticket_id', $ticket->id)->count());
@@ -1742,9 +1844,14 @@ final class EventDraftFoundationTest extends IntegrationTestCase
         $this->assertSame('pending', $request['status']);
         $this->assertSame('active', $db->table('community_services.event_drafts')->where('id', $fixture['event_id'])->value('lifecycle_state'));
         $this->assertSame('valid', $db->table('community_services.event_tickets')->where('id', $fixture['ticket_id'])->value('status'));
-        $pendingAdmission = app(EventAdmissionService::class)->validateOnline(
-            $fixture['event_id'], $fixture['gate_id'], $this->actor, $fixture['credential'], (string) Uuid::uuid7(),
-        );
+        $this->setEventScanTime('2027-03-01');
+        try {
+            $pendingAdmission = app(EventAdmissionService::class)->validateOnline(
+                $fixture['event_id'], $fixture['gate_id'], $this->actor, $fixture['credential'], (string) Uuid::uuid7(),
+            );
+        } finally {
+            $this->resetEventScanTime();
+        }
         $this->assertSame(['status' => 'admitted', 'category' => 'A'], $pendingAdmission,
             'A pending request must not pause a first admission.');
         $this->assertHttp(403, fn () => $service->review(
@@ -2317,8 +2424,13 @@ final class EventDraftFoundationTest extends IntegrationTestCase
         $this->grantScope($this->actor, $this->organisation, $fixture['event_id'], 'event', EventPermissions::ATTENDANCE_READ);
         $service = app(EventAdmissionService::class);
 
-        $accepted = $service->validateOnline($fixture['event_id'], $fixture['gate_id'], $this->actor, $fixture['credential'], (string) Uuid::uuid7());
-        $repeated = $service->validateOnline($fixture['event_id'], $fixture['gate_id'], $this->actor, $fixture['credential'], (string) Uuid::uuid7());
+        $this->setEventScanTime('2027-03-01');
+        try {
+            $accepted = $service->validateOnline($fixture['event_id'], $fixture['gate_id'], $this->actor, $fixture['credential'], (string) Uuid::uuid7());
+            $repeated = $service->validateOnline($fixture['event_id'], $fixture['gate_id'], $this->actor, $fixture['credential'], (string) Uuid::uuid7());
+        } finally {
+            $this->resetEventScanTime();
+        }
         $this->assertSame(['status' => 'admitted', 'category' => 'A'], $accepted);
         $this->assertSame(['status' => 'already_admitted', 'category' => 'A'], $repeated);
 
@@ -2364,9 +2476,15 @@ final class EventDraftFoundationTest extends IntegrationTestCase
         $this->assertCount(3, $tickets);
         $credential = app(AdmissionCredentialVault::class)
             ->recoverForDisplay((string) $tickets[0]->credential_encrypted);
-        $this->assertSame(['status' => 'admitted', 'category' => 'A'], app(EventAdmissionService::class)->validateOnline(
-            $fixture['event_id'], $fixture['gate_id'], $this->actor, $credential, null,
-        ));
+        $this->setEventScanTime('2027-03-01');
+        try {
+            $admission = app(EventAdmissionService::class)->validateOnline(
+                $fixture['event_id'], $fixture['gate_id'], $this->actor, $credential, null,
+            );
+        } finally {
+            $this->resetEventScanTime();
+        }
+        $this->assertSame(['status' => 'admitted', 'category' => 'A'], $admission);
         $this->assertSame(1, $db->table('community_services.event_attendance as a')
             ->join('community_services.event_tickets as t', 't.id', '=', 'a.ticket_id')
             ->where('t.order_id', $fixture['order_id'])->count());
@@ -2442,7 +2560,12 @@ final class EventDraftFoundationTest extends IntegrationTestCase
         $otherPurchaser = (string) Uuid::uuid7();
         $this->assertHttp(404, fn () => app(EventAdmissionService::class)->ticketForPurchaser($fixture['ticket_id'], $otherPurchaser));
         $this->assertSame([], app(EventAdmissionService::class)->ticketsForPurchaser($otherPurchaser));
-        app(EventAdmissionService::class)->validateOnline($fixture['event_id'], $fixture['gate_id'], $this->actor, $fixture['credential'], null);
+        $this->setEventScanTime('2027-03-01');
+        try {
+            app(EventAdmissionService::class)->validateOnline($fixture['event_id'], $fixture['gate_id'], $this->actor, $fixture['credential'], null);
+        } finally {
+            $this->resetEventScanTime();
+        }
         $report = app(EventAdmissionService::class)->aggregateAttendance($fixture['event_id'], $this->actor);
         $this->assertSame([
             ['category' => 'A', 'free_registrations' => 0, 'paid_sales' => 1, 'unique_admissions' => 1,
@@ -2485,9 +2608,13 @@ final class EventDraftFoundationTest extends IntegrationTestCase
         $this->assertSame(['status' => 'denied', 'category' => null], $service->validateOnline(
             $fixture['event_id'], $fixture['gate_id'], $this->actor, $fixture['credential'], null,
         ));
-        $this->assertSame(['status' => 'admitted', 'category' => 'A'], $service->validateOnline(
-            $fixture['event_id'], $fixture['gate_id'], $this->actor, $newCredential, null,
-        ));
+        $this->setEventScanTime('2027-03-01');
+        try {
+            $admitted = $service->validateOnline($fixture['event_id'], $fixture['gate_id'], $this->actor, $newCredential, null);
+        } finally {
+            $this->resetEventScanTime();
+        }
+        $this->assertSame(['status' => 'admitted', 'category' => 'A'], $admitted);
         $this->assertHttp(409, fn () => $service->replaceCredential(
             $fixture['ticket_id'], $this->actor, $sessionId, 'fresh-step-up-token', 'replace-after-admission-'.Uuid::uuid7(),
         ));
@@ -2773,10 +2900,10 @@ final class EventDraftFoundationTest extends IntegrationTestCase
     }
 
     /** @return array<string, mixed> test-only published state; no production publication path is invoked */
-    private function publishedInventoryEvent(int $holdDurationSeconds): array
+    private function publishedInventoryEvent(int $holdDurationSeconds, array $draftOverrides = []): array
     {
         $this->allowTestAuthorizer();
-        $input = $this->input();
+        $input = array_replace($this->input(), $draftOverrides);
         $input['hold_duration_seconds'] = $holdDurationSeconds;
         $event = app(EventDraftService::class)->create($this->organisation, $this->actor, $input);
         $currency = DB::connection('platform')->table('multi_currency.currencies')->where('is_active', true)
@@ -2821,6 +2948,16 @@ final class EventDraftFoundationTest extends IntegrationTestCase
         }
     }
 
+    private function setEventScanTime(string $localDate): void
+    {
+        \Carbon\Support\Carbon::setTestNow($localDate.'T10:00:00+02:00');
+    }
+
+    private function resetEventScanTime(): void
+    {
+        \Carbon\Support\Carbon::setTestNow();
+    }
+
     /** @return array<string, mixed> */
     private function input(): array
     {
@@ -2830,6 +2967,7 @@ final class EventDraftFoundationTest extends IntegrationTestCase
             'capacity' => 10, 'currency_code' => 'BWP', 'timezone' => 'Africa/Gaborone',
             'max_tickets_per_order' => 6,
             'starts_at' => '2027-03-01T09:00:00+02:00', 'ends_at' => '2027-03-01T12:00:00+02:00',
+            'expiry_on' => '2027-03-01', 'ticketing_mode' => 'single_day',
             'sales_start_at' => '2026-10-01T09:00:00+02:00', 'sales_end_at' => '2027-02-28T09:00:00+02:00',
             'cancellation_policy' => 'Supplied cancellation terms', 'transfer_policy' => 'Supplied transfer terms',
             'entry_policy' => 'Supplied entry terms', 'categories' => [

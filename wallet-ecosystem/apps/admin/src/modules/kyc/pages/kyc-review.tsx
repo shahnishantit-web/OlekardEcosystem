@@ -37,14 +37,14 @@ function RiskBadge({ score }: { score: number | null | undefined }) {
   return <Badge label={String(score)} variant={variant} />;
 }
 
-export function KycReviewPage() {
+export function KycReviewPage({ userId }: { userId?: string }) {
   const { authenticatedClient } = useAuth();
   const router = useRouter();
 
   const [items, setItems]         = useState<PaginatedResponse<KycSubmission> | null>(null);
   const [loading, setLoading]     = useState(false);
   const [error, setError]         = useState<string | null>(null);
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('pending_review');
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>(userId ? 'all' : 'pending_review');
   const [tierFilter, setTierFilter]     = useState<TierFilter>('all');
   const [dateFrom, setDateFrom]   = useState('');
   const [dateTo, setDateTo]       = useState('');
@@ -64,6 +64,7 @@ export function KycReviewPage() {
         sort_by: sortField,
         sort_dir: sortDir,
       };
+      if (userId) params.user_id = userId;
       if (statusFilter !== 'all') params.status = statusFilter;
       if (tierFilter !== 'all')   params.tier    = tierFilter;
       if (dateFrom)               params.date_from = dateFrom;
@@ -88,7 +89,7 @@ export function KycReviewPage() {
     } finally {
       setLoading(false);
     }
-  }, [authenticatedClient, statusFilter, tierFilter, dateFrom, dateTo, sortField, sortDir, page]);
+  }, [authenticatedClient, statusFilter, tierFilter, dateFrom, dateTo, sortField, sortDir, page, userId]);
 
   useEffect(() => { void fetchItems(); }, [fetchItems]);
 
@@ -104,7 +105,12 @@ export function KycReviewPage() {
 
   return (
     <PageContainer>
-      <PageHeader title="KYC Review Queue" />
+      <PageHeader
+        title={userId ? 'User KYC Review Queue' : 'KYC Review Queue'}
+        {...(userId ? { actions: <Button variant="secondary" onClick={() => router.push(`/users/${userId}`)}>← Back to user detail</Button> } : {})}
+      />
+
+      {userId && <p className="mb-4 text-sm text-text-secondary">Showing KYC submissions for this user.</p>}
 
       {/* Filters */}
       <Card className="mb-6 p-4">
@@ -190,7 +196,7 @@ export function KycReviewPage() {
       {loading && <Loading label="Loading KYC queue…" />}
       {!loading && error && <ErrorState message={error} onRetry={() => void fetchItems()} />}
       {!loading && !error && items?.data.length === 0 && (
-        <Empty title="No KYC submissions" description="No submissions match the current filter." />
+        <Empty title={userId ? 'No KYC submissions for this user' : 'No KYC submissions'} description="No submissions match the current filter." />
       )}
 
       {!loading && !error && items && items.data.length > 0 && (

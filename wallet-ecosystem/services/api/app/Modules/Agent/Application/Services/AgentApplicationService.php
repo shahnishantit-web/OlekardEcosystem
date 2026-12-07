@@ -40,6 +40,7 @@ final class AgentApplicationService
         AgentType $agentType,
         string    $idempotencyKey,
         string    $correlationId,
+        ?string   $initiatedBy = null,
     ): AgentApplicationModel {
         $storeKey = "agent_application_create:{$userId}:{$idempotencyKey}";
 
@@ -65,7 +66,7 @@ final class AgentApplicationService
 
         try {
             return DB::connection('platform')->transaction(
-                function () use ($userId, $agentType, $idempotencyKey, $correlationId, $lock): AgentApplicationModel {
+                function () use ($userId, $agentType, $idempotencyKey, $correlationId, $lock, $initiatedBy): AgentApplicationModel {
                     $id = (string) Uuid::uuid7();
 
                     DB::connection('platform')->table('agent.agent_applications')->insert([
@@ -73,6 +74,8 @@ final class AgentApplicationService
                         'user_id'         => $userId,
                         'agent_type'      => $agentType->value,
                         'status'          => ApplicationStatus::Draft->value,
+                        'initiated_by'    => $initiatedBy,
+                        'last_updated_by' => $initiatedBy,
                         'correlation_id'  => $correlationId,
                         'idempotency_key' => $idempotencyKey,
                         'created_at'      => now(),
@@ -100,6 +103,13 @@ final class AgentApplicationService
         }
     }
 
+    public function findForApplicant(string $userId): ?AgentApplicationModel
+    {
+        return AgentApplicationModel::on('platform')->where('user_id', $userId)
+            ->where('status', '!=', ApplicationStatus::Rejected->value)
+            ->orderByDesc('created_at')->first();
+    }
+
     public function updatePersonalInfo(
         string $applicationId,
         string $actorId,
@@ -114,6 +124,16 @@ final class AgentApplicationService
 
         if (!$application->isEditable()) {
             throw new ApplicationNotEditableException();
+        }
+
+        $address = (array) ($data['address'] ?? []);
+        if (isset($address['country_id'], $address['district_id'], $address['city_id'])) {
+            $hierarchy = app(\App\Modules\Identity\Application\Services\GeographicMembershipService::class)->assertHierarchy(
+                $address['country_id'], $address['state_province_id'] ?? null, $address['district_id'], $address['city_id'],
+            );
+            $data['address']['country'] = $hierarchy['country']->code;
+            $data['address']['state_province'] = $hierarchy['state']?->display_name;
+            $data['address']['city'] = $hierarchy['city']->display_name;
         }
 
         DB::connection('platform')->transaction(function () use ($application, $actorId, $data, $correlationId): void {

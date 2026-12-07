@@ -100,7 +100,7 @@ test('AC-4: register emits agent.customer.registered in outbox', function () {
 
     $phone = '+26771' . mt_rand(100000, 999999);
 
-    $this->withActorToken($admin)
+    $response = $this->withActorToken($admin)
         ->withHeaders(['Idempotency-Key' => 'register-evt-' . \Ramsey\Uuid\Uuid::uuid7()])
         ->postJson("/v1/agents/{$agent->id}/customers", [
             'phone'      => $phone,
@@ -114,6 +114,7 @@ test('AC-4: register emits agent.customer.registered in outbox', function () {
     $outbox = DB::connection('platform')
         ->table('platform.outbox_events')
         ->where('event_name', 'agent.customer.registered')
+        ->where('aggregate_id', $response->json('data.id'))
         ->first();
 
     expect($outbox)->not->toBeNull();

@@ -9,6 +9,9 @@ import 'package:wallet_agent/modules/auth/presentation/screens/otp_verification_
 import 'package:wallet_agent/modules/auth/presentation/screens/pin_reset_screen.dart';
 import 'package:wallet_agent/modules/auth/presentation/screens/splash_screen.dart';
 import 'package:wallet_agent/modules/auth/presentation/screens/step_up_pin_screen.dart';
+import 'package:wallet_agent/modules/auth/presentation/screens/agent_onboarding_start_screen.dart';
+import 'package:wallet_agent/modules/auth/presentation/screens/agent_onboarding_status_screen.dart';
+import 'package:wallet_agent/modules/auth/domain/entities/agent.dart';
 import 'package:wallet_agent/modules/cash_in/domain/entities/cash_in_result.dart';
 import 'package:wallet_agent/modules/cash_in/presentation/screens/cash_in_confirmation_screen.dart';
 import 'package:wallet_agent/modules/cash_in/presentation/screens/cash_in_form_screen.dart';
@@ -46,20 +49,24 @@ final routerProvider = Provider<GoRouter>((ref) {
   // Keep one router instance for the lifetime of the app. Watching auth state
   // directly here recreates GoRouter on every transition and can leave nested
   // routes (including Profile during sign-out) on a stale navigation stack.
-  final authStatus = ValueNotifier(ref.read(authNotifierProvider).status);
+  final authState = ValueNotifier(ref.read(authNotifierProvider));
   ref.listen<AuthState>(authNotifierProvider, (_, next) {
-    authStatus.value = next.status;
+    authState.value = next;
   });
 
   final router = GoRouter(
     navigatorKey: _rootNavigatorKey,
     initialLocation: '/',
-    refreshListenable: authStatus,
+    refreshListenable: authState,
     redirect: (context, state) {
-      final status = authStatus.value;
+      final auth = authState.value;
+      final status = auth.status;
       final loc = state.matchedLocation;
 
-      final isAuthScreen = loc == '/login' || loc.startsWith('/forgot-pin');
+      final isAuthScreen = loc == '/login' ||
+          loc.startsWith('/forgot-pin') ||
+          loc == '/agent-onboarding';
+      final isApplicantStatus = loc == '/agent-onboarding/status';
 
       if (status == AuthStateEnum.unauthenticated ||
           status == AuthStateEnum.requiresReauth) {
@@ -67,6 +74,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       }
 
       if (status == AuthStateEnum.authenticated) {
+        if (auth.agent?.status == AgentStatus.pending) {
+          return isApplicantStatus ? null : '/agent-onboarding/status';
+        }
+        if (isApplicantStatus) return '/dashboard';
         return (loc == '/' || isAuthScreen) ? '/dashboard' : null;
       }
 
@@ -76,6 +87,12 @@ final routerProvider = Provider<GoRouter>((ref) {
     routes: [
       GoRoute(path: '/', builder: (_, __) => const SplashScreen()),
       GoRoute(path: '/login', builder: (_, __) => const LoginScreen()),
+      GoRoute(
+          path: '/agent-onboarding',
+          builder: (_, __) => const AgentOnboardingStartScreen()),
+      GoRoute(
+          path: '/agent-onboarding/status',
+          builder: (_, __) => const AgentOnboardingStatusScreen()),
       GoRoute(path: '/forgot-pin', builder: (_, __) => const ForgotPinScreen()),
       GoRoute(
         path: '/forgot-pin/otp',
@@ -306,7 +323,7 @@ final routerProvider = Provider<GoRouter>((ref) {
 
   ref.onDispose(() {
     router.dispose();
-    authStatus.dispose();
+    authState.dispose();
   });
 
   return router;

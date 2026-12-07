@@ -52,6 +52,7 @@ final class EventDraftService
             ]);
             $this->recordVersionContributors($id, 1, [$actorId]);
             $this->insertCategories($id, $data['categories']);
+            $this->syncEventDays($id, $data['scheduled_days']);
             $this->audit($id, $actorId, 'created', 1);
         });
 
@@ -77,6 +78,17 @@ final class EventDraftService
             $data = $this->validateDraft($input);
             $countryChanged = ($data['venue_country_code'] ?? null) !== $draft->venue_country_code;
             $formatChanged = $data['event_format'] !== $draft->event_format;
+            $dayRows = $this->db()->table('community_services.event_days')->where('event_id', $eventId)->orderBy('local_date')->pluck('local_date')->map(static fn ($date): string => (string) $date)->all();
+            $hasIssuedTickets = $this->db()->table('community_services.event_tickets')->where('event_id', $eventId)->exists();
+            $hasRegistrations = $this->db()->table('community_services.event_free_registrations')
+                ->where('event_id', $eventId)->where('status', 'registered')->exists();
+            $hasOrders = $this->db()->table('community_services.event_orders')->where('event_id', $eventId)->exists();
+            $hasActiveHolds = $this->db()->table('community_services.event_inventory_holds')->where('event_id', $eventId)
+                ->where('status', 'held')->where('expires_at', '>', now())->exists();
+            $hasIssuedEntitlements = $hasIssuedTickets || $hasRegistrations || $hasOrders || $hasActiveHolds;
+            if ($hasIssuedEntitlements && (($data['ticketing_mode'] ?? 'single_day') !== ($draft->ticketing_mode ?? 'single_day') || $data['scheduled_days'] !== $dayRows)) {
+                abort(409, 'Ticketing mode and scheduled days cannot change after a registration, ticket, order, or active hold exists. Existing entitlements remain valid; use the approved event change policy.');
+            }
             if ($draft->currency_locked_at !== null && ($countryChanged || $formatChanged)) {
                 abort(409, 'Event location scope cannot change after the first inventory hold or durable order.');
             }
@@ -97,6 +109,7 @@ final class EventDraftService
             );
             $this->recordVersionContributors($eventId, $version, $contributors);
             $this->syncCategories($eventId, $data['categories']);
+            $this->syncEventDays($eventId, $data['scheduled_days']);
             $this->shortenHoldsForEarlierEventStart($eventId, $this->parseEventInstant(
                 $data['starts_at'], (string) $data['timezone'], 'starts_at',
             ));
@@ -205,6 +218,13 @@ final class EventDraftService
                 'id', 'name', 'capacity', 'price_minor', 'allocation_type', 'complimentary_quota',
                 'max_per_person',
             ])->toArray();
+        $result['scheduled_days'] = $this->db()->table('community_services.event_days')->where('event_id', $eventId)
+            ->orderBy('local_date')->get(['id', 'local_date', 'capacity'])->map(static fn ($day): array => [
+                'id' => (string) $day->id, 'local_date' => (string) $day->local_date,
+                'capacity' => $day->capacity === null ? null : (int) $day->capacity,
+            ])->all();
+        $result['expiry_on'] = $draft->expires_at === null ? null : (new DateTimeImmutable((string) $draft->expires_at))
+            ->setTimezone(new DateTimeZone((string) $draft->timezone))->modify('-1 day')->format('Y-m-d');
 
         return $result;
     }
@@ -260,6 +280,10 @@ final class EventDraftService
             'capacity' => ['required', 'integer', 'min:1'],
             'timezone' => ['required', 'timezone'],
             'starts_at' => ['required', 'date'], 'ends_at' => ['required', 'date', 'after:starts_at'],
+            'expiry_on' => ['required', 'date_format:Y-m-d'],
+            'ticketing_mode' => ['sometimes', 'required', 'in:single_day,full_event,separate_days'],
+            'scheduled_days' => ['sometimes', 'array', 'min:1', 'max:60'],
+            'scheduled_days.*' => ['required', 'date_format:Y-m-d', 'distinct'],
             'sales_start_at' => ['required', 'date'], 'sales_end_at' => ['required', 'date', 'after:sales_start_at'],
             'max_tickets_per_order' => ['required', 'integer', 'min:1'],
             'hold_duration_seconds' => ['sometimes', 'nullable', 'integer', 'min:1'],
@@ -276,7 +300,15 @@ final class EventDraftService
         // Keep older clients/events compatible while allowing Customer discovery
         // to filter using organiser-selected event categories.
         $data['event_category'] = $data['event_category'] ?? 'other';
+        $data['ticketing_mode'] = $data['ticketing_mode'] ?? 'single_day';
+        $data['scheduled_days'] = $data['scheduled_days'] ?? [];
         $this->validateSchedule($data);
+        if ($data['scheduled_days'] === []) {
+            $data['scheduled_days'] = [(new DateTimeImmutable((string) $data['starts_at']))
+                ->setTimezone(new DateTimeZone((string) $data['timezone']))->format('Y-m-d')];
+        }
+        $data['scheduled_days'] = array_values(array_unique($data['scheduled_days']));
+        sort($data['scheduled_days']);
         $total = 0;
         foreach ($data['categories'] as &$category) {
             $category['allocation_type'] = $category['allocation_type'] ?? 'paid';
@@ -330,6 +362,26 @@ final class EventDraftService
         }
         if ($instants['sales_end_at'] >= $instants['starts_at']) {
             $errors['sales_end_at'] = 'Ticket sales must end before the event starts.';
+        }
+        $zone = new DateTimeZone((string) $data['timezone']);
+        $startDay = $instants['starts_at']->setTimezone($zone)->format('Y-m-d');
+        $endDay = $instants['ends_at']->setTimezone($zone)->format('Y-m-d');
+        $days = $data['scheduled_days'] === [] ? [$startDay] : array_values(array_unique($data['scheduled_days']));
+        sort($days);
+        if (($days[0] ?? null) !== $startDay || end($days) !== $endDay) {
+            $errors['scheduled_days'] = 'Scheduled event days must include the local start and final event dates.';
+        }
+        if (count($days) > 1 && ! in_array($data['ticketing_mode'] ?? 'single_day', ['full_event', 'separate_days'], true)) {
+            $errors['ticketing_mode'] = 'Choose one ticketing mode for a multi-day event.';
+        }
+        if (count($days) === 1 && ($data['ticketing_mode'] ?? 'single_day') !== 'single_day') {
+            $errors['ticketing_mode'] = 'Use the existing single-day ticketing mode for a one-day event.';
+        }
+        $expiry = DateTimeImmutable::createFromFormat('!Y-m-d', (string) $data['expiry_on'], $zone);
+        if ($expiry === false || $expiry->format('Y-m-d') !== $data['expiry_on']) {
+            $errors['expiry_on'] = 'Choose a valid expiry date in the event time zone.';
+        } elseif ($expiry->format('Y-m-d') < end($days)) {
+            $errors['expiry_on'] = 'The expiry date must be on or after the final scheduled event day.';
         }
 
         if ($errors !== []) {
@@ -416,6 +468,12 @@ final class EventDraftService
     private function fields(array $data, bool $preserveCurrency = false): array
     {
         unset($data['categories']);
+        unset($data['scheduled_days']);
+        $expiry = DateTimeImmutable::createFromFormat('!Y-m-d', (string) $data['expiry_on'], new DateTimeZone((string) $data['timezone']));
+        $data['expires_at'] = $expiry->modify('+1 day')->setTimezone(new DateTimeZone('UTC'));
+        $data['expiry_review_required'] = false;
+        $data['schedule_review_required'] = false;
+        unset($data['expiry_on']);
         if (($data['event_format'] ?? null) === 'online') {
             $data['venue_name'] = null;
             $data['venue_city'] = null;
@@ -432,6 +490,29 @@ final class EventDraftService
         $data['gallery_image_urls'] = json_encode($data['gallery_image_urls'] ?? [], JSON_THROW_ON_ERROR);
 
         return $data;
+    }
+
+    /** @param list<string> $days */
+    private function syncEventDays(string $eventId, array $days): void
+    {
+        $db = $this->db();
+        $eventCapacity = (int) $db->table('community_services.event_drafts')->where('id',$eventId)->value('capacity');
+        $existing = $db->table('community_services.event_days')->where('event_id', $eventId)->pluck('local_date')->map(static fn ($date): string => (string) $date)->all();
+        $days = $days === [] ? $existing : $days;
+        foreach ($days as $day) {
+            $db->table('community_services.event_days')->insertOrIgnore([
+                'id' => (string) Uuid::uuid7(), 'event_id' => $eventId, 'local_date' => $day,
+                'capacity' => $eventCapacity, 'created_at' => now(), 'updated_at' => now(),
+            ]);
+        }
+        $db->table('community_services.event_days')->where('event_id',$eventId)->update(['capacity'=>$eventCapacity,'updated_at'=>now()]);
+        if (array_diff($existing, $days) !== []) {
+            $issued = $db->table('community_services.event_tickets as ticket')->join('community_services.event_ticket_days as ticket_day', 'ticket_day.ticket_id', '=', 'ticket.id')
+                ->join('community_services.event_days as day', 'day.id', '=', 'ticket_day.event_day_id')->where('ticket.event_id', $eventId)
+                ->whereNotIn('day.local_date', $days)->exists();
+            abort_if($issued, 409, 'A scheduled date already has an issued ticket. Ticketed schedules cannot be removed.');
+            $db->table('community_services.event_days')->where('event_id', $eventId)->whereNotIn('local_date', $days)->delete();
+        }
     }
 
     /** @param array<int, array<string, mixed>> $categories */

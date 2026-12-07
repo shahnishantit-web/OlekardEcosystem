@@ -20,6 +20,8 @@ final class EventInventoryHoldController extends Controller
         $data = $request->validate([
             'category_id' => ['required', 'uuid'],
             'quantity' => ['required', 'integer', 'min:1', 'max:50'],
+            'event_day_ids' => ['sometimes','array','min:1','max:60'],
+            'event_day_ids.*' => ['required','uuid','distinct'],
         ]);
         $actorId = (string) $request->attributes->get('identity.user_id', '');
         abort_unless(Str::isUuid($actorId)
@@ -33,7 +35,7 @@ final class EventInventoryHoldController extends Controller
         }
 
         return response()->json(['data' => $this->holds->createHold(
-            $eventId, $data['category_id'], $actorId, (int) $data['quantity'], $idempotencyKey, $correlationId,
+            $eventId, $data['category_id'], $actorId, (int) $data['quantity'], $idempotencyKey, $correlationId, $data['event_day_ids'] ?? [],
         )], 201)->header('Cache-Control', 'private, no-store, max-age=0');
     }
 }

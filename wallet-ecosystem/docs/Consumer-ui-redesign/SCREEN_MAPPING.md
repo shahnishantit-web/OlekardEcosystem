@@ -7,7 +7,7 @@ The reference contains 40 numbered panels in a 10 × 4 collage. Individual crops
 | # | Reference purpose | Existing Consumer entry point | Existing implementation/state |
 |---:|---|---|---|
 | 01 | Splash and session restore | `/` | `SplashScreen` |
-| 02 | Phone sign-in | `/login` | `LoginScreen` phone step |
+| 02 | Phone sign-in | `/login` | `LoginScreen` phone step, with a single “Get started” entry to registration |
 | 03 | PIN sign-in | `/login` | `LoginScreen` PIN step / `PinPadWidget` |
 | 04 | First-login PIN change | `/security/first-login-pin` | `ChangePinScreen(forceChange: true)` |
 | 05 | Forgot PIN initiation | `/forgot-pin` | `ForgotPinScreen` |
@@ -49,7 +49,8 @@ The reference contains 40 numbered panels in a 10 × 4 collage. Individual crops
 
 | Additional flow/state | Existing route/module | Classification |
 |---|---|---|
-| Registration profile completion | `/register/profile` | Existing flow |
+| Customer onboarding | `/register` → `/register/otp` → `/register/profile` | `RegisterScreen` collects phone only with +267 default; OTP verifies/resends/changes number; `ProfileSetupScreen` reviews verified Admin-prefilled name or collects it, then sets PIN and accepts terms. Admin-started applications resume the same identity. |
+| Funeral locality capture | `/services/funeral` | `FuneralLocalityPrompt` collects a canonical city/town/village only when the Customer has no saved city; obligations are requested after locality is confirmed. |
 | Session expiry | auth redirect to `/login` | Existing guard behavior |
 | Device management | `/security/devices` | Existing flow |
 | Notification inbox | `/home/notifications` | Existing flow |

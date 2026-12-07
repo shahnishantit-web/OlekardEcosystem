@@ -22,6 +22,24 @@ use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1')->group(static function (): void {
 
+    // Canonical country → state/province → district → city catalogue used by
+    // identity onboarding and organisation membership rules.
+    Route::get('identity/locations', [\App\Modules\Identity\Infrastructure\Http\Controllers\IdentityLocationController::class, 'index'])
+        ->middleware(['throttle:identity-public']);
+    Route::middleware(['identity.auth', 'identity.require-actor-type:admin'])->prefix('admin/identity/locations')->group(static function (): void {
+        $controller = \App\Modules\Identity\Infrastructure\Http\Controllers\IdentityLocationController::class;
+        Route::get('/', [$controller, 'adminIndex'])->middleware('identity.require-permission:configuration.policy.view');
+        Route::post('/', [$controller, 'create'])->middleware(['identity.require-permission:configuration.policy.update', 'idempotency:require-identity']);
+        Route::put('{id}', [$controller, 'update'])->middleware(['identity.require-permission:configuration.policy.update', 'idempotency:require-identity']);
+        Route::patch('{id}/active', [$controller, 'setActive'])->middleware(['identity.require-permission:configuration.policy.update', 'idempotency:require-identity']);
+    });
+    Route::put('identity/profile/address', [\App\Modules\Identity\Infrastructure\Http\Controllers\IdentityLocationController::class, 'saveMyAddress'])
+        ->middleware(['identity.auth']);
+    Route::get('identity/profile/address', [\App\Modules\Identity\Infrastructure\Http\Controllers\IdentityLocationController::class, 'myAddress'])
+        ->middleware(['identity.auth']);
+    Route::post('admin/identity/locations/import', [\App\Modules\Identity\Infrastructure\Http\Controllers\IdentityLocationController::class, 'import'])
+        ->middleware(['identity.auth', 'identity.require-actor-type:admin', 'identity.require-permission:configuration.policy.update', 'idempotency:require-identity']);
+
     // Reviewed organisation authority for P24. Registration evidence is opaque;
     // a distinct privileged reviewer must approve before membership resolves.
     Route::prefix('identity/organisations')
@@ -32,6 +50,7 @@ Route::prefix('v1')->group(static function (): void {
             // Queue stage authorization is enforced by membershipQueue: reviewers and
             // requesters need not also hold the general registry read permission.
             Route::get('memberships', [$controller, 'indexMemberships']);
+            Route::get('membership-rule-reviews', [$controller, 'membershipRuleReviews'])->middleware('identity.require-permission:organisation.registry.read');
             Route::get('{id}', [$controller, 'show'])->middleware('identity.require-permission:organisation.registry.read');
             Route::post('/', [$controller, 'requestOrganisation'])->middleware('identity.require-permission:organisation.registry.request');
             Route::put('{id}', [$controller, 'updateOrganisation'])->middleware('identity.require-permission:organisation.registry.request');
@@ -40,6 +59,9 @@ Route::prefix('v1')->group(static function (): void {
             Route::post('{id}/approve', [$controller, 'approveOrganisation'])->middleware('identity.require-permission:organisation.registry.approve');
             Route::post('{id}/suspend', [$controller, 'suspendOrganisation'])->middleware('identity.require-permission:organisation.registry.revoke');
             Route::post('{id}/memberships', [$controller, 'requestMembership'])->middleware('identity.require-permission:organisation.registry.request');
+            Route::get('{id}/membership-rule', [$controller, 'showMembershipRule'])->middleware('identity.require-permission:organisation.registry.read');
+            Route::post('{id}/membership-rule/preview', [$controller, 'previewMembershipRule'])->middleware('identity.require-permission:organisation.registry.request');
+            Route::put('{id}/membership-rule', [$controller, 'configureMembershipRule'])->middleware('identity.require-permission:organisation.registry.request');
             Route::post('memberships/{id}/review', [$controller, 'reviewMembership'])->middleware('identity.require-permission:organisation.registry.review');
             Route::post('memberships/{id}/revoke', [$controller, 'revokeMembership'])->middleware('identity.require-permission:organisation.registry.revoke');
         });
@@ -60,6 +82,7 @@ Route::prefix('v1')->group(static function (): void {
     // -------------------------------------------------------------------------
     Route::prefix('agent/auth')->middleware('throttle:identity-public')->group(static function (): void {
         Route::post('login', [\App\Modules\Identity\Infrastructure\Http\Controllers\AgentAuthController::class, 'login']);
+        Route::post('onboarding/initiate', [\App\Modules\Identity\Infrastructure\Http\Controllers\AgentAuthController::class, 'initiateOnboarding']);
     });
 
     // -------------------------------------------------------------------------

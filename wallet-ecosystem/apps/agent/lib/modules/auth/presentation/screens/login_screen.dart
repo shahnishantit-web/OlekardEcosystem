@@ -235,6 +235,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           child: const Text('Forgot PIN?'),
                         ),
                       ),
+                      Center(
+                        child: TextButton.icon(
+                          onPressed: () => context.go('/agent-onboarding'),
+                          icon: const Icon(Icons.person_add_alt_1_outlined),
+                          label: const Text('Complete Agent onboarding'),
+                        ),
+                      ),
                     ],
                   ),
                 ),

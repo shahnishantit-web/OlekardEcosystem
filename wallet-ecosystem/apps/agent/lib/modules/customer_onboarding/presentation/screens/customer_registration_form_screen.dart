@@ -8,6 +8,8 @@ import 'package:wallet_agent/shared/widgets/offline_banner.dart';
 import 'package:wallet_agent/shared/widgets/primary_button.dart';
 import 'package:wallet_agent/modules/customer_onboarding/domain/entities/customer_profile.dart';
 import 'package:wallet_agent/modules/customer_onboarding/presentation/customer_onboarding_providers.dart';
+import 'package:wallet_agent/modules/customer_onboarding/presentation/widgets/geographic_address_fields.dart';
+import 'package:wallet_agent/core/api/api_client.dart';
 
 class CustomerRegistrationFormScreen extends ConsumerStatefulWidget {
   const CustomerRegistrationFormScreen({super.key});
@@ -25,6 +27,8 @@ class _CustomerRegistrationFormScreenState
   final _phoneCtrl = TextEditingController();
   final _nationalIdCtrl = TextEditingController();
   final _emailCtrl = TextEditingController();
+  final _addressKey = GlobalKey<GeographicAddressFieldsState>();
+  late final _locationDio = createDio(null);
   bool _isLoading = false;
   String _idType = 'national_id';
   String? _errorMessage;
@@ -41,6 +45,11 @@ class _CustomerRegistrationFormScreenState
 
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
+    if (!(_addressKey.currentState?.validate() ?? false)) {
+      setState(() => _errorMessage =
+          'Complete the customer address, including country, state or province, district, and city.');
+      return;
+    }
     setState(() {
       _isLoading = true;
       _errorMessage = null;
@@ -53,6 +62,7 @@ class _CustomerRegistrationFormScreenState
         nationalId: _nationalIdCtrl.text.trim(),
         idType: _idType,
         email: _emailCtrl.text.trim().isEmpty ? null : _emailCtrl.text.trim(),
+        address: _addressKey.currentState?.address,
       );
       final result = await ref
           .read(customerOnboardingRepositoryProvider)
@@ -167,6 +177,11 @@ class _CustomerRegistrationFormScreenState
                         return null;
                       },
                     ),
+                    const SizedBox(height: AppSpacing.lg),
+                    Text('Customer address', style: AppTypography.titleLarge),
+                    const SizedBox(height: AppSpacing.md),
+                    GeographicAddressFields(
+                        key: _addressKey, dio: _locationDio),
                     if (_errorMessage != null) ...[
                       const SizedBox(height: AppSpacing.md),
                       Semantics(

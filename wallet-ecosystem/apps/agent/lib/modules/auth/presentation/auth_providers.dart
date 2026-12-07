@@ -10,6 +10,7 @@ import 'package:wallet_agent/modules/auth/data/repositories/auth_repository_impl
 import 'package:wallet_agent/modules/auth/domain/entities/agent.dart';
 import 'package:wallet_agent/modules/auth/domain/repositories/auth_repository.dart';
 import 'package:wallet_agent/core/session/session_event_bus.dart';
+import 'package:wallet_agent/core/api/feature_read_cache.dart';
 
 enum AuthStateEnum { unknown, unauthenticated, authenticated, requiresReauth }
 
@@ -131,6 +132,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
   Future<void> signOut() => logout();
 
   void requireReauth() {
+    FeatureReadCache.instance.clear();
     state = state.copyWith(status: AuthStateEnum.requiresReauth);
   }
 }

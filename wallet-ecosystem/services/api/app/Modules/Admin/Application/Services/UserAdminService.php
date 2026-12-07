@@ -26,7 +26,7 @@ final class UserAdminService
     {
         $query = DB::connection('identity')->table('identity.users')
             ->where('actor_type', 'CUSTOMER')
-            ->select(['id', 'mobile_number', 'email', 'status', 'actor_type', 'created_at', 'last_login_at']);
+            ->select(['id', 'mobile_number', 'email', 'status', 'actor_type', 'created_at', 'last_login_at', 'onboarding_channel', 'onboarding_initiated_by']);
 
         if (! empty($filters['q'])) {
             $q = $filters['q'];
@@ -69,6 +69,7 @@ final class UserAdminService
                 'last_name' => $profile->last_name,
                 'phone_number' => $profile->mobile_number ?? $user->mobile_number,
             ] : null;
+            $user->onboarding_channel = $user->onboarding_channel ?? 'customer_app';
             $user->kyc = $case ? ['status' => $case->status, 'tier' => null] : null;
             return $user;
         }));
@@ -101,6 +102,8 @@ final class UserAdminService
             'status'         => $user->status,
             'created_at'     => $user->created_at,
             'last_login_at'  => $user->last_login_at,
+            'onboarding_channel' => $user->onboarding_channel ?? 'customer_app',
+            'onboarding_initiated_by' => $user->onboarding_initiated_by ?? null,
             'profile'        => $profile ? array_merge((array) $profile, ['phone_number' => $profile->mobile_number ?? $user->mobile_number]) : null,
             'kyc_status'     => $kycCase ? $kycCase->status : null,
             'kyc_tier'       => null,

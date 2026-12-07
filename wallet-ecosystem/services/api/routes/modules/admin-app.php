@@ -95,6 +95,12 @@ Route::prefix('v1/admin-app')->middleware(['identity.auth', AddCorrelationIdHead
     Route::get('/agents', [AgentController::class, 'index'])
         ->middleware('identity.require-permission:adminapp.agents.manage');
 
+    Route::post('/agents/onboarding', [AgentController::class, 'initiateOnboarding'])
+        ->middleware(['identity.require-permission:adminapp.agents.manage', RequireIdempotencyKey::class]);
+
+    Route::get('/agent-applications', [AgentController::class, 'applicationIndex'])
+        ->middleware('identity.require-permission:adminapp.agents.manage');
+
     Route::get('/agents/{agent_id}', [AgentController::class, 'show'])
         ->middleware('identity.require-permission:adminapp.agents.manage');
 

@@ -234,6 +234,14 @@ final class AgentCustomerService
             throw new \RuntimeException('The customer role is not configured.');
         }
 
+        $address = $data['address'] ?? null;
+        if (is_array($address) && isset($address['country_id'], $address['district_id'], $address['city_id'])) {
+            if (empty($address['line_1'])) throw ValidationException::withMessages(['address.line_1' => 'Address line is required when selecting a city.']);
+            app(\App\Modules\Identity\Application\Services\GeographicMembershipService::class)->assertHierarchy(
+                $address['country_id'], $address['state_province_id'] ?? null, $address['district_id'], $address['city_id'],
+            );
+        }
+
         $customerId = Uuid::uuid7()->toString();
         $temporaryPin = $this->generateTemporaryPin();
 
@@ -244,6 +252,8 @@ final class AgentCustomerService
             'status'        => 'pending_kyc',
             'default_role_id' => $customerRoleId,
             'actor_type'    => 'CUSTOMER',
+            'onboarding_channel' => 'agent_assisted',
+            'onboarding_initiated_by' => $agentId,
             'created_at'    => now(),
             'updated_at'    => now(),
         ]);
@@ -278,8 +288,14 @@ final class AgentCustomerService
             'updated_at'          => now(),
         ]);
 
+        if (is_array($address) && isset($address['country_id'], $address['district_id'], $address['city_id'])) {
+            app(\App\Modules\Identity\Application\Services\GeographicMembershipService::class)->upsertAddress(
+                $customerId, $address, 'agent_assisted', $actorId,
+            );
+        }
+
         $result = DB::connection('platform')->transaction(function () use (
-            $agentId, $customerId, $actorId, $correlationId, $data, $lock
+            $agentId, $customerId, $actorId, $correlationId, $data, $lock, $temporaryPin
         ) {
             AgentCustomerRelationshipModel::on('platform')->create([
                 'id'                => Uuid::uuid7()->toString(),

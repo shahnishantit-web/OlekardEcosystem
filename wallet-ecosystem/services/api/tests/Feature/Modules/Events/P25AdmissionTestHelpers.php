@@ -12,9 +12,9 @@ use Ramsey\Uuid\Uuid;
 trait P25AdmissionTestHelpers
 {
     /** @return array{event_id:string,gate_id:string,order_id:string,ticket_id:string,credential:string} */
-    private function issueAdmissionTicket(int $quantity = 1): array
+    private function issueAdmissionTicket(int $quantity = 1, array $eventOverrides = [], array $eventDayIds = []): array
     {
-        $prepared = $this->prepareOrder($quantity, 'admission-'.Uuid::uuid7());
+        $prepared = $this->prepareOrder($quantity, 'admission-'.Uuid::uuid7(), $eventOverrides, $eventDayIds);
         $intentId = (string) Uuid::uuid7();
         $this->linkPaymentIntent($prepared['order']['order_id'], $intentId, (int) $prepared['order']['total_minor'], $prepared['event']['currency_code']);
         $this->bindConfirmation($prepared, $intentId, static function (): void {}, readCalls: 1, ackCalls: 1);

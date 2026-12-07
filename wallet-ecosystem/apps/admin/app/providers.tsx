@@ -5,6 +5,7 @@ import { ThemeProvider } from 'next-themes';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AuthProvider } from '@/lib/auth/context';
 import type { ActorDTO } from '@/lib/auth/context';
+import { ApiErrorNotifications } from '@/components/system/ApiErrorNotifications';
 
 interface ProvidersProps {
   children: React.ReactNode;
@@ -40,6 +41,7 @@ export function Providers({
           {...(initialSessionId ? { initialSessionId:    initialSessionId } : {})}
         >
           {children}
+          <ApiErrorNotifications />
         </AuthProvider>
       </QueryClientProvider>
     </ThemeProvider>

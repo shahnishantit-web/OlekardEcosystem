@@ -1,13 +1,15 @@
 import '../entities/customer.dart';
+import '../entities/registration_verification.dart';
 
 abstract interface class AuthRepository {
   Future<String> register({
     required String phone,
     required String firstName,
     required String lastName,
+    Map<String, dynamic>? address,
   });
 
-  Future<String> verifyOtp({
+  Future<RegistrationVerification> verifyOtp({
     required String otpReference,
     required String otpCode,
   });
@@ -15,6 +17,11 @@ abstract interface class AuthRepository {
   Future<Customer> completeRegistration({
     required String registrationToken,
     String? email,
+    String? firstName,
+    String? lastName,
+    String? pin,
+    String? pinConfirmation,
+    bool termsAccepted = false,
   });
 
   Future<({String challengeToken, String method})> initiateLogin({

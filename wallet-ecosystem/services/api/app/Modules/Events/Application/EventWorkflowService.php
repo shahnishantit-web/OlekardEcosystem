@@ -89,6 +89,9 @@ final class EventWorkflowService
     {
         return $this->transition($eventId, $actorId, $expectedVersion, function (object $event) use ($actorId): array {
             $this->authorize($actorId, (string) $event->organisation_id, (string) $event->id, 'publish');
+            if ($event->expires_at === null || $event->expiry_review_required || $event->schedule_review_required) {
+                $this->invalid('expiry_on', 'A valid expiry date and reviewed schedule are required before publication.');
+            }
             $categories = $this->categoryRows($event->id);
             $freeOnly = $this->isFreeOnly($categories);
             if ($event->workflow_state !== 'approved'

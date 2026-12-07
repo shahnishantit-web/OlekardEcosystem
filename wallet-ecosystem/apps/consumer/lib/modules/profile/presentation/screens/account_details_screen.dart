@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../../core/api/feature_read_cache.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
@@ -23,10 +24,16 @@ class AccountDetailsScreen extends ConsumerWidget {
         ),
         error: (_, __) => ErrorView(
           message: 'We could not load your account details.',
-          onRetry: () => ref.invalidate(profileProvider),
+          onRetry: () {
+            FeatureReadCache.instance.invalidateTag('profile');
+            ref.invalidate(profileProvider);
+          },
         ),
         data: (profile) => RefreshIndicator(
-          onRefresh: () => ref.refresh(profileProvider.future),
+          onRefresh: () {
+            FeatureReadCache.instance.invalidateTag('profile');
+            return ref.refresh(profileProvider.future);
+          },
           child: ListView(
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),

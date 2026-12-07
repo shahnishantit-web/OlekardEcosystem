@@ -52,14 +52,18 @@ final class RegistrationService
 
             $identifier = $cmd->mobileNumber ?? $cmd->email;
 
-            $customerRole = $this->roles->findBySlug('customer');
+            // Unapproved Agent applicants receive a restricted role. The full
+            // operational `agent` role is granted only by AgentLifecycleService
+            // after the existing review/approval gates pass.
+            $defaultRoleSlug = strtoupper($cmd->actorType) === 'AGENT' ? 'agent_applicant' : 'customer';
+            $defaultRole = $this->roles->findBySlug($defaultRoleSlug);
 
             $user = $this->users->create([
                 'mobile_number'   => $cmd->mobileNumber,
                 'email'           => $cmd->email,
                 'status'          => 'pending_verification',
                 'actor_type'      => $cmd->actorType,
-                'default_role_id' => $customerRole?->id,
+                'default_role_id' => $defaultRole?->id,
             ]);
 
             $challenge = $this->otpService->generate(
@@ -156,6 +160,75 @@ final class RegistrationService
                 ipAddress: $ipHash,
             ));
 
+            return $challenge;
+        });
+    }
+
+    /**
+     * Send the same generic verification challenge to a phone already in use.
+     * The caller must not disclose why a challenge was sent until it is verified.
+     */
+    public function initiateExistingAccountVerification(
+        string $mobileNumber,
+        string $userId,
+        string $actorType,
+        string $correlationId,
+        string $ipHash,
+    ): OtpChallenge {
+        return DB::connection('platform')->transaction(function () use ($mobileNumber, $userId, $actorType, $correlationId, $ipHash): OtpChallenge {
+            $challenge = $this->otpService->generate(
+                identifier: $mobileNumber,
+                challengeType: OtpChallengeType::REGISTRATION,
+                userId: $userId,
+                correlationId: $correlationId,
+            );
+            $masked = $this->maskIdentifier($mobileNumber);
+
+            $this->events->publish(new RegistrationOtpRequestedEvent(
+                userId: $userId,
+                actorId: null,
+                correlationId: $correlationId,
+                challengeId: $challenge->id,
+                channelType: 'sms',
+                maskedDestination: $masked,
+            ));
+            $this->audit->record(new AuditEventData(
+                action: 'identity.registration.existing-account-verification-requested',
+                actorType: $actorType,
+                resourceType: 'identity.user',
+                correlationId: $correlationId,
+                outcome: 'success',
+                resourceId: $userId,
+                afterState: ['masked_identifier' => $masked],
+                ipAddress: $ipHash,
+            ));
+
+            return $challenge;
+        });
+    }
+
+    /** Reissue OTP for an Admin-invited Agent applicant without creating a second identity. */
+    public function reinitiatePendingAgentRegistration(string $mobileNumber, string $correlationId, string $ipHash): OtpChallenge
+    {
+        $user = $this->users->findByMobile($mobileNumber);
+        if ($user === null || $user->actor_type !== 'AGENT' || $user->status !== 'pending_verification'
+            || DB::connection('identity')->table('identity.credentials')->where('user_id', $user->id)->where('credential_type', CredentialType::PIN->value)->exists()
+            || ! DB::connection('platform')->table('agent.agent_applications')->where('user_id', $user->id)->where('status', '!=', 'rejected')->exists()) {
+            throw IdentifierAlreadyRegisteredException::make();
+        }
+
+        return DB::connection('platform')->transaction(function () use ($user, $mobileNumber, $correlationId, $ipHash): OtpChallenge {
+            $challenge = $this->otpService->generate($mobileNumber, OtpChallengeType::REGISTRATION, $user->id, $correlationId);
+            $masked = $this->maskIdentifier($mobileNumber);
+            $this->events->publish(new RegistrationOtpRequestedEvent(
+                userId: $user->id, actorId: null, correlationId: $correlationId, challengeId: $challenge->id,
+                channelType: 'sms', maskedDestination: $masked,
+            ));
+            $this->audit->record(new AuditEventData(
+                action: 'identity.agent.onboarding.otp-reissued', actorType: 'AGENT', resourceType: 'identity.user',
+                correlationId: $correlationId, outcome: 'success', resourceId: $user->id,
+                afterState: ['status' => 'pending_verification', 'masked_identifier' => $masked], ipAddress: $ipHash,
+            ));
             return $challenge;
         });
     }

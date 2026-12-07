@@ -16,11 +16,25 @@ class ProfileRepositoryImpl implements ProfileRepository {
   }
 
   @override
+  Future<Map<String, dynamic>?> getAddress() async {
+    final response = await _dio.get('/v1/identity/profile/address');
+    final data = response.data is Map ? response.data['data'] : null;
+    return data is Map ? Map<String, dynamic>.from(data) : null;
+  }
+
+  @override
   Future<CustomerProfile> updateProfile(UpdateProfileRequest request) async {
     await _dio.put('/v1/users/profile/personal',
         data: request.toJson(),
         options: Options(headers: {'Idempotency-Key': const Uuid().v4()}));
     return getProfile();
+  }
+
+  @override
+  Future<void> updateAddress(Map<String, dynamic> address) async {
+    await _dio.put('/v1/identity/profile/address',
+        data: {'address': address},
+        options: Options(headers: {'Idempotency-Key': const Uuid().v4()}));
   }
 
   CustomerProfile _fromJson(Map<String, dynamic> j) => CustomerProfile(

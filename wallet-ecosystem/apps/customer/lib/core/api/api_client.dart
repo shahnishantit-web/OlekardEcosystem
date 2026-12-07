@@ -3,6 +3,7 @@ import 'package:dio/dio.dart';
 import 'package:uuid/uuid.dart';
 import '../security/secure_storage_service.dart';
 import '../session/session_event_bus.dart';
+import 'feature_read_cache.dart';
 
 class ApiClient {
   late final Dio _dio;
@@ -31,8 +32,10 @@ class ApiClient {
       ));
     }
 
+    final readCache = FeatureReadCache.instance..attach(_dio);
     _dio.interceptors.addAll([
       AuthInterceptor(_dio, _storage),
+      readCache,
       CorrelationIdInterceptor(),
       RetryInterceptor(dio: _dio),
       LoggingInterceptor(),

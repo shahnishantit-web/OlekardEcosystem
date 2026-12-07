@@ -21,20 +21,15 @@ final class AgentProfilePayloadBuilder
             ->table('agent.agents')
             ->where('user_id', $userId)
             ->first();
-
-        if ($agent === null) {
-            return null;
-        }
-
         $profile = DB::connection('profile')
             ->table('profile.user_profiles')
             ->where('user_id', $userId)
             ->first();
 
-        $application = DB::connection('platform')
-            ->table('agent.agent_applications')
-            ->where('id', $agent->application_id)
-            ->first();
+        $application = $agent === null
+            ? DB::connection('platform')->table('agent.agent_applications')->where('user_id', $userId)->where('status', '!=', 'rejected')->orderByDesc('created_at')->first()
+            : DB::connection('platform')->table('agent.agent_applications')->where('id', $agent->application_id)->first();
+        if ($agent === null && $application === null) return null;
 
         $personalInfo = $application === null
             ? []
@@ -42,18 +37,18 @@ final class AgentProfilePayloadBuilder
         $kycResult = $application->kyc_result ?? 'pending';
 
         return [
-            'id' => $agent->id,
+            'id' => $agent?->id ?? $userId,
             'phone' => $phone ?? $profile?->mobile_number ?? $user?->mobile_number ?? '',
             'first_name' => $profile?->first_name ?? $personalInfo['first_name'] ?? 'Agent',
             'last_name' => $profile?->last_name ?? $personalInfo['last_name'] ?? 'User',
             'location_code' => $personalInfo['location_code'] ?? 'N/A',
-            'status' => $agent->status,
+            'status' => $agent?->status ?? 'pending',
             'kyc_status' => match ($kycResult) {
                 'passed' => 'verified',
                 'failed' => 'rejected',
                 default => 'pending',
             },
-            'created_at' => \Carbon\Carbon::parse($agent->created_at)->toIso8601String(),
+            'created_at' => \Carbon\Carbon::parse($agent?->created_at ?? $application->created_at)->toIso8601String(),
         ];
     }
 }

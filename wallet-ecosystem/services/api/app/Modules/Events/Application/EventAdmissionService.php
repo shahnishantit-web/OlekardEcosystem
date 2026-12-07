@@ -24,14 +24,14 @@ final class EventAdmissionService
     /**
      * The credential is never returned, persisted, audited or logged.
      *
-     * @return array{status: string, category: string|null}
+     * @return array{status: string, category: string|null, valid_event_date?: string|null}
      */
     public function validateOnline(string $eventId, string $gateId, string $actorId, string $credential, ?string $correlationId): array
     {
         abort_unless(preg_match('/\A[A-Za-z0-9_-]{43}\z/', $credential) === 1, 422, 'Credential is invalid.');
         $db = $this->db();
 
-        /** @var \Closure(): array{status: string, category: string|null} $admit */
+        /** @var \Closure(): array{status: string, category: string|null, valid_event_date?: string|null} $admit */
         $admit = function () use ($db, $eventId, $gateId, $actorId, $credential, $correlationId): array {
             $gate = $db->table('community_services.event_gates')->where('id', $gateId)
                 ->where('event_id', $eventId)->where('status', 'active')->lockForUpdate()->first();
@@ -51,10 +51,28 @@ final class EventAdmissionService
                     && $this->refundBlocksAdmission((string) $this->paymentIntentForTicket($db, (string) $ticket->id)))) {
                 return ['status' => 'denied', 'category' => (string) $ticket->category_name];
             }
-
-            $existing = $db->table('community_services.event_attendance')->where('ticket_id', $ticket->id)->first();
+            $event = $db->table('community_services.event_drafts')->where('id', $eventId)->first(['timezone','ticketing_mode']);
+            $multiDay = in_array((string) ($event->ticketing_mode ?? 'single_day'), ['full_event','separate_days'], true);
+            $localDate = $event === null ? null : now()->setTimezone((string) $event->timezone)->format('Y-m-d');
+            $eventDay = $localDate === null ? null : $db->table('community_services.event_days')
+                ->where('event_id', $eventId)->where('local_date', $localDate)->first(['id','local_date']);
+            if ($eventDay === null) {
+                return ['status' => 'wrong_day', 'category' => (string) $ticket->category_name, 'valid_event_date' => null];
+            }
+            $ticketHasDay = $db->table('community_services.event_ticket_days')->where('ticket_id', $ticket->id)
+                ->where('event_id', $eventId)->where('event_day_id', $eventDay->id)->exists();
+            if (! $ticketHasDay) {
+                $validDates = $db->table('community_services.event_ticket_days as td')
+                    ->join('community_services.event_days as d', 'd.id', '=', 'td.event_day_id')
+                    ->where('td.ticket_id', $ticket->id)->orderBy('d.local_date')->pluck('d.local_date')->map(static fn ($date) => (string) $date)->all();
+                return ['status' => 'wrong_day', 'category' => (string) $ticket->category_name,
+                    'valid_event_date' => $validDates[0] ?? null];
+            }
+            $existing = $db->table('community_services.event_attendance')->where('ticket_id', $ticket->id)
+                ->where('event_day_id', $eventDay->id)->first();
             if ($existing !== null) {
-                return ['status' => 'already_admitted', 'category' => (string) $ticket->category_name];
+                return ['status' => 'already_admitted', 'category' => (string) $ticket->category_name,
+                    ...($multiDay ? ['valid_event_date' => (string) $eventDay->local_date] : [])];
             }
 
             $attendanceId = (string) Uuid::uuid7();
@@ -63,16 +81,18 @@ final class EventAdmissionService
                 'id' => $attendanceId, 'ticket_id' => $ticket->id, 'event_id' => $eventId,
                 'organisation_id' => $gate->organisation_id, 'gate_id' => $gateId, 'operator_actor_id' => $actorId,
                 'category_id' => $ticket->category_id, 'category_name' => $ticket->category_name,
+                'event_day_id' => $eventDay->id,
                 'admission_state' => 'admitted', 'admitted_at' => $now, 'created_at' => $now, 'updated_at' => $now,
             ]);
             $db->table('community_services.event_attendance_audit')->insert([
                 'id' => (string) Uuid::uuid7(), 'attendance_id' => $attendanceId, 'ticket_id' => $ticket->id,
                 'event_id' => $eventId, 'organisation_id' => $gate->organisation_id, 'gate_id' => $gateId,
-                'operator_actor_id' => $actorId, 'category_id' => $ticket->category_id,
+                'operator_actor_id' => $actorId, 'category_id' => $ticket->category_id, 'event_day_id' => $eventDay->id,
                 'action' => 'admitted', 'correlation_id' => $correlationId, 'created_at' => $now,
             ]);
 
-            return ['status' => 'admitted', 'category' => (string) $ticket->category_name];
+            return ['status' => 'admitted', 'category' => (string) $ticket->category_name,
+                ...($multiDay ? ['valid_event_date' => (string) $eventDay->local_date] : [])];
         };
 
         return $db->transaction($admit, 3);
@@ -96,7 +116,7 @@ final class EventAdmissionService
             ->orderBy('e.starts_at')->orderBy('e.title')->orderBy('g.name')
             ->get([
                 'e.id as event_id', 'e.title as event_title', 'e.starts_at as event_starts_at',
-                'g.id as gate_id', 'g.name as gate_name',
+                'g.id as gate_id', 'g.name as gate_name', 'e.ticketing_mode', 'e.timezone',
             ])
             ->map(static fn (object $row): array => [
                 'event_id' => (string) $row->event_id,
@@ -104,6 +124,10 @@ final class EventAdmissionService
                 'event_starts_at' => (string) $row->event_starts_at,
                 'gate_id' => (string) $row->gate_id,
                 'gate_name' => (string) $row->gate_name,
+                'ticketing_mode' => (string) ($row->ticketing_mode ?? 'single_day'),
+                'timezone' => (string) ($row->timezone ?? 'UTC'),
+                'scheduled_days' => $this->db()->table('community_services.event_days')->where('event_id', $row->event_id)
+                    ->orderBy('local_date')->pluck('local_date')->map(static fn ($date) => (string) $date)->all(),
             ])->all();
     }
 
@@ -115,7 +139,7 @@ final class EventAdmissionService
             ->leftJoin('community_services.event_order_lines as l', 'l.id', '=', 't.order_line_id')
             ->where('t.owner_actor_id', $actorId)->whereIn('t.status', ['valid', 'revoked'])
             ->orderByDesc('t.issued_at')->orderByDesc('t.created_at')->orderByDesc('t.id')->get([
-                't.id', 't.event_id', 'e.title as event_title', 'e.starts_at as event_starts_at', 'e.image_url', 'e.event_category', 'e.venue_name', 'e.venue_city', 'e.venue_address', 't.category_name', 't.status', 't.cancellation_request_id', 't.entitlement_number', 'l.quantity as order_line_quantity',
+                't.id', 't.event_id', 'e.title as event_title', 'e.starts_at as event_starts_at', 'e.image_url', 'e.event_category', 'e.venue_name', 'e.venue_city', 'e.venue_address', 'e.ticketing_mode', 't.category_name', 't.status', 't.cancellation_request_id', 't.entitlement_number', 'l.quantity as order_line_quantity',
             ])->map(fn (object $ticket): array => [
                 'ticket_id' => (string) $ticket->id,
                 'event_id' => (string) $ticket->event_id,
@@ -127,6 +151,8 @@ final class EventAdmissionService
                 'status' => $this->ticketStatus((string) $ticket->id, (string) $ticket->status, $ticket->cancellation_request_id),
                 'ticket_number' => (int) $ticket->entitlement_number,
                 'ticket_count' => max(1, (int) ($ticket->order_line_quantity ?? 1)),
+                'ticketing_mode' => (string) ($ticket->ticketing_mode ?? 'single_day'),
+                'valid_event_dates' => $this->ticketEventDates((string) $ticket->id),
                 'venue_name' => $ticket->venue_name === null ? null : (string) $ticket->venue_name,
                 'venue_city' => $ticket->venue_city === null ? null : (string) $ticket->venue_city,
                 'venue_address' => $ticket->venue_address === null ? null : (string) $ticket->venue_address,
@@ -140,7 +166,7 @@ final class EventAdmissionService
             ->join('community_services.event_drafts as e', 'e.id', '=', 't.event_id')
             ->leftJoin('community_services.event_order_lines as l', 'l.id', '=', 't.order_line_id')
             ->where('t.id', $ticketId)->where('t.owner_actor_id', $actorId)
-            ->first(['t.id', 't.event_id', 'e.title as event_title', 'e.starts_at as event_starts_at', 'e.image_url', 'e.event_category', 'e.venue_name', 'e.venue_city', 'e.venue_address', 't.category_name', 't.status', 't.cancellation_request_id', 't.credential_encrypted', 't.entitlement_number', 'l.quantity as order_line_quantity']);
+            ->first(['t.id', 't.event_id', 'e.title as event_title', 'e.starts_at as event_starts_at', 'e.image_url', 'e.event_category', 'e.venue_name', 'e.venue_city', 'e.venue_address', 'e.ticketing_mode', 't.category_name', 't.status', 't.cancellation_request_id', 't.credential_encrypted', 't.entitlement_number', 'l.quantity as order_line_quantity']);
         abort_if($ticket === null, 404, 'Ticket was not found.');
         abort_unless(in_array($ticket->status, ['valid', 'revoked'], true), 404, 'Ticket was not found.');
 
@@ -155,6 +181,8 @@ final class EventAdmissionService
             'credential' => $ticket->status === 'revoked' ? '' : $this->credentials->recoverForDisplay((string) $ticket->credential_encrypted),
             'ticket_number' => (int) $ticket->entitlement_number,
             'ticket_count' => max(1, (int) ($ticket->order_line_quantity ?? 1)),
+            'ticketing_mode' => (string) ($ticket->ticketing_mode ?? 'single_day'),
+            'valid_event_dates' => $this->ticketEventDates((string) $ticket->id),
             'venue_name' => $ticket->venue_name === null ? null : (string) $ticket->venue_name,
             'venue_city' => $ticket->venue_city === null ? null : (string) $ticket->venue_city,
             'venue_address' => $ticket->venue_address === null ? null : (string) $ticket->venue_address,
@@ -318,9 +346,19 @@ final class EventAdmissionService
         if ($recordStatus === 'revoked') {
             return $cancellationRequestId === null ? 'revoked' : 'cancelled';
         }
-        $attended = $this->db()->table('community_services.event_attendance')->where('ticket_id', $ticketId)->exists();
+        $eligibleDays = (int) $this->db()->table('community_services.event_ticket_days')->where('ticket_id', $ticketId)->count();
+        $attendedDays = (int) $this->db()->table('community_services.event_attendance')->where('ticket_id', $ticketId)->count();
 
-        return $attended ? 'admitted' : 'valid';
+        return $eligibleDays > 0 && $attendedDays >= $eligibleDays ? 'admitted' : 'valid';
+    }
+
+    /** @return list<string> */
+    private function ticketEventDates(string $ticketId): array
+    {
+        return $this->db()->table('community_services.event_ticket_days as td')
+            ->join('community_services.event_days as d', 'd.id', '=', 'td.event_day_id')
+            ->where('td.ticket_id', $ticketId)->orderBy('d.local_date')
+            ->pluck('d.local_date')->map(static fn ($date) => (string) $date)->all();
     }
 
     private function db(): Connection

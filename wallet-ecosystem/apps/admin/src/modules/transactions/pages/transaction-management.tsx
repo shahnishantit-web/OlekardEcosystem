@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { PageContainer } from '@/components/layout/PageContainer';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Card } from '@/components/ui/Card';
@@ -66,8 +67,9 @@ function TxRow({ transaction }: { transaction: AdminTransaction }) {
   );
 }
 
-export function TransactionManagementPage() {
+export function TransactionManagementPage({ userId }: { userId?: string }) {
   const { authenticatedClient } = useAuth();
+  const router = useRouter();
 
   const [transactions, setTransactions] = useState<PaginatedResponse<AdminTransaction> | null>(null);
   const [loading, setLoading]           = useState(false);
@@ -94,6 +96,7 @@ export function TransactionManagementPage() {
     try {
       const client = new AdminAppClient(authenticatedClient);
       const params: Record<string, string> = { page: String(page), per_page: '25' };
+      if (userId) params.user_id = userId;
       if (filters.q)          params.q          = filters.q;
       if (filters.type)       params.type        = filters.type;
       if (filters.status)     params.status      = filters.status;
@@ -109,7 +112,7 @@ export function TransactionManagementPage() {
     } finally {
       setLoading(false);
     }
-  }, [authenticatedClient, filters, page]);
+  }, [authenticatedClient, filters, page, userId]);
 
   useEffect(() => { void fetchTransactions(); }, [fetchTransactions]);
 
@@ -126,6 +129,7 @@ export function TransactionManagementPage() {
     try {
       const client = new AdminAppClient(authenticatedClient);
       const params: Record<string, string> = { format: 'csv' };
+      if (userId) params.user_id = userId;
       if (filters.q)         params.q         = filters.q;
       if (filters.type)      params.type       = filters.type;
       if (filters.status)    params.status     = filters.status;
@@ -148,17 +152,18 @@ export function TransactionManagementPage() {
   return (
     <PageContainer>
       <PageHeader
-        title="Transaction Management"
+        title={userId ? 'User Transaction Management' : 'Transaction Management'}
         actions={
-          <Button
-            variant="secondary"
-            onClick={() => void handleExport()}
-            disabled={exporting}
-          >
-            {exporting ? 'Queuing…' : 'Export CSV'}
-          </Button>
+          <>
+            <Button variant="secondary" onClick={() => void handleExport()} disabled={exporting}>
+              {exporting ? 'Queuing…' : 'Export CSV'}
+            </Button>
+            {userId && <Button variant="secondary" onClick={() => router.push(`/users/${userId}`)}>← Back to user detail</Button>}
+          </>
         }
       />
+
+      {userId && <p className="mb-4 text-sm text-text-secondary">Showing transactions belonging to this user.</p>}
 
       {exportMessage && (
         <div role="status" aria-live="polite" className="mb-4 rounded border border-ok-border bg-ok-surface p-3 text-sm text-text-secondary">
@@ -305,7 +310,7 @@ export function TransactionManagementPage() {
       {loading && <Loading label="Loading transactions…" />}
       {!loading && error && <ErrorState message={error} onRetry={() => void fetchTransactions()} />}
       {!loading && !error && transactions?.data.length === 0 && (
-        <Empty title="No transactions found" description="Try adjusting your search or filters." />
+        <Empty title={userId ? 'No transactions for this user' : 'No transactions found'} description={userId ? 'This user has no transactions matching the selected filters.' : 'Try adjusting your search or filters.'} />
       )}
 
       {!loading && !error && transactions && transactions.data.length > 0 && (

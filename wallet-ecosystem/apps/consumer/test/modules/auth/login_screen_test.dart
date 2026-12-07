@@ -9,10 +9,13 @@ import 'package:wallet_consumer/core/security/biometric_service.dart';
 import 'package:wallet_consumer/modules/auth/presentation/screens/login_screen.dart';
 import 'package:wallet_consumer/modules/auth/domain/repositories/auth_repository.dart';
 import 'package:wallet_consumer/modules/auth/presentation/auth_providers.dart';
+import 'package:wallet_consumer/modules/auth/data/repositories/auth_repository_impl.dart';
+import 'package:wallet_consumer/modules/auth/domain/entities/customer.dart';
 
 class _LoginRepository extends Fake implements AuthRepository {
   final challenge = Completer<({String challengeToken, String method})>();
   String? phone;
+  AuthException? verificationError;
 
   @override
   Future<({String challengeToken, String method})> initiateLogin({
@@ -21,6 +24,15 @@ class _LoginRepository extends Fake implements AuthRepository {
   }) {
     this.phone = phone;
     return challenge.future;
+  }
+
+  @override
+  Future<Customer> verifyLogin({
+    required String challengeToken,
+    required String pin,
+  }) async {
+    if (verificationError != null) throw verificationError!;
+    throw UnimplementedError();
   }
 }
 
@@ -86,6 +98,38 @@ void main() {
     expect(container.read(authProvider).status, AuthStateEnum.otpPending);
     expect(find.text('Enter your PIN'), findsOneWidget);
     expect(container.read(authProvider).isAuthenticated, isFalse);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('locked account shows the server-configured retry time',
+      (tester) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final repository = _LoginRepository()
+      ..verificationError = const AuthException(
+        'Account is locked.',
+        code: 'IDENTITY_004',
+        retryAfterSeconds: 847,
+      );
+    final container = ProviderContainer(overrides: [
+      authRepositoryProvider.overrideWithValue(repository),
+      biometricServiceProvider.overrideWithValue(_NoBiometrics()),
+    ]);
+    addTearDown(container.dispose);
+    await tester.pumpWidget(UncontrolledProviderScope(
+      container: container,
+      child: const MaterialApp(home: LoginScreen()),
+    ));
+
+    final login = container.read(authProvider.notifier).login('+26771000001');
+    repository.challenge.complete((challengeToken: 'challenge', method: 'pin'));
+    await login;
+    await tester.pumpAndSettle();
+    await container.read(authProvider.notifier).verifyLogin('123456');
+    await tester.pumpAndSettle();
+
+    expect(find.text('Account is Locked'), findsOneWidget);
+    expect(find.text('Please try again in 14 min 7 sec.'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });

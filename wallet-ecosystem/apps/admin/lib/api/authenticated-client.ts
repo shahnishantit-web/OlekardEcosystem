@@ -2,6 +2,7 @@ import { throwForSystemStatus } from '@/lib/system/http-status';
 import { generateCorrelationId } from '@/lib/utils/correlation';
 import { isApiError } from '@/lib/utils/errors';
 import type { ApiError } from '@/lib/utils/errors';
+import { reportApiFailure } from '@/lib/system/api-failure';
 import type { ApiResponse } from '@/lib/api/client';
 interface RequestOptions {
     idempotencyKey?: string;
@@ -38,12 +39,19 @@ export class AuthenticatedApiClient {
             throw new Error('NEXT_PUBLIC_API_URL is not configured for the Admin Panel.');
         }
         const url = `${this.baseUrl}${path}`;
-        const response = await fetch(url, {
-            method,
-            headers: this.buildHeaders(options),
-            ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-            ...(options.signal !== undefined ? { signal: options.signal } : {}),
-        });
+        let response: Response;
+        try {
+            response = await fetch(url, {
+                method,
+                headers: this.buildHeaders(options),
+                ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+                ...(options.signal !== undefined ? { signal: options.signal } : {}),
+            });
+        } catch (cause) {
+            if (!(cause instanceof DOMException && cause.name === 'AbortError'))
+                reportApiFailure(cause, undefined, 'The request could not reach the OleKard service. Check your connection and try again.');
+            throw cause;
+        }
         // Trigger sign-out before parsing the body so the auth state is cleared
         // as quickly as possible. The throw below propagates the error to the caller.
         if (response.status === 401) {
@@ -52,12 +60,21 @@ export class AuthenticatedApiClient {
         if (response.status === 503 && options.domainErrorCodes !== undefined && options.domainErrorCodes.length > 0) {
             // Clone keeps the original body available for normal error processing.
             const domain: unknown = await response.clone().json().catch(() => null);
-            if (isApiError(domain) && typeof domain.error?.code === 'string' && options.domainErrorCodes.includes(domain.error.code))
+            if (isApiError(domain) && typeof domain.error?.code === 'string' && options.domainErrorCodes.includes(domain.error.code)) {
+                reportApiFailure(domain, response.status);
                 throw domain;
+            }
         }
         throwForSystemStatus(response);
-        const json: ApiResponse<T> | ApiError = await response.json() as ApiResponse<T> | ApiError;
+        let json: ApiResponse<T> | ApiError;
+        try {
+            json = await response.json() as ApiResponse<T> | ApiError;
+        } catch (cause) {
+            reportApiFailure(null, response.status, 'The service returned an unreadable response. Please retry.');
+            throw cause;
+        }
         if (!response.ok || isApiError(json)) {
+            reportApiFailure(json, response.status);
             throw json;
         }
         return json as ApiResponse<T>;
@@ -66,12 +83,22 @@ export class AuthenticatedApiClient {
         if (!this.baseUrl) {
             throw new Error('NEXT_PUBLIC_API_URL is not configured for the Admin Panel.');
         }
-        const response = await fetch(this.baseUrl + path, { headers: this.buildHeaders() });
+        let response: Response;
+        try {
+            response = await fetch(this.baseUrl + path, { headers: this.buildHeaders() });
+        } catch (cause) {
+            if (!(cause instanceof DOMException && cause.name === 'AbortError'))
+                reportApiFailure(cause, undefined, 'The request could not reach the OleKard service. Check your connection and try again.');
+            throw cause;
+        }
         if (response.status === 401)
             this.onUnauthorized?.();
         throwForSystemStatus(response);
-        if (!response.ok)
-            throw await response.json() as unknown;
+        if (!response.ok) {
+            const payload: unknown = await response.json().catch(() => null);
+            reportApiFailure(payload, response.status);
+            throw payload;
+        }
         return response.blob();
     }
     async get<T>(path: string, options?: RequestOptions): Promise<ApiResponse<T>> {

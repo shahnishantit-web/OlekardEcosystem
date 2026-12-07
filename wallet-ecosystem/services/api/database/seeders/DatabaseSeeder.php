@@ -34,6 +34,7 @@ class DatabaseSeeder extends Seeder
             OpsPermissionSeeder::class,
             AdminAppPermissionsSeeder::class,
             CommunityFuneralPermissionSeeder::class,
+            BotswanaCensus2022LocationSeeder::class,
         ]);
     }
 }

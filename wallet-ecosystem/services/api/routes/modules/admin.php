@@ -22,6 +22,8 @@ Route::prefix('v1/admin')->middleware(['identity.auth'])->group(static function 
     // an explicit resource path to avoid provider-order route collisions.
     Route::get('customers', [AdminUserController::class, 'list'])
         ->middleware('identity.require-permission:admin.read');
+    Route::post('customers/onboarding', [AdminUserController::class, 'initiateOnboarding'])
+        ->middleware('identity.require-permission:admin.write');
     Route::get('customers/{userId}', [AdminUserController::class, 'show'])
         ->middleware('identity.require-permission:admin.read');
 

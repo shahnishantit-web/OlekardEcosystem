@@ -44,6 +44,8 @@ final class FreeEventRegistrationController extends Controller
         $data = $request->validate([
             'category_id' => ['required', 'uuid'],
             'invitation_token' => ['sometimes', 'nullable', 'string', 'max:128'],
+            'event_day_ids' => ['sometimes','array','min:1','max:60'],
+            'event_day_ids.*' => ['required','uuid','distinct'],
         ]);
         $actorId = (string) $request->attributes->get('identity.user_id', '');
         abort_unless(Str::isUuid($actorId)
@@ -54,12 +56,16 @@ final class FreeEventRegistrationController extends Controller
 
         return response()->json(['data' => $this->registrations->register(
             $eventId, $data['category_id'], $actorId, $data['invitation_token'] ?? null,
-            $idempotencyKey, $this->correlationId($request),
+            $idempotencyKey, $this->correlationId($request), $data['event_day_ids'] ?? [],
         )], 201)->header('Cache-Control', 'private, no-store, max-age=0');
     }
 
     public function acceptCustomerInvitation(Request $request, string $invitationId): JsonResponse
     {
+        $data = $request->validate([
+            'event_day_ids' => ['sometimes', 'array', 'min:1', 'max:60'],
+            'event_day_ids.*' => ['required', 'uuid', 'distinct'],
+        ]);
         $actorId = (string) $request->attributes->get('identity.user_id', '');
         abort_unless(Str::isUuid($actorId)
             && strtoupper((string) $request->attributes->get('identity.actor_type', '')) === 'CUSTOMER',
@@ -68,7 +74,7 @@ final class FreeEventRegistrationController extends Controller
         abort_unless($idempotencyKey !== '', 422, 'A valid Idempotency-Key is required.');
 
         return response()->json(['data' => $this->registrations->acceptInvitation(
-            $invitationId, $actorId, $idempotencyKey, $this->correlationId($request),
+            $invitationId, $actorId, $idempotencyKey, $this->correlationId($request), $data['event_day_ids'] ?? [],
         )], 201)->header('Cache-Control', 'private, no-store, max-age=0');
     }
 

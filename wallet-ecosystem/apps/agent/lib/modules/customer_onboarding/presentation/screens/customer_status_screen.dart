@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:wallet_agent/core/theme/design_tokens.dart';
+import 'package:wallet_agent/core/api/feature_read_cache.dart';
 import 'package:wallet_agent/shared/widgets/error_view.dart';
 import 'package:wallet_agent/shared/widgets/loading_shimmer.dart';
 import 'package:wallet_agent/shared/widgets/offline_banner.dart';
@@ -12,17 +13,46 @@ import 'package:wallet_agent/modules/customer_onboarding/presentation/customer_o
 
 final _customerStatusProvider =
     FutureProvider.autoDispose.family<CustomerStatus, String>((ref, id) {
+  ref.listen(featureReadCacheRevalidatedProvider, (_, update) {
+    if (update.asData?.value == 'agent-onboarding') ref.invalidateSelf();
+  });
   return ref.read(customerOnboardingRepositoryProvider).getCustomerStatus(id);
 });
 
-class CustomerStatusScreen extends ConsumerWidget {
+class CustomerStatusScreen extends ConsumerStatefulWidget {
   final String customerId;
 
   const CustomerStatusScreen({super.key, required this.customerId});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final statusAsync = ref.watch(_customerStatusProvider(customerId));
+  ConsumerState<CustomerStatusScreen> createState() =>
+      _CustomerStatusScreenState();
+}
+
+class _CustomerStatusScreenState extends ConsumerState<CustomerStatusScreen>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      ref.invalidate(_customerStatusProvider(widget.customerId));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final statusAsync = ref.watch(_customerStatusProvider(widget.customerId));
 
     return Scaffold(
       appBar: AppBar(title: const Text('Customer Status')),
@@ -34,8 +64,10 @@ class CustomerStatusScreen extends ConsumerWidget {
               loading: () => const ShimmerList(itemCount: 4),
               error: (e, _) => ErrorView(
                 message: 'Failed to load customer status.',
-                onRetry: () =>
-                    ref.invalidate(_customerStatusProvider(customerId)),
+                onRetry: () {
+                  FeatureReadCache.instance.invalidateTag('agent-onboarding');
+                  ref.invalidate(_customerStatusProvider(widget.customerId));
+                },
               ),
               data: (status) => _StatusBody(
                 status: status,

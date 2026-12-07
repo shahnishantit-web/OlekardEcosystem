@@ -20,6 +20,20 @@ final class AgentRoleAssignmentService
             return;
         }
 
+        // Promote the applicant's default role only at approval. This removes
+        // the restricted applicant default and prevents mixed/stale claims.
+        DB::connection('identity')->table('identity.users')->where('id', $userId)->update([
+            'default_role_id' => $role->id,
+            'updated_at' => now(),
+        ]);
+
+        $applicantRoleId = DB::connection('identity')->table('identity.roles')
+            ->where('slug', 'agent_applicant')->value('id');
+        if ($applicantRoleId !== null) {
+            DB::connection('identity')->table('identity.user_roles')
+                ->where('user_id', $userId)->where('role_id', $applicantRoleId)->delete();
+        }
+
         DB::connection('identity')->table('identity.user_roles')->insertOrIgnore([
             'id'                  => (string) Uuid::uuid7(),
             'user_id'             => $userId,

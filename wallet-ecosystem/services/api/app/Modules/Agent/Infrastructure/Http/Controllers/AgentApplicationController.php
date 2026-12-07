@@ -61,6 +61,20 @@ final class AgentApplicationController extends Controller
         ], $statusCode, ['X-Correlation-ID' => $correlationId]);
     }
 
+    public function showMine(Request $request): JsonResponse
+    {
+        $correlationId = $request->header('X-Correlation-ID', (string) Str::uuid());
+        $userId = (string) $request->attributes->get('identity.user_id');
+        $application = $this->service->findForApplicant($userId);
+        if ($application === null) return $this->errorResponse('APPLICATION_NOT_FOUND', 'No active Agent application was found.', 404, $correlationId);
+        $data = (new AgentApplicationResource($application))->toArray($request);
+        $data['documents'] = $application->documents()->get(['document_type', 'status'])->map(static fn ($document): array => [
+            'document_type' => $document->document_type->value,
+            'status' => $document->status->value,
+        ])->values()->all();
+        return response()->json(['success' => true, 'data' => $data, 'error' => null, 'meta' => null], 200, ['X-Correlation-ID' => $correlationId]);
+    }
+
     public function updatePersonalInfo(UpdatePersonalInfoRequest $request, string $id): JsonResponse
     {
         $correlationId = $request->header('X-Correlation-ID', (string) Str::uuid());

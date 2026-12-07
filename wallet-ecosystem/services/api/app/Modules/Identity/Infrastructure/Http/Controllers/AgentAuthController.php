@@ -12,6 +12,10 @@ use App\Modules\Identity\Domain\Exceptions\DeviceVerificationRequiredException;
 use App\Modules\Identity\Domain\Exceptions\InvalidCredentialsException;
 use App\Modules\Identity\Domain\Exceptions\PinBlockedException;
 use App\Modules\Identity\Domain\Services\AuthenticationService;
+use App\Modules\Identity\Domain\Services\RegistrationService;
+use App\Modules\Identity\Domain\Exceptions\IdentifierAlreadyRegisteredException;
+use App\Modules\Identity\Domain\Exceptions\OtpRateLimitException;
+use Illuminate\Support\Facades\DB;
 use App\Modules\Identity\Infrastructure\Security\IpHasher;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -30,6 +34,7 @@ final class AgentAuthController extends Controller
         private readonly AuthenticationService $authentication,
         private readonly IpHasher              $ipHasher,
         private readonly AgentProfilePayloadBuilder $profiles,
+        private readonly RegistrationService $registration,
     ) {}
 
     /**
@@ -54,6 +59,16 @@ final class AgentAuthController extends Controller
 
         $rawFingerprint = self::RAW_FINGERPRINT_PREFIX . $phone;
 
+        $identityUser = DB::connection('identity')->table('identity.users')->where('mobile_number', $phone)->first(['id', 'actor_type']);
+        if ($identityUser === null || $identityUser->actor_type !== 'AGENT') {
+            return $this->errorResponse('IDENTITY_002', 'Invalid phone or PIN.', 401, $correlationId);
+        }
+        $isAgent = DB::connection('platform')->table('agent.agents')->where('user_id', $identityUser->id)->exists();
+        $hasApplication = DB::connection('platform')->table('agent.agent_applications')->where('user_id', $identityUser->id)->where('status', '!=', 'rejected')->exists();
+        if (! $isAgent && ! $hasApplication) {
+            return $this->errorResponse('AGENT_NOT_APPROVED', 'No Agent application is available for this account.', 403, $correlationId);
+        }
+
         try {
             $session = $this->authentication->loginWithPin(new LoginWithPinCommand(
                 identifier:           $phone,
@@ -66,16 +81,8 @@ final class AgentAuthController extends Controller
                 platform:             'mobile',
             ));
 
-            $agentPayload = $this->profiles->build($session->userId, $phone) ?? [
-                'id' => $session->userId,
-                'phone' => $phone,
-                'first_name' => 'Agent',
-                'last_name' => 'User',
-                'location_code' => 'N/A',
-                'status' => 'active',
-                'kyc_status' => 'pending',
-                'created_at' => now()->toIso8601String(),
-            ];
+            $agentPayload = $this->profiles->build($session->userId, $phone);
+            if ($agentPayload === null) return $this->errorResponse('AGENT_PROFILE_UNAVAILABLE', 'Agent profile is unavailable.', 403, $correlationId);
 
             return response()->json([
                 'success'       => true,
@@ -102,6 +109,28 @@ final class AgentAuthController extends Controller
             return $this->errorResponse('IDENTITY_002', 'Invalid credentials.', 401, $correlationId);
         } catch (AccountLockedException) {
             return $this->errorResponse('IDENTITY_004', 'Account is locked.', 423, $correlationId);
+        }
+    }
+
+    /** Request a fresh challenge for an Admin-invited, unverified Agent applicant. */
+    public function initiateOnboarding(Request $request): JsonResponse
+    {
+        $correlationId = $request->header('X-Correlation-ID', (string) Str::uuid());
+        $phone = trim((string) $request->input('phone', ''));
+        if (preg_match('/^\\+[1-9][0-9]{7,14}$/', $phone) !== 1) {
+            return $this->errorResponse('VALIDATION_ERROR', 'Enter a valid international phone number.', 422, $correlationId);
+        }
+        try {
+            $challenge = $this->registration->reinitiatePendingAgentRegistration(
+                $phone, $correlationId, $this->ipHasher->hash($request->ip() ?? '0.0.0.0'),
+            );
+            return response()->json(['success' => true, 'data' => [
+                'otp_reference' => $challenge->id, 'expires_at' => $challenge->expires_at,
+            ], 'error' => null, 'meta' => null], 202, ['X-Correlation-ID' => $correlationId]);
+        } catch (IdentifierAlreadyRegisteredException) {
+            return $this->errorResponse('ONBOARDING_NOT_AVAILABLE', 'No eligible pending Agent onboarding was found for this number.', 404, $correlationId);
+        } catch (OtpRateLimitException) {
+            return $this->errorResponse('OTP_RATE_LIMITED', 'Too many verification requests. Try again later.', 429, $correlationId);
         }
     }
 

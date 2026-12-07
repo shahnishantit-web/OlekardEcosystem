@@ -17,6 +17,7 @@ import {
   exportAdminUsers,
 } from '@/src/modules/users/api/admin-portal';
 import type { AdminUserProfile, PaginatedResponse } from '@/src/modules/users/api/admin-portal';
+import { CustomerOnboardingPanel } from '@/src/modules/users/components/customer-onboarding-panel';
 
 type StatusFilter = 'all' | 'active' | 'suspended' | 'closed';
 type KycStatusFilter = 'all' | 'verified' | 'pending' | 'failed';
@@ -47,6 +48,16 @@ function fullName(user: AdminUserProfile): string {
   return name || '—';
 }
 
+function onboardingSource(channel: string | null | undefined): string {
+  switch (channel) {
+    case 'admin': return 'Admin assisted';
+    case 'customer_app': return 'Customer app';
+    case 'agent':
+    case 'agent_assisted': return 'Agent assisted';
+    default: return '—';
+  }
+}
+
 function UserRow({
   user,
 }: {
@@ -66,6 +77,10 @@ function UserRow({
       <td className="py-3 px-4 text-sm text-text-secondary">
         {new Date(user.created_at).toLocaleDateString()}
       </td>
+      <td className="py-3 px-4 text-sm text-text-secondary">
+        <span>{onboardingSource(user.onboarding_channel)}</span>
+        {user.onboarding_initiated_by && <span className="block text-xs">Initiated by {user.onboarding_initiated_by}</span>}
+      </td>
       <td className="py-3 px-4">
         <Link
           href={`/users/${user.id}`}
@@ -80,7 +95,7 @@ function UserRow({
 }
 
 export function UserManagementPage() {
-  const { authenticatedClient } = useAuth();
+  const { authenticatedClient, hasPermission } = useAuth();
   const [users, setUsers] = useState<PaginatedResponse<AdminUserProfile> | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -146,15 +161,22 @@ export function UserManagementPage() {
       <PageHeader
         title="User Management"
         actions={
-          <Button
-            variant="secondary"
-            onClick={() => void handleExport()}
-            disabled={exporting}
-          >
-            {exporting ? 'Exporting…' : 'Export CSV'}
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="secondary" onClick={() => void fetchUsers(1)} disabled={loading}>
+              {loading ? 'Refreshing…' : 'Refresh'}
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={() => void handleExport()}
+              disabled={exporting}
+            >
+              {exporting ? 'Exporting…' : 'Export CSV'}
+            </Button>
+          </div>
         }
       />
+
+      {authenticatedClient && hasPermission('admin.write') && <CustomerOnboardingPanel client={authenticatedClient} onStarted={() => void fetchUsers(1)} />}
 
       <Card className="mb-6 p-4">
         <form onSubmit={handleSearch} className="flex flex-wrap gap-3 items-end">
@@ -253,7 +275,7 @@ export function UserManagementPage() {
             <table className="min-w-full" aria-label="Users table">
               <thead className="bg-ok-surface">
                 <tr>
-                  {['Name', 'Email', 'Phone', 'KYC Status', 'Account Status', 'Created', 'Actions'].map(h => (
+                  {['Name', 'Email', 'Phone', 'KYC Status', 'Account Status', 'Created', 'Onboarding source', 'Actions'].map(h => (
                     <th
                       key={h}
                       className="py-3 px-4 text-left text-xs font-semibold text-text-secondary uppercase tracking-wider"

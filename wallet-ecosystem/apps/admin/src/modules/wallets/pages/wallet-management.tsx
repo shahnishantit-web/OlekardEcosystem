@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { PageContainer } from '@/components/layout/PageContainer';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Card } from '@/components/ui/Card';
@@ -61,8 +62,9 @@ function WalletRow({ wallet }: { wallet: AdminWallet }) {
   );
 }
 
-export function WalletManagementPage() {
+export function WalletManagementPage({ userId }: { userId?: string }) {
   const { authenticatedClient } = useAuth();
+  const router = useRouter();
 
   const [wallets, setWallets]           = useState<PaginatedResponse<AdminWallet> | null>(null);
   const [loading, setLoading]           = useState(false);
@@ -79,6 +81,7 @@ export function WalletManagementPage() {
     try {
       const client = new AdminAppClient(authenticatedClient);
       const params: Record<string, string> = { page: String(page), per_page: '20' };
+      if (userId) params.user_id = userId;
       if (query)                     params.q = query;
       if (statusFilter !== 'all')    params.status = statusFilter;
       if (currencyFilter !== 'all')  params.currency = currencyFilter;
@@ -89,7 +92,7 @@ export function WalletManagementPage() {
     } finally {
       setLoading(false);
     }
-  }, [authenticatedClient, query, statusFilter, currencyFilter, page]);
+  }, [authenticatedClient, query, statusFilter, currencyFilter, page, userId]);
 
   useEffect(() => { void fetchWallets(); }, [fetchWallets]);
 
@@ -101,7 +104,12 @@ export function WalletManagementPage() {
 
   return (
     <PageContainer>
-      <PageHeader title="Wallet Management" />
+      <PageHeader
+        title={userId ? 'User Wallet Management' : 'Wallet Management'}
+        {...(userId ? { actions: <Button variant="secondary" onClick={() => router.push(`/users/${userId}`)}>← Back to user detail</Button> } : {})}
+      />
+
+      {userId && <p className="mb-4 text-sm text-text-secondary">Showing wallets belonging to this user.</p>}
 
       <Card className="mb-6 p-4">
         <form onSubmit={handleSearch} className="flex flex-wrap gap-3 items-end">
@@ -162,7 +170,7 @@ export function WalletManagementPage() {
       {loading && <Loading label="Loading wallets…" />}
       {!loading && error && <ErrorState message={error} onRetry={() => void fetchWallets()} />}
       {!loading && !error && wallets?.data.length === 0 && (
-        <Empty title="No wallets found" description="Try adjusting your search or filter." />
+        <Empty title={userId ? 'No wallets for this user' : 'No wallets found'} description={userId ? 'This user has no wallets matching the selected filters.' : 'Try adjusting your search or filter.'} />
       )}
 
       {!loading && !error && wallets && wallets.data.length > 0 && (

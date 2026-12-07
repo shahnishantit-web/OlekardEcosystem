@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:wallet_agent/core/theme/design_tokens.dart';
+import 'package:wallet_agent/core/api/feature_read_cache.dart';
 import 'package:wallet_agent/shared/widgets/loading_shimmer.dart';
 import 'package:wallet_agent/shared/widgets/offline_banner.dart';
 import 'package:wallet_agent/modules/notifications/presentation/notification_providers.dart';
@@ -9,11 +10,38 @@ import 'package:wallet_agent/modules/dashboard/presentation/dashboard_providers.
 import 'package:wallet_agent/modules/dashboard/presentation/widgets/agent_dashboard_header.dart';
 import 'package:wallet_agent/modules/dashboard/presentation/widgets/float_status_card.dart';
 
-class DashboardScreen extends ConsumerWidget {
+class DashboardScreen extends ConsumerStatefulWidget {
   const DashboardScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<DashboardScreen> createState() => _DashboardScreenState();
+}
+
+class _DashboardScreenState extends ConsumerState<DashboardScreen>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) ref.invalidate(dashboardProvider);
+  }
+
+  Future<void> _refreshDashboard(WidgetRef ref) async {
+    FeatureReadCache.instance.invalidateTag('agent-dashboard');
+    ref.invalidate(dashboardProvider);
+  }
+
+  Widget build(BuildContext context) {
     final dashboardAsync = ref.watch(dashboardProvider);
     final unreadCount = ref.watch(unreadCountProvider);
 
@@ -51,7 +79,7 @@ class DashboardScreen extends ConsumerWidget {
           const OfflineBanner(),
           Expanded(
             child: RefreshIndicator(
-              onRefresh: () async => ref.invalidate(dashboardProvider),
+              onRefresh: () => _refreshDashboard(ref),
               child: dashboardAsync.when(
                 loading: () => const ShimmerList(itemCount: 4),
                 error: (e, _) => ListView(
@@ -64,7 +92,7 @@ class DashboardScreen extends ConsumerWidget {
                     Align(
                       alignment: Alignment.centerLeft,
                       child: TextButton.icon(
-                        onPressed: () => ref.invalidate(dashboardProvider),
+                        onPressed: () => _refreshDashboard(ref),
                         icon: const Icon(Icons.refresh),
                         label: const Text('Try Again'),
                       ),

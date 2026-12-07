@@ -20,6 +20,8 @@ export interface AdminUserProfile {
   status: string;
   kyc_tier: number | null;
   created_at: string;
+  onboarding_channel?: string | null;
+  onboarding_initiated_by?: string | null;
   profile?: {
     first_name: string | null;
     last_name: string | null;

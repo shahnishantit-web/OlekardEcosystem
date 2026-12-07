@@ -9,10 +9,12 @@ import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:uuid/uuid.dart';
 import '../../../../core/di/providers.dart';
+import '../../../../core/api/feature_read_cache.dart';
 import '../../../../core/theme/design_tokens.dart';
 import '../../../../core/theme/ok_theme_extension.dart';
 import '../../../../shared/widgets/consumer_loading_view.dart';
 import '../../../../shared/widgets/consumer_back_button.dart';
+import '../widgets/funeral_locality_prompt.dart';
 import '../../../wallet/presentation/wallet_providers.dart';
 
 class FuneralObligationItem {
@@ -73,7 +75,12 @@ class FuneralObligationItem {
 
 final funeralObligationsProvider =
     FutureProvider.autoDispose<List<FuneralObligationItem>>((ref) async {
+  ref.listen(featureReadCacheRevalidatedProvider, (_, update) {
+    if (update.asData?.value == 'funeral') ref.invalidateSelf();
+  });
   final dio = ref.watch(apiClientProvider).dio;
+  final address = await ref.watch(funeralAddressProvider.future);
+  if (address == null || address['city_id'] == null) return const [];
   final response = await dio.get('/api/v1/community/funeral/my/obligations');
   final data = response.data['data'] as List<dynamic>? ?? [];
   return data
@@ -81,6 +88,21 @@ final funeralObligationsProvider =
           FuneralObligationItem.fromJson(item as Map<String, dynamic>))
       .toList();
 }, retry: (retryCount, error) => null);
+
+final funeralAddressProvider =
+    FutureProvider.autoDispose<Map<String, dynamic>?>(
+  (ref) async {
+    ref.listen(featureReadCacheRevalidatedProvider, (_, update) {
+      if (update.asData?.value == 'profile') ref.invalidateSelf();
+    });
+    final dio = ref.watch(apiClientProvider).dio;
+    final response = await dio.get<Object?>('/v1/identity/profile/address');
+    final body = response.data;
+    final data = body is Map ? body['data'] : null;
+    return data is Map ? Map<String, dynamic>.from(data) : null;
+  },
+  retry: (retryCount, error) => null,
+);
 
 class FuneralContributionItem {
   const FuneralContributionItem({
@@ -114,6 +136,9 @@ class FuneralContributionItem {
 
 final funeralContributionsProvider =
     FutureProvider.autoDispose<List<FuneralContributionItem>>((ref) async {
+  ref.listen(featureReadCacheRevalidatedProvider, (_, update) {
+    if (update.asData?.value == 'funeral') ref.invalidateSelf();
+  });
   final dio = ref.watch(apiClientProvider).dio;
   List<FuneralObligationItem> obligations;
   try {
@@ -213,13 +238,35 @@ class FuneralAssistanceScreen extends ConsumerStatefulWidget {
 }
 
 class _FuneralAssistanceScreenState
-    extends ConsumerState<FuneralAssistanceScreen> {
+    extends ConsumerState<FuneralAssistanceScreen> with WidgetsBindingObserver {
   _SupportFilter _filter = _SupportFilter.all;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      ref.invalidate(funeralObligationsProvider);
+      ref.invalidate(funeralContributionsProvider);
+    }
+  }
+
   final _casesSectionKey = GlobalKey();
 
   @override
   Widget build(BuildContext context) {
     final asyncObligations = ref.watch(funeralObligationsProvider);
+    final addressAsync = ref.watch(funeralAddressProvider);
     final walletAsync = ref.watch(walletProvider);
     final theme = Theme.of(context);
 
@@ -236,102 +283,141 @@ class _FuneralAssistanceScreenState
           const SizedBox(width: 8),
         ],
       ),
-      body: RefreshIndicator(
-        onRefresh: () => ref.refresh(funeralObligationsProvider.future),
-        child: asyncObligations.when(
-          loading: () => const _SupportLoadingView(),
-          error: (error, _) => _SupportErrorView(
-            onRetry: () => ref.invalidate(funeralObligationsProvider),
-          ),
-          data: (obligations) {
-            final due = obligations.where((item) => item.isPayable).toList();
-            final dueByCurrency = <String, int>{};
-            for (final item in due) {
-              dueByCurrency.update(
-                item.currencyCode,
-                (amount) => amount + item.amountMinor,
-                ifAbsent: () => item.amountMinor,
-              );
-            }
-            final ordered = [...obligations];
-            if (widget.collectionId != null) {
-              ordered.sort((a, b) => a.collectionId == widget.collectionId
-                  ? -1
-                  : (b.collectionId == widget.collectionId ? 1 : 0));
-            }
-            final filtered = ordered.where(_matchesFilter).toList();
-            return ListView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(18, 8, 18, 28),
-              children: [
-                Text('Community support during a time of loss',
-                    style: theme.textTheme.bodyMedium
-                        ?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
-                const SizedBox(height: 12),
-                _FuneralOverviewCard(
-                  onOpenCases: () {
-                    final target = _casesSectionKey.currentContext;
-                    if (target != null) {
-                      Scrollable.ensureVisible(
-                        target,
-                        duration: const Duration(milliseconds: 280),
-                        curve: Curves.easeOut,
-                      );
-                    }
-                  },
-                  onContributions: () =>
-                      context.push('/services/funeral/contributions'),
-                ),
-                const SizedBox(height: 14),
-                _SupportSummaryBanner(
-                  dueCount: due.length,
-                  dueByCurrency: dueByCurrency,
-                  walletBalance: walletAsync.asData?.value.balanceMinorUnits,
-                  walletCurrency: walletAsync.asData?.value.currencyCode,
-                ),
-                const SizedBox(height: 20),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(children: [
-                    for (final option in _SupportFilter.values)
-                      Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: _SupportFilterChip(
-                          label: switch (option) {
-                            _SupportFilter.all => 'All',
-                            _SupportFilter.due => 'Due',
-                            _SupportFilter.paid => 'Paid',
-                            _SupportFilter.completed => 'Completed',
-                          },
-                          selected: _filter == option,
-                          onTap: () => setState(() => _filter = option),
-                        ),
-                      ),
-                  ]),
-                ),
-                const SizedBox(height: 14),
-                if (filtered.isEmpty)
-                  _SupportEmptyView(
-                    filtered: obligations.isNotEmpty,
-                  )
-                else ...[
-                  Text('Open cases',
-                      key: _casesSectionKey,
-                      style: theme.textTheme.titleMedium),
-                  const SizedBox(height: 10),
-                  for (final item in filtered)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: _ContributionCaseCard(
-                        item: item,
-                        onOpen: () => _openCase(item),
-                      ),
-                    ),
-                ],
-              ],
-            );
+      body: addressAsync.when(
+        loading: () => const _SupportLoadingView(),
+        error: (error, _) => _SupportErrorView(
+          onRetry: () {
+            FeatureReadCache.instance.invalidateTag('profile');
+            ref.invalidate(funeralAddressProvider);
           },
         ),
+        data: (address) => address == null || address['city_id'] == null
+            ? RefreshIndicator(
+                onRefresh: () {
+                  FeatureReadCache.instance.invalidateTag('profile');
+                  return ref.refresh(funeralAddressProvider.future);
+                },
+                child: ListView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 32),
+                  children: [
+                    FuneralLocalityPrompt(
+                      dio: ref.read(apiClientProvider).dio,
+                      onSaved: () {
+                        ref.invalidate(funeralAddressProvider);
+                        ref.invalidate(funeralObligationsProvider);
+                      },
+                    ),
+                  ],
+                ),
+              )
+            : RefreshIndicator(
+                onRefresh: () {
+                  FeatureReadCache.instance.invalidateTag('funeral');
+                  return ref.refresh(funeralObligationsProvider.future);
+                },
+                child: asyncObligations.when(
+                  loading: () => const _SupportLoadingView(),
+                  error: (error, _) => _SupportErrorView(
+                    onRetry: () {
+                      FeatureReadCache.instance.invalidateTag('funeral');
+                      ref.invalidate(funeralObligationsProvider);
+                    },
+                  ),
+                  data: (obligations) {
+                    final due =
+                        obligations.where((item) => item.isPayable).toList();
+                    final dueByCurrency = <String, int>{};
+                    for (final item in due) {
+                      dueByCurrency.update(
+                        item.currencyCode,
+                        (amount) => amount + item.amountMinor,
+                        ifAbsent: () => item.amountMinor,
+                      );
+                    }
+                    final ordered = [...obligations];
+                    if (widget.collectionId != null) {
+                      ordered.sort((a, b) => a.collectionId ==
+                              widget.collectionId
+                          ? -1
+                          : (b.collectionId == widget.collectionId ? 1 : 0));
+                    }
+                    final filtered = ordered.where(_matchesFilter).toList();
+                    return ListView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      padding: const EdgeInsets.fromLTRB(18, 8, 18, 28),
+                      children: [
+                        Text('Community support during a time of loss',
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant)),
+                        const SizedBox(height: 12),
+                        _FuneralOverviewCard(
+                          onOpenCases: () {
+                            final target = _casesSectionKey.currentContext;
+                            if (target != null) {
+                              Scrollable.ensureVisible(
+                                target,
+                                duration: const Duration(milliseconds: 280),
+                                curve: Curves.easeOut,
+                              );
+                            }
+                          },
+                          onContributions: () =>
+                              context.push('/services/funeral/contributions'),
+                        ),
+                        const SizedBox(height: 14),
+                        _SupportSummaryBanner(
+                          dueCount: due.length,
+                          dueByCurrency: dueByCurrency,
+                          walletBalance:
+                              walletAsync.asData?.value.balanceMinorUnits,
+                          walletCurrency:
+                              walletAsync.asData?.value.currencyCode,
+                        ),
+                        const SizedBox(height: 20),
+                        SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(children: [
+                            for (final option in _SupportFilter.values)
+                              Padding(
+                                padding: const EdgeInsets.only(right: 8),
+                                child: _SupportFilterChip(
+                                  label: switch (option) {
+                                    _SupportFilter.all => 'All',
+                                    _SupportFilter.due => 'Due',
+                                    _SupportFilter.paid => 'Paid',
+                                    _SupportFilter.completed => 'Completed',
+                                  },
+                                  selected: _filter == option,
+                                  onTap: () => setState(() => _filter = option),
+                                ),
+                              ),
+                          ]),
+                        ),
+                        const SizedBox(height: 14),
+                        if (filtered.isEmpty)
+                          _SupportEmptyView(
+                            filtered: obligations.isNotEmpty,
+                          )
+                        else ...[
+                          Text('Open cases',
+                              key: _casesSectionKey,
+                              style: theme.textTheme.titleMedium),
+                          const SizedBox(height: 10),
+                          for (final item in filtered)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 10),
+                              child: _ContributionCaseCard(
+                                item: item,
+                                onOpen: () => _openCase(item),
+                              ),
+                            ),
+                        ],
+                      ],
+                    );
+                  },
+                ),
+              ),
       ),
     );
   }
@@ -554,7 +640,10 @@ class _FuneralContributionsScreenState
       body: history.when(
         loading: () => const _SupportLoadingView(),
         error: (error, _) => _SupportErrorView(
-          onRetry: () => ref.invalidate(funeralContributionsProvider),
+          onRetry: () {
+            FeatureReadCache.instance.invalidateTag('funeral');
+            ref.invalidate(funeralContributionsProvider);
+          },
         ),
         data: (items) {
           final confirmed =
@@ -563,7 +652,10 @@ class _FuneralContributionsScreenState
               confirmed.fold<int>(0, (sum, item) => sum + item.amountMinor);
           final visible = items.take(_visibleCount).toList();
           return RefreshIndicator(
-            onRefresh: () => ref.refresh(funeralContributionsProvider.future),
+            onRefresh: () {
+              FeatureReadCache.instance.invalidateTag('funeral');
+              return ref.refresh(funeralContributionsProvider.future);
+            },
             child: ListView(
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.fromLTRB(18, 8, 18, 28),

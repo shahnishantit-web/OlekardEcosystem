@@ -77,6 +77,25 @@ void main() {
     expect(adapter.calls, hasLength(1));
   });
 
+  test('account lock response preserves the server retry period', () async {
+    client.dio.httpClientAdapter = _Adapter(423, {
+      'error': {
+        'code': 'IDENTITY_004',
+        'message': 'Account is locked.',
+        'retry_after_seconds': 847,
+        'locked_until': '2026-12-07T10:15:00+00:00',
+      },
+    });
+
+    await expectLater(
+      repository.verifyLogin(challengeToken: 'challenge', pin: '123456'),
+      throwsA(isA<AuthException>()
+          .having((error) => error.code, 'code', 'IDENTITY_004')
+          .having((error) => error.retryAfterSeconds, 'retry duration', 847)
+          .having((error) => error.message, 'message', 'Account is locked.')),
+    );
+  });
+
   test('server failures never automatically resubmit a PIN', () async {
     final adapter = _Adapter(500, {
       'error': {'message': 'Service temporarily unavailable.'},
@@ -86,6 +105,115 @@ void main() {
         repository.verifyLogin(challengeToken: 'challenge', pin: '123456'),
         throwsA(isA<AuthException>()));
     expect(adapter.calls, hasLength(1));
+  });
+
+  test('registration preserves a country path with no state or province',
+      () async {
+    final adapter = _Adapter(202, {'otp_reference': 'otp-reference'});
+    client.dio.httpClientAdapter = adapter;
+    final reference = await repository.register(
+      phone: '+26770000000',
+      firstName: 'Test',
+      lastName: 'Customer',
+      address: {
+        'line_1': '1 Test Road',
+        'country_id': '11111111-1111-4111-8111-111111111111',
+        'state_province_id': null,
+        'district_id': '22222222-2222-4222-8222-222222222222',
+        'city_id': '33333333-3333-4333-8333-333333333333',
+      },
+    );
+
+    expect(reference, 'otp-reference');
+    expect(adapter.calls.single.data['address']['state_province_id'], isNull);
+    expect(adapter.calls.single.data['address']['district_id'],
+        '22222222-2222-4222-8222-222222222222');
+  });
+
+  test('API validation details are surfaced as field errors', () async {
+    client.dio.httpClientAdapter = _Adapter(422, {
+      'success': false,
+      'error': {
+        'code': 'VALIDATION_ERROR',
+        'message': 'The given data was invalid.',
+        'details': [
+          {
+            'field': 'address.city_id',
+            'message': 'The selected locality does not match the district.'
+          }
+        ],
+      },
+    });
+
+    await expectLater(
+      repository.register(
+        phone: '+26770000000',
+        firstName: 'Test',
+        lastName: 'Customer',
+      ),
+      throwsA(isA<ValidationException>().having(
+        (e) => e.toString(),
+        'message',
+        'The selected locality does not match the district.',
+      )),
+    );
+  });
+
+  test('registration verification parses next step and verified prefill',
+      () async {
+    final adapter = _Adapter(200, {
+      'success': true,
+      'registration_token': 'setup-token',
+      'next_action': 'finish_setup',
+      'prefill': {'first_name': 'Demo', 'last_name': 'Customer'},
+    });
+    client.dio.httpClientAdapter = adapter;
+    final verified = await repository.verifyOtp(
+      otpReference: 'challenge-ref',
+      otpCode: '123456',
+    );
+    expect(verified.nextAction, 'finish_setup');
+    expect(verified.registrationToken, 'setup-token');
+    expect(verified.firstName, 'Demo');
+    expect(adapter.calls.single.data, {
+      'otp_reference': 'challenge-ref',
+      'otp_code': '123456',
+    });
+  });
+
+  test(
+      'finish setup sends name, PIN confirmation and terms under verified token',
+      () async {
+    final adapter = _Adapter(200, {
+      'access_token': 'access-test',
+      'refresh_token': 'refresh-test',
+      'expires_in': 900,
+      'customer': {
+        'id': 'customer-test',
+        'phone': '+26771000001',
+        'first_name': 'Demo',
+        'last_name': 'Customer',
+        'created_at': '2026-10-18T00:00:00Z',
+      },
+    });
+    client.dio.httpClientAdapter = adapter;
+    await repository.completeRegistration(
+      registrationToken: 'verified-setup-token',
+      firstName: 'Demo',
+      lastName: 'Customer',
+      pin: '738294',
+      pinConfirmation: '738294',
+      termsAccepted: true,
+    );
+    expect(adapter.calls.single.data, {
+      'first_name': 'Demo',
+      'last_name': 'Customer',
+      'pin': '738294',
+      'pin_confirmation': '738294',
+      'terms_accepted': true,
+    });
+    expect(adapter.calls.single.headers['Authorization'],
+        'Bearer verified-setup-token');
   });
 
   test('structured validation errors do not cause a null cast exception',

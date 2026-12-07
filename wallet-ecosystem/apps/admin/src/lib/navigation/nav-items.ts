@@ -22,6 +22,7 @@ import {
   LayoutDashboard,
   Lock,
   Mail,
+  MapPin,
   Monitor,
   Percent,
   Plug,
@@ -157,6 +158,7 @@ export const NAV_SECTIONS: NavSection[] = [
         kind: 'group', label: 'Organisations', icon: Building2, items: [
           { href: '/organisations/onboarding', label: 'Organisation Onboarding', icon: Building2, requiredPermissions: ['organisation.registry.read', 'organisation.registry.request', 'organisation.registry.review', 'organisation.registry.approve', 'organisation.registry.revoke'] },
           { href: '/organisations/memberships', label: 'Organisation Memberships', icon: Users, requiredPermissions: ['organisation.registry.read', 'organisation.registry.request', 'organisation.registry.review', 'organisation.registry.approve', 'organisation.registry.revoke'] },
+          { href: '/identity/locations', label: 'Location Catalogue', icon: MapPin, requiredPermissions: ['configuration.policy.view', 'configuration.policy.update'] },
         ],
       },
       {

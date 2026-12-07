@@ -27,6 +27,11 @@ final class UpdatePersonalInfoRequest extends FormRequest
             'address.street'  => ['required', 'string', 'max:255'],
             'address.city'    => ['required', 'string', 'max:100'],
             'address.country' => ['required', 'string', 'size:2'],
+            'address.state_province_id' => ['nullable', 'uuid'],
+            'address.district_id' => ['nullable', 'uuid'],
+            'address.city_id' => ['nullable', 'uuid', 'required_with:address.state_province_id,address.district_id,address.country_id'],
+            'address.country_id' => ['nullable', 'uuid', 'required_with:address.state_province_id,address.district_id,address.city_id'],
+            'address.postal_code' => ['nullable', 'string', 'max:32'],
         ];
     }
 }

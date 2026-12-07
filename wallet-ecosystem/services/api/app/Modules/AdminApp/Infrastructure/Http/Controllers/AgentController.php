@@ -8,6 +8,13 @@ use App\Modules\AdminApp\Application\Services\PendingAdminActionService;
 use App\Modules\AdminApp\Infrastructure\Http\Resources\AdminAgentResource;
 use App\Modules\AdminApp\Infrastructure\Http\Resources\ErrorResource;
 use App\Modules\Agent\Application\Services\AgentLifecycleService;
+use App\Modules\Agent\Application\Services\AgentApplicationService;
+use App\Modules\Agent\Domain\Enums\AgentType;
+use App\Modules\Identity\Application\Commands\RegisterUserCommand;
+use App\Modules\Identity\Domain\Services\RegistrationService;
+use App\Modules\Identity\Domain\Contracts\UserRepositoryInterface;
+use App\Modules\Identity\Domain\Exceptions\IdentifierAlreadyRegisteredException;
+use App\Modules\Identity\Infrastructure\Security\IpHasher;
 use App\Modules\AgentFloat\Application\Services\FloatFundingService;
 use App\Modules\Ledger\Domain\Contracts\LedgerModuleContract;
 use App\Modules\Platform\Domain\Contracts\AuditServiceInterface;
@@ -25,7 +32,117 @@ final class AgentController
         private readonly PendingAdminActionService $pendingActions,
         private readonly AuditServiceInterface $audit,
         private readonly LedgerModuleContract $ledger,
+        private readonly AgentApplicationService $applications,
+        private readonly RegistrationService $registration,
+        private readonly UserRepositoryInterface $users,
+        private readonly IpHasher $ipHasher,
     ) {}
+
+    public function initiateOnboarding(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'agent_type' => ['required', 'in:individual,business'],
+            'first_name' => ['required', 'string', 'max:100'],
+            'last_name' => ['required', 'string', 'max:100'],
+            'phone' => ['required', 'string', 'regex:/^\\+[1-9][0-9]{7,14}$/'],
+            'email' => ['nullable', 'email:rfc', 'max:255'],
+            'national_id_type' => ['required', 'in:national_id,passport,drivers_license'],
+            'national_id_number' => ['required', 'string', 'max:50'],
+            'date_of_birth' => ['required', 'date', 'before:today'],
+            'address.line_1' => ['required', 'string', 'max:255'],
+            'address.line_2' => ['nullable', 'string', 'max:255'],
+            'address.postal_code' => ['nullable', 'string', 'max:32'],
+            'address.country_id' => ['required', 'uuid'],
+            'address.state_province_id' => ['nullable', 'uuid'],
+            'address.district_id' => ['required', 'uuid'],
+            'address.city_id' => ['required', 'uuid'],
+        ]);
+        $actorId = (string) $request->attributes->get('identity.user_id');
+        $correlationId = $request->header('X-Correlation-ID', (string) Uuid::uuid4());
+        $idempotencyKey = (string) $request->header('Idempotency-Key');
+        $address = $data['address'];
+        $geo = app(\App\Modules\Identity\Application\Services\GeographicMembershipService::class)->assertHierarchy(
+            $address['country_id'], $address['state_province_id'] ?? null, $address['district_id'], $address['city_id'],
+        );
+        if ($this->users->findByMobile($data['phone']) !== null || ($data['email'] && $this->users->findByEmail($data['email']) !== null)) {
+            return ErrorResource::make('IDENTIFIER_ALREADY_REGISTERED', 'An account with this phone or email already exists.', $correlationId, 409);
+        }
+        try {
+            $challenge = $this->registration->initiateRegistration(new RegisterUserCommand(
+                actorType: 'AGENT', correlationId: $correlationId, idempotencyKey: $idempotencyKey,
+                ipHash: $this->ipHasher->hash($request->ip() ?? '0.0.0.0'), mobileNumber: $data['phone'], email: $data['email'] ?? null,
+            ));
+        } catch (IdentifierAlreadyRegisteredException) {
+            return ErrorResource::make('IDENTIFIER_ALREADY_REGISTERED', 'An account with this phone or email already exists.', $correlationId, 409);
+        }
+
+        DB::connection('identity')->table('identity.users')->where('id', $challenge->user_id)->update([
+            'onboarding_channel' => 'admin', 'onboarding_initiated_by' => $actorId,
+        ]);
+        DB::connection('profile')->table('profile.user_profiles')->upsert([[
+            'id' => (string) Uuid::uuid7(), 'user_id' => $challenge->user_id, 'first_name' => $data['first_name'],
+            'last_name' => $data['last_name'], 'mobile_number' => $data['phone'], 'email' => $data['email'] ?? null,
+            'created_at' => now(), 'updated_at' => now(),
+        ]], ['user_id'], ['first_name', 'last_name', 'mobile_number', 'email', 'updated_at']);
+        $addressForApplication = [
+            'line_1' => $address['line_1'], 'line_2' => $address['line_2'] ?? null,
+            'postal_code' => $address['postal_code'] ?? null, 'country_id' => $geo['country']->id,
+            'state_province_id' => $geo['state']?->id, 'district_id' => $geo['district']->id,
+            'city_id' => $geo['city']->id, 'country' => $geo['country']->code,
+            'state_province' => $geo['state']?->display_name, 'city' => $geo['city']->display_name,
+        ];
+        app(\App\Modules\Identity\Application\Services\GeographicMembershipService::class)->upsertAddress(
+            (string) $challenge->user_id, $address, 'admin_assisted', $actorId,
+        );
+        $application = $this->applications->create(
+            (string) $challenge->user_id, AgentType::from($data['agent_type']), $idempotencyKey, $correlationId, $actorId,
+        );
+        DB::connection('platform')->table('agent.agent_applications')->where('id', $application->id)->update([
+            'status' => 'in_progress', 'personal_info' => json_encode([
+                'first_name' => $data['first_name'], 'last_name' => $data['last_name'], 'phone' => $data['phone'],
+                'national_id_type' => $data['national_id_type'], 'national_id_number' => $data['national_id_number'],
+                'date_of_birth' => $data['date_of_birth'], 'address' => $addressForApplication,
+            ], JSON_THROW_ON_ERROR), 'updated_at' => now(),
+        ]);
+        $this->audit->record(new AuditEventData(
+            action: 'admin.agent.onboarding.initiated', actorType: 'ADMIN', resourceType: 'agent.application',
+            correlationId: $correlationId, outcome: 'success', actorId: $actorId, resourceId: $application->id,
+            afterState: ['status' => 'in_progress', 'channel' => 'admin', 'verification' => 'otp_dispatched', 'agent_type' => $data['agent_type']],
+            ipAddress: $this->ipHasher->hash($request->ip() ?? '0.0.0.0'),
+        ));
+
+        return response()->json(['data' => [
+            'application_id' => $application->id, 'user_id' => $challenge->user_id,
+            'status' => 'in_progress', 'account_status' => 'pending_verification', 'channel' => 'admin',
+            'initiated_by' => $actorId, 'phone_masked' => \App\Modules\Platform\Infrastructure\Security\PiiMasker::maskPhone($data['phone']),
+            'verification' => 'otp_dispatched',
+        ]], 202, ['X-Correlation-ID' => $correlationId]);
+    }
+
+    public function applicationIndex(Request $request): JsonResponse
+    {
+        $page = max(1, (int) $request->query('page', 1));
+        $perPage = min(100, max(1, (int) $request->query('per_page', 25)));
+        $query = DB::connection('platform')->table('agent.agent_applications as application')
+            ->join('identity.users as user', 'user.id', '=', 'application.user_id')
+            ->whereNull('application.approved_at');
+        if ($status = $request->query('status')) $query->where('application.status', $status);
+        $rows = $query->orderByDesc('application.created_at')->paginate($perPage, [
+            'application.id', 'application.user_id', 'application.agent_type', 'application.status',
+            'application.initiated_by', 'application.created_at', 'application.updated_at', 'application.kyc_result',
+            'user.mobile_number',
+        ], 'page', $page);
+        $profiles = DB::connection('profile')->table('profile.user_profiles')->whereIn('user_id', collect($rows->items())->pluck('user_id'))->get()->keyBy('user_id');
+        $data = collect($rows->items())->map(function ($row) use ($profiles): array {
+            $profile = $profiles->get($row->user_id);
+            return ['application_id' => $row->id, 'user_id' => $row->user_id, 'agent_type' => $row->agent_type,
+                'status' => $row->status, 'kyc_result' => $row->kyc_result, 'initiated_by' => $row->initiated_by,
+                'full_name' => trim(($profile->first_name ?? '').' '.($profile->last_name ?? '')),
+                'phone_masked' => \App\Modules\Platform\Infrastructure\Security\PiiMasker::maskPhone((string) $row->mobile_number),
+                'created_at' => $row->created_at, 'updated_at' => $row->updated_at];
+        });
+        return response()->json(['data' => $data, 'meta' => ['total' => $rows->total(), 'per_page' => $rows->perPage(), 'current_page' => $rows->currentPage(), 'last_page' => $rows->lastPage()]]);
+    }
 
     public function index(Request $request): JsonResponse
     {

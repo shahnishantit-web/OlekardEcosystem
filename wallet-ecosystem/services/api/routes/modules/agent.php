@@ -26,6 +26,9 @@ Route::prefix('v1')->middleware(['identity.auth'])->group(static function (): vo
     // ── Agent Application Onboarding ────────────────────────────────────────
 
     // T029: US-AGENT-001 — Create agent application (idempotent)
+    Route::get('agent-applications/me', [AgentApplicationController::class, 'showMine'])
+        ->middleware(['identity.require-actor-type:agent', 'identity.require-permission:agent.application.read']);
+
     Route::post('agent-applications', [AgentApplicationController::class, 'store'])
         ->middleware('identity.require-permission:agent.application.create');
 

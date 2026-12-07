@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:uuid/uuid.dart';
 import 'package:wallet_agent/core/security/secure_storage_service.dart';
 import 'package:wallet_agent/core/session/session_event_bus.dart';
+import 'package:wallet_agent/core/api/feature_read_cache.dart';
 
 const String _apiBaseUrl = String.fromEnvironment(
   'API_BASE_URL',
@@ -35,9 +36,11 @@ Dio createDio(BuildContext? navigatorContext) {
     ));
   }
 
+  final readCache = FeatureReadCache.instance..attach(dio);
   dio.interceptors.addAll([
     CorrelationIdInterceptor(),
     AuthInterceptor(dio: dio, navigatorContext: navigatorContext),
+    readCache,
     RetryInterceptor(dio: dio),
   ]);
 

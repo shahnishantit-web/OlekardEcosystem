@@ -215,8 +215,13 @@ export interface KycSubmission {
     nationality?: string | null | undefined;
     address?: {
       line_1?: string | null | undefined;
+      line_2?: string | null | undefined;
       city?: string | null | undefined;
+      state_province?: string | null | undefined;
+      district?: string | null | undefined;
+      postal_code?: string | null | undefined;
       country_code?: string | null | undefined;
+      country_name?: string | null | undefined;
     } | null | undefined;
   } | null | undefined;
   verification_results?: KycVerificationResult[] | null | undefined;
@@ -354,6 +359,19 @@ export interface AdminAgent {
   commission_earned_30d_minor_units?: number | null | undefined;
   cash_in_30d_minor_units?: number | null | undefined;
   cash_out_30d_minor_units?: number | null | undefined;
+}
+
+export interface AdminAgentApplication {
+  application_id: string;
+  user_id: string;
+  agent_type: string;
+  status: string;
+  kyc_result: string | null;
+  initiated_by: string | null;
+  full_name: string;
+  phone_masked: string;
+  created_at: string;
+  updated_at: string;
 }
 
 // --- Role types ---
@@ -599,6 +617,20 @@ export class AdminAppClient {
   listAgents(params?: Record<string, string>): Promise<ApiResponse<PaginatedResponse<AdminAgent>>> {
     const qs = params ? '?' + new URLSearchParams(params).toString() : '';
     return this.client.get(`${AdminAppClient.BASE}/agents${qs}`);
+  }
+
+  listAgentApplications(params?: Record<string, string>): Promise<ApiResponse<PaginatedResponse<AdminAgentApplication>>> {
+    const qs = params ? '?' + new URLSearchParams(params).toString() : '';
+    return this.client.get(`${AdminAppClient.BASE}/agent-applications${qs}`);
+  }
+
+  initiateAgentOnboarding(payload: Record<string, unknown>): Promise<ApiResponse<{
+    application_id: string; user_id: string; status: string; account_status: string;
+    channel: string; initiated_by: string; phone_masked: string; verification: string;
+  }>> {
+    return this.client.post(`${AdminAppClient.BASE}/agents/onboarding`, payload, {
+      idempotencyKey: generateIdempotencyKey('admin-agent-onboarding'),
+    });
   }
 
   getAgent(agentId: string): Promise<ApiResponse<AdminAgent>> {

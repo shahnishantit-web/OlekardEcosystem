@@ -12,7 +12,10 @@ use Illuminate\Validation\ValidationException;
 
 final class OrganisationRegistryController extends Controller
 {
-    public function __construct(private readonly ReviewedOrganisationMembershipService $registry) {}
+    public function __construct(
+        private readonly ReviewedOrganisationMembershipService $registry,
+        private readonly \App\Modules\Identity\Application\Services\GeographicMembershipService $geography,
+    ) {}
 
     public function requestOrganisation(Request $request): JsonResponse
     {
@@ -20,9 +23,10 @@ final class OrganisationRegistryController extends Controller
             'registry_reference' => ['required', 'string', 'max:120'],
             'display_name' => ['required', 'string', 'max:200'],
             'evidence_reference' => ['required', 'string', 'max:255'],
+            'country_id' => ['nullable', 'uuid'],
         ]);
         return response()->json(['data' => $this->registry->requestOrganisation(
-            $data['registry_reference'], $data['display_name'], $data['evidence_reference'], $this->actor($request),
+            $data['registry_reference'], $data['display_name'], $data['evidence_reference'], $this->actor($request), $data['country_id'] ?? null,
         )], 201);
     }
 
@@ -31,9 +35,10 @@ final class OrganisationRegistryController extends Controller
         $data = $request->validate([
             'registry_reference' => ['required', 'string', 'max:120'],
             'display_name' => ['required', 'string', 'max:200'],
+            'country_id' => ['nullable', 'uuid'],
         ]);
         return response()->json(['data' => $this->registry->updateOrganisation(
-            $id, $data['registry_reference'], $data['display_name'], $this->actor($request),
+            $id, $data['registry_reference'], $data['display_name'], $this->actor($request), $data['country_id'] ?? null,
         )]);
     }
 
@@ -78,17 +83,43 @@ final class OrganisationRegistryController extends Controller
 
     public function requestMembership(Request $request, string $id): JsonResponse
     {
+        abort(410, 'Individual email-based membership requests have been replaced by city-based membership rules.');
+    }
+
+    public function previewMembershipRule(Request $request, string $id): JsonResponse
+    {
         $data = $request->validate([
-            'user_id' => ['nullable', 'uuid', 'required_without:user_email'],
-            'user_email' => ['nullable', 'email', 'max:255', 'required_without:user_id'],
-            'evidence_reference' => ['required', 'string', 'max:255'],
+            'country_id' => ['required', 'uuid'], 'state_province_id' => ['nullable', 'uuid'],
+            'district_id' => ['nullable', 'uuid'], 'city_id' => ['required', 'uuid'],
         ]);
-        $userId = $data['user_id'] ?? \Illuminate\Support\Facades\DB::connection('identity')
-            ->table('identity.users')->where('email', $data['user_email'])->where('status', 'active')->value('id');
-        if ($userId === null) throw ValidationException::withMessages(['user_email' => 'No active user was found for this email address.']);
-        return response()->json(['data' => $this->registry->requestMembership(
-            $id, (string) $userId, $data['evidence_reference'], $this->actor($request),
+        return response()->json(['data' => $this->geography->preview(
+            $id, $data['country_id'], $data['state_province_id'], $data['district_id'], $data['city_id'], $this->actor($request),
+        )]);
+    }
+
+    public function configureMembershipRule(Request $request, string $id): JsonResponse
+    {
+        $data = $request->validate([
+            'country_id' => ['required', 'uuid'], 'state_province_id' => ['nullable', 'uuid'],
+            'district_id' => ['nullable', 'uuid'], 'city_id' => ['required', 'uuid'],
+        ]);
+        return response()->json(['data' => $this->geography->configureRule(
+            $id, $data['country_id'], $data['state_province_id'], $data['district_id'], $data['city_id'], $this->actor($request),
         )], 201);
+    }
+
+    public function showMembershipRule(Request $request, string $id): JsonResponse
+    {
+        $actor = $this->actor($request);
+        abort_unless(app(\App\Modules\Identity\Domain\Contracts\IdentityModuleContract::class)->hasPermission($actor, 'organisation.registry.read'), 403);
+        $rule = \Illuminate\Support\Facades\DB::connection('identity')->table('identity.organisation_membership_rules as rule')
+            ->join('identity.geographic_locations as country', 'country.id', '=', 'rule.country_id')
+            ->leftJoin('identity.geographic_locations as state', 'state.id', '=', 'rule.state_province_id')
+            ->join('identity.geographic_locations as district', 'district.id', '=', 'rule.district_id')
+            ->join('identity.geographic_locations as city', 'city.id', '=', 'rule.city_id')
+            ->where('rule.organisation_id', $id)
+            ->first(['rule.*', 'country.display_name as country_name', 'state.display_name as state_province_name', 'district.display_name as district_name', 'city.display_name as city_name']);
+        return response()->json(['data' => $rule]);
     }
 
     public function indexMemberships(Request $request): JsonResponse
@@ -97,6 +128,11 @@ final class OrganisationRegistryController extends Controller
         abort_unless(in_array($stage, ['mine', 'review', 'directory'], true), 422, 'Invalid membership queue stage.');
         $data = $request->validate(['organisation_id' => ['required_if:stage,directory', 'nullable', 'uuid']]);
         return response()->json(['data' => $this->registry->membershipQueue($this->actor($request), $stage, $data['organisation_id'] ?? null)]);
+    }
+
+    public function membershipRuleReviews(Request $request): JsonResponse
+    {
+        return response()->json(['data' => $this->geography->openRuleReviews($this->actor($request))]);
     }
 
     public function reviewMembership(Request $request, string $id): JsonResponse

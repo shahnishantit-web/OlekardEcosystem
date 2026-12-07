@@ -150,6 +150,13 @@ describe('UserManagementPage — US-P1-006-001', () => {
     await waitFor(() => expect(screen.getByText('User Management')).toBeInTheDocument());
   });
 
+  it('refreshes the user list so onboarding status can be rechecked', async () => {
+    render(<UserManagementPage />);
+    await waitFor(() => expect(mockSearchUsers).toHaveBeenCalledTimes(1));
+    await userEvent.click(screen.getByRole('button', { name: /^refresh$/i }));
+    await waitFor(() => expect(mockSearchUsers).toHaveBeenCalledTimes(2));
+  });
+
   it('shows Name, Email, Phone, KYC Status, Account Status, Created columns', async () => {
     render(<UserManagementPage />);
     await waitFor(() => expect(screen.getByText('Alice Smith')).toBeInTheDocument());

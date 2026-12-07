@@ -326,10 +326,16 @@ export function KycDetailPage({ submissionId }: Props) {
                       <dd className="mt-1 text-sm text-text-primary">{submission.personal_info.nationality}</dd>
                     </div>
                   )}
-                  {submission.personal_info.address?.city && (
-                    <div>
-                      <dt className="text-xs font-semibold uppercase text-text-secondary">City</dt>
-                      <dd className="mt-1 text-sm text-text-primary">{submission.personal_info.address.city}</dd>
+                  {submission.personal_info.address && Object.values(submission.personal_info.address).some(Boolean) && (
+                    <div className="col-span-2">
+                      <dt className="text-xs font-semibold uppercase text-text-secondary">Address</dt>
+                      <dd className="mt-1 text-sm text-text-primary">
+                        {[submission.personal_info.address.line_1, submission.personal_info.address.line_2,
+                          submission.personal_info.address.city, submission.personal_info.address.state_province,
+                          submission.personal_info.address.district, submission.personal_info.address.postal_code,
+                          submission.personal_info.address.country_name ?? submission.personal_info.address.country_code]
+                          .filter(Boolean).join(', ')}
+                      </dd>
                     </div>
                   )}
                 </dl>

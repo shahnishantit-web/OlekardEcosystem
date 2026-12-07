@@ -12,7 +12,8 @@ import { Loading } from '@/components/ui/Loading';
 import { ErrorState } from '@/components/ui/ErrorState';
 import { useAuth } from '@/lib/auth/context';
 import { AdminAppClient } from '@/lib/api/admin-app-client';
-import type { AdminAgent } from '@/lib/api/admin-app-client';
+import type { AdminAgent, AdminAgentApplication } from '@/lib/api/admin-app-client';
+import { AgentOnboardingPanel } from '@/src/modules/agents/components/agent-onboarding-panel';
 
 // ---------------------------------------------------------------------------
 // Status badge
@@ -39,11 +40,12 @@ interface Filters {
 // Inner component (needs useSearchParams)
 // ---------------------------------------------------------------------------
 function AgentManagementInner() {
-  const { authenticatedClient } = useAuth();
+  const { authenticatedClient, hasPermission = () => false } = useAuth();
   const router        = useRouter();
   const searchParams  = useSearchParams();
 
   const [agents, setAgents]   = useState<AdminAgent[]>([]);
+  const [applications, setApplications] = useState<AdminAgentApplication[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError]     = useState<string | null>(null);
   const [totalCount, setTotalCount] = useState(0);
@@ -82,6 +84,19 @@ function AgentManagementInner() {
 
   useEffect(() => { void fetchAgents(filters, page); }, [fetchAgents, filters, page]);
 
+  const fetchApplications = useCallback(async () => {
+    if (!authenticatedClient) return;
+    try {
+      const response = await new AdminAppClient(authenticatedClient).listAgentApplications({ per_page: '50' });
+      const body = response.data as unknown as { data?: AdminAgentApplication[] };
+      setApplications(Array.isArray(body?.data) ? body.data : []);
+    } catch {
+      // Keep the existing Agent directory usable if application visibility is unavailable.
+      setApplications([]);
+    }
+  }, [authenticatedClient]);
+  useEffect(() => { void fetchApplications(); }, [fetchApplications]);
+
   const applyFilters = (updated: Filters) => {
     setFilters(updated);
     setPage(1);
@@ -112,6 +127,8 @@ function AgentManagementInner() {
   return (
     <PageContainer>
       <PageHeader title="Agents" />
+
+      {authenticatedClient && hasPermission('adminapp.agents.manage') && <AgentOnboardingPanel client={authenticatedClient} onStarted={() => void fetchApplications()} />}
 
       {/* Filters */}
       <Card className="mb-4 p-4">
@@ -242,6 +259,11 @@ function AgentManagementInner() {
           )}
         </>
       )}
+
+      <Card className="mt-6 overflow-x-auto p-4">
+        <div className="mb-3"><h2 className="font-semibold">Agent applications</h2><p className="text-sm text-text-secondary">Applicant accounts remain restricted until required verification and approval complete.</p></div>
+        {applications.length === 0 ? <p className="text-sm text-text-secondary">No Agent applications are available.</p> : <table className="min-w-full text-left text-sm"><thead><tr className="border-b border-ok-border">{['Applicant','Phone','Application type','Status','KYC','Initiated by','Created','Action'].map(x=><th key={x} className="px-3 py-2 text-xs uppercase text-text-secondary">{x}</th>)}</tr></thead><tbody>{applications.map(app=><tr key={app.application_id} className="border-b border-ok-border"><td className="px-3 py-2">{app.full_name || '—'}</td><td className="px-3 py-2">{app.phone_masked}</td><td className="px-3 py-2 capitalize">{app.agent_type}</td><td className="px-3 py-2 capitalize">{app.status.replaceAll('_',' ')}</td><td className="px-3 py-2">{app.kyc_result ?? 'Not started'}</td><td className="px-3 py-2 font-mono text-xs">{app.initiated_by ?? 'Mobile'}</td><td className="px-3 py-2">{new Date(app.created_at).toLocaleDateString()}</td><td className="px-3 py-2">{hasPermission('adminapp.agents.approve') && ['kyc_passed','under_review'].includes(app.status) ? <Button size="sm" variant="secondary" onClick={async()=>{if(!authenticatedClient)return;try{await new AdminAppClient(authenticatedClient).approveAgent(app.application_id,crypto.randomUUID());await fetchApplications();}catch(e){setError(e instanceof Error?e.message:'Approval request failed.');}}}>Request approval</Button> : '—'}</td></tr>)}</tbody></table>}
+      </Card>
     </PageContainer>
   );
 }

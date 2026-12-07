@@ -7,6 +7,7 @@ import 'package:wallet_customer/core/security/biometric_service.dart';
 import 'package:wallet_customer/core/security/pin_service.dart';
 import 'package:wallet_customer/core/security/secure_storage_service.dart';
 import 'package:wallet_customer/modules/auth/domain/entities/customer.dart';
+import 'package:wallet_customer/modules/auth/domain/entities/registration_verification.dart';
 import 'package:wallet_customer/modules/auth/domain/repositories/auth_repository.dart';
 import 'package:wallet_customer/modules/auth/presentation/auth_providers.dart';
 
@@ -24,10 +25,18 @@ class _Repository extends Fake implements AuthRepository {
   String? lastChallenge;
   String? lastLoginPin;
   String? lastRegistrationToken;
+  String? setupPin;
+  bool? setupTermsAccepted;
+  RegistrationVerification verification = const RegistrationVerification(
+    nextAction: 'finish_setup',
+    registrationToken: 'registration-token',
+  );
   String? lastResetChallenge;
   String? lastResetOtp;
   String? lastResetPin;
   var loginCalls = 0;
+  var registrationCalls = 0;
+  var rejectRegistration = false;
   var loggedOut = false;
   var rejectOtp = false;
   var rejectPin = false;
@@ -36,23 +45,35 @@ class _Repository extends Fake implements AuthRepository {
 
   @override
   Future<String> register(
-          {required String phone,
-          required String firstName,
-          required String lastName}) async =>
-      'otp-ref';
+      {required String phone,
+      required String firstName,
+      required String lastName,
+      Map<String, dynamic>? address}) async {
+    registrationCalls++;
+    if (rejectRegistration) throw StateError('Registration resend rejected');
+    return 'otp-ref-$registrationCalls';
+  }
 
   @override
-  Future<String> verifyOtp(
+  Future<RegistrationVerification> verifyOtp(
       {required String otpReference, required String otpCode}) async {
     lastOtp = otpCode;
     if (rejectOtp) throw StateError('OTP rejected');
-    return 'registration-token';
+    return verification;
   }
 
   @override
   Future<Customer> completeRegistration(
-      {required String registrationToken, String? email}) async {
+      {required String registrationToken,
+      String? email,
+      String? firstName,
+      String? lastName,
+      String? pin,
+      String? pinConfirmation,
+      bool termsAccepted = false}) async {
     lastRegistrationToken = registrationToken;
+    setupPin = pin;
+    setupTermsAccepted = termsAccepted;
     return Customer(
       id: customer.id,
       phone: customer.phone,
@@ -61,7 +82,7 @@ class _Repository extends Fake implements AuthRepository {
       kycStatus: customer.kycStatus,
       locale: customer.locale,
       createdAt: customer.createdAt,
-      mustChangePin: true,
+      mustChangePin: false,
     );
   }
 
@@ -139,25 +160,69 @@ void main() {
   });
   tearDown(() => container.dispose());
 
-  test('registration creates a temporary PIN and requires replacement',
+  test('registration verifies phone then creates the customer PIN directly',
       () async {
     final notifier = container.read(authProvider.notifier);
     await notifier.initiateRegistration(
         phone: '+26771000001', firstName: 'Test', lastName: 'Customer');
     await notifier.verifyOtp('123456');
-    await notifier.completeRegistration();
+    await notifier.completeRegistration(
+      firstName: 'Test',
+      lastName: 'Customer',
+      pin: '738294',
+      pinConfirmation: '738294',
+      termsAccepted: true,
+    );
     expect(states.map((s) => s.status), [
       AuthStateEnum.unauthenticated,
       AuthStateEnum.registering,
       AuthStateEnum.otpPending,
+      AuthStateEnum.verifyingOtp,
       AuthStateEnum.profileSetup,
       AuthStateEnum.authenticating,
       AuthStateEnum.authenticated,
     ]);
     expect(repository.lastOtp, '123456');
     expect(repository.lastRegistrationToken, 'registration-token');
-    expect(container.read(authProvider).mustChangePin, isTrue);
-    expect(container.read(authProvider).customer?.mustChangePin, isTrue);
+    expect(container.read(authProvider).mustChangePin, isFalse);
+    expect(container.read(authProvider).customer?.mustChangePin, isFalse);
+    expect(repository.setupPin, '738294');
+    expect(repository.setupTermsAccepted, isTrue);
+  });
+
+  test('verified existing account is directed to sign-in, without setup token',
+      () async {
+    repository.verification =
+        const RegistrationVerification(nextAction: 'sign_in');
+    final notifier = container.read(authProvider.notifier);
+    await notifier.register('+26771000001');
+    await notifier.verifyOtp('123456');
+    final state = container.read(authProvider);
+    expect(state.status, AuthStateEnum.unauthenticated);
+    expect(state.registrationNextAction, 'sign_in');
+    expect(state.registrationToken, isNull);
+    expect(state.error, contains('Sign in'));
+  });
+
+  test('back from finish setup keeps phone and names but clears one-time data',
+      () async {
+    final notifier = container.read(authProvider.notifier);
+    await notifier.initiateRegistration(phone: '+26771000001');
+    await notifier.verifyOtp('123456');
+    notifier.updateRegistrationName(firstName: 'Ava', lastName: 'Sample');
+
+    notifier.returnToRegistrationPhone();
+    var state = container.read(authProvider);
+    expect(state.registrationPhone, '+26771000001');
+    expect(state.registrationFirstName, 'Ava');
+    expect(state.registrationLastName, 'Sample');
+    expect(state.registrationToken, isNull);
+    expect(state.otpReference, isNull);
+
+    await notifier.initiateRegistration(phone: '71000001');
+    state = container.read(authProvider);
+    expect(state.registrationFirstName, 'Ava');
+    expect(state.registrationLastName, 'Sample');
   });
 
   test('PIN reset clears stale local session and PIN data', () async {
@@ -198,9 +263,45 @@ void main() {
     await notifier.verifyOtp('000000');
     final state = container.read(authProvider);
     expect(state.status, AuthStateEnum.otpPending);
-    expect(state.otpReference, 'otp-ref');
+    expect(state.otpReference, 'otp-ref-1');
     expect(state.registrationToken, isNull);
     expect(state.error, contains('OTP rejected'));
+  });
+
+  test('registration resend requests a fresh challenge and keeps OTP step',
+      () async {
+    final notifier = container.read(authProvider.notifier);
+    await notifier.initiateRegistration(
+      phone: '+26771000001',
+      firstName: 'Test',
+      lastName: 'Customer',
+    );
+
+    await notifier.restartRegistrationVerification();
+
+    final state = container.read(authProvider);
+    expect(repository.registrationCalls, 2);
+    expect(state.status, AuthStateEnum.otpPending);
+    expect(state.otpReference, 'otp-ref-2');
+    expect(state.registrationPhone, '+26771000001');
+  });
+
+  test('failed registration resend stays on current step with a visible error',
+      () async {
+    final notifier = container.read(authProvider.notifier);
+    await notifier.initiateRegistration(
+      phone: '+26771000001',
+      firstName: 'Test',
+      lastName: 'Customer',
+    );
+    repository.rejectRegistration = true;
+
+    await notifier.restartRegistrationVerification();
+
+    final state = container.read(authProvider);
+    expect(state.status, AuthStateEnum.otpPending);
+    expect(state.otpReference, 'otp-ref-1');
+    expect(state.error, contains('Registration resend rejected'));
   });
 
   test('failed biometrics fall back to the backend PIN challenge', () async {

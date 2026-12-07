@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,6 +9,7 @@ import 'package:shared_payment/shared_payment.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../../core/di/providers.dart';
+import '../../../../core/api/feature_read_cache.dart';
 import '../../../../core/theme/design_tokens.dart';
 import '../../../../shared/widgets/consumer_back_button.dart';
 import '../widgets/event_image.dart';
@@ -23,37 +26,59 @@ class CustomerEventTicketsScreen extends ConsumerStatefulWidget {
 
 class _CustomerEventTicketsScreenState
     extends ConsumerState<CustomerEventTicketsScreen>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   List<Map<String, dynamic>> _tickets = const [];
   List<Map<String, dynamic>> _invitations = const [];
   bool _loading = true;
   String? _error;
   String? _invitationError;
   late final TabController _tabController;
+  StreamSubscription<String>? _cacheSubscription;
   final Map<String, String> _invitationIdempotencyKeys = {};
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _tabController = TabController(length: 3, vsync: this);
+    _cacheSubscription = FeatureReadCache.onRevalidated.listen((tag) {
+      if ((tag == 'event-tickets' || tag == 'event-invitations') && mounted) {
+        unawaited(_load());
+      }
+    });
     _load();
   }
 
   @override
   void dispose() {
     _tabController.dispose();
+    _cacheSubscription?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_load(forceRefresh: false, showLoading: false));
+    }
+  }
+
+  Future<void> _load(
+      {bool forceRefresh = false, bool showLoading = true}) async {
+    if (showLoading) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     try {
       final response = await ref
           .read(eventTicketsApiProvider)
-          .get<Object?>('/v1/events/tickets');
+          .get<Object?>('/v1/events/tickets',
+              options: Options(extra: {
+                if (forceRefresh) 'forceFeatureReadRefresh': true,
+              }));
       final body = response.data! as Map<String, dynamic>;
       final data = body['data']! as List<dynamic>;
       if (mounted) setState(() => _tickets = data.cast<Map<String, dynamic>>());
@@ -64,7 +89,10 @@ class _CustomerEventTicketsScreenState
       try {
         final response = await ref
             .read(eventTicketsApiProvider)
-            .get<Object?>('/v1/events/customer/invitations');
+            .get<Object?>('/v1/events/customer/invitations',
+                options: Options(extra: {
+                  if (forceRefresh) 'forceFeatureReadRefresh': true,
+                }));
         final body = response.data! as Map<String, dynamic>;
         final rows = body['data'] as List<dynamic>? ?? const [];
         if (mounted) {
@@ -173,12 +201,14 @@ class _CustomerEventTicketsScreenState
               child: Column(mainAxisSize: MainAxisSize.min, children: [
                 Text(_error!, textAlign: TextAlign.center),
                 const SizedBox(height: 14),
-                FilledButton(onPressed: _load, child: const Text('Try again')),
+                FilledButton(
+                    onPressed: () => _load(forceRefresh: true),
+                    child: const Text('Try again')),
               ]),
             ),
           )
         : RefreshIndicator(
-            onRefresh: _load,
+            onRefresh: () => _load(forceRefresh: true),
             child: rows.isEmpty
                 ? ListView(
                     physics: const AlwaysScrollableScrollPhysics(),
@@ -238,7 +268,7 @@ class _CustomerEventTicketsScreenState
   }
 
   Widget _invitationList() => RefreshIndicator(
-        onRefresh: _load,
+        onRefresh: () => _load(forceRefresh: true),
         child: _invitationError != null
             ? ListView(
                 physics: const AlwaysScrollableScrollPhysics(),
