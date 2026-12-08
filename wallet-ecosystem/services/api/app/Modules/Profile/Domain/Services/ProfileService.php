@@ -47,9 +47,15 @@ final class ProfileService
         );
     }
 
+    /** Return whether an API request would change any allowed profile values. */
+    public function hasPersonalInfoChanges(string $userId, array $requestedFields): bool
+    {
+        return $this->changedPersonalFields($userId, $requestedFields) !== [];
+    }
+
     private function updatePersonalInfoWithinTransaction(UpdatePersonalInfoCommand $command): ProfileDTO
     {
-        $fields = $this->flattenAndFilterFields($command->fields);
+        $fields = $this->changedPersonalFields($command->targetUserId, $command->fields);
 
         if ($fields === []) {
             // Nothing to update — still return the current profile
@@ -105,6 +111,27 @@ final class ProfileService
         $this->metrics->updateSuccess($command->actorType, array_keys($fields));
 
         return $profile;
+    }
+
+    /** @param array<string, mixed> $requestedFields @return array<string, mixed> */
+    private function changedPersonalFields(string $userId, array $requestedFields): array
+    {
+        $fields = $this->flattenAndFilterFields($requestedFields);
+        if ($fields === []) return [];
+        $current = $this->profiles->findByUserId($userId);
+        if ($current === null) return $fields;
+
+        return array_filter($fields, static function (mixed $value, string $field) use ($current): bool {
+            $existing = $current->getAttribute($field);
+            if ($field === 'date_of_birth') {
+                $existing = $existing === null ? null : Carbon::parse($existing)->toDateString();
+                $value = $value === null ? null : Carbon::parse((string) $value)->toDateString();
+            } elseif (is_string($existing) || is_string($value)) {
+                $existing = $existing === null ? null : trim((string) $existing);
+                $value = $value === null ? null : trim((string) $value);
+            }
+            return $existing !== $value;
+        }, ARRAY_FILTER_USE_BOTH);
     }
 
     /**

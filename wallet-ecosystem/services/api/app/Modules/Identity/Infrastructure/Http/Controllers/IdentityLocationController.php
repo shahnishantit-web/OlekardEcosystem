@@ -14,15 +14,32 @@ final class IdentityLocationController
 
     public function index(Request $request): JsonResponse
     {
-        $data = $request->validate(['parent_id' => ['nullable', 'uuid']]);
-        return response()->json(['data' => $this->locations->locations($data['parent_id'] ?? null)]);
+        $data = $request->validate(['parent_id' => ['nullable', 'uuid'], 'level' => ['sometimes', 'in:country,state_province,district,city']]);
+        return response()->json(['data' => $this->locations->locations($data['parent_id'] ?? null, $data['level'] ?? null)]);
     }
 
     public function adminIndex(Request $request): JsonResponse
     {
-        $data = $request->validate(['parent_id'=>['nullable','uuid'],'search'=>['nullable','string','max:120'],'include_inactive'=>['sometimes','boolean'],'all'=>['sometimes','boolean']]);
+        // Laravel's boolean validation rule accepts true/false as booleans, but
+        // not the usual "true"/"false" query-string representations. Normalize
+        // recognized query values first and leave anything else for validation.
+        foreach (['include_inactive', 'all'] as $key) {
+            $value = $request->query($key);
+            if (is_string($value)) {
+                $normalized = filter_var($value, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
+                if ($normalized !== null) {
+                    $request->query->set($key, $normalized);
+                }
+            }
+        }
+
+        $data = $request->validate(['parent_id'=>['nullable','uuid'],'search'=>['nullable','string','max:120'],'level'=>['sometimes','in:country,state_province,district,city'],'include_inactive'=>['sometimes','boolean'],'all'=>['sometimes','boolean'],'page'=>['sometimes','integer','min:1'],'per_page'=>['sometimes','integer','min:1','max:100']]);
         $actorId=(string)$request->attributes->get('identity.user_id','');
-        return response()->json(['data'=>$this->locations->adminLocations($actorId,$data['parent_id']??null,$data['search']??null,(bool)($data['include_inactive']??true),(bool)($data['all']??false))]);
+        $locations = $this->locations->adminLocations($actorId,$data['parent_id']??null,$data['search']??null,(bool)($data['include_inactive']??true),(bool)($data['all']??false),(int)($data['per_page']??100),(int)($data['page']??1),$data['level']??null);
+        return response()->json([
+            'data' => $locations->getCollection()->map(fn ($row) => (array) $row)->all(),
+            'meta' => ['current_page'=>$locations->currentPage(),'per_page'=>$locations->perPage(),'total'=>$locations->total(),'last_page'=>$locations->lastPage()],
+        ]);
     }
 
     public function create(Request $request): JsonResponse
@@ -63,8 +80,8 @@ final class IdentityLocationController
             'address.line_1' => ['nullable', 'string', 'max:255'],
             'address.line_2' => ['nullable', 'string', 'max:255'],
             'address.postal_code' => ['nullable', 'string', 'max:32'],
-            'address.country_id' => ['required', 'uuid'], 'address.state_province_id' => ['nullable', 'uuid'],
-            'address.district_id' => ['nullable', 'uuid'], 'address.city_id' => ['required', 'uuid'],
+            'address.country_id' => ['required', 'uuid'], 'address.district_id' => ['required', 'uuid'],
+            'address.state_province_id' => ['required', 'uuid'], 'address.city_id' => ['required', 'uuid'],
         ]);
         $actorId = (string) $request->attributes->get('identity.user_id', '');
         return response()->json(['data' => $this->locations->upsertAddress($actorId, $data['address'], 'customer_self_service', $actorId)]);

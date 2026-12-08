@@ -9,8 +9,11 @@ use App\Modules\AdminApp\Infrastructure\Http\Resources\ErrorResource;
 use App\Modules\Admin\Application\Services\UserAdminService as CustomerAdminUserService;
 use App\Modules\Identity\Application\Services\AdminRoleService;
 use App\Modules\Identity\Application\Services\AdminUserService;
+use App\Modules\Identity\Application\Services\GeographicMembershipService;
 use App\Modules\Platform\Domain\Contracts\AuditServiceInterface;
 use App\Modules\Platform\Domain\ValueObjects\AuditEventData;
+use App\Modules\Profile\Application\Commands\UpdatePersonalInfoCommand;
+use App\Modules\Profile\Domain\Services\ProfileService;
 use App\Modules\Identity\Infrastructure\Models\Role;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -25,6 +28,8 @@ final class UserController
         private readonly CustomerAdminUserService $customerAdminUserService,
         private readonly AdminRoleService $adminRoleService,
         private readonly AuditServiceInterface $audit,
+        private readonly GeographicMembershipService $geographicMemberships,
+        private readonly ProfileService $profiles,
     ) {}
 
     public function index(Request $request): JsonResponse
@@ -86,9 +91,91 @@ final class UserController
             return ErrorResource::make('ADMINAPP_USER_001', 'User not found.', $correlationId, 404);
         }
 
-        return response()->json([
-            'data' => $this->formatUsers(collect([$user]), false)->first(),
+        $formatted = $this->formatUsers(collect([$user]), false)->first();
+        $formatted['address'] = $this->geographicMemberships->addressForUser($userId);
+        if ($formatted['address'] === null) {
+            $legacyAddress = DB::connection('profile')->table('profile.user_profiles')
+                ->where('user_id', $userId)
+                ->first(['address_street', 'address_city', 'address_region', 'address_postal_code', 'address_country']);
+            if ($legacyAddress !== null && collect((array) $legacyAddress)->filter(static fn ($value): bool => $value !== null && trim((string) $value) !== '')->isNotEmpty()) {
+                $formatted['address'] = [
+                    'line_1' => $legacyAddress->address_street,
+                    'line_2' => null,
+                    'postal_code' => $legacyAddress->address_postal_code,
+                    'country_id' => '',
+                    'state_province_id' => '',
+                    'district_id' => '',
+                    'city_id' => '',
+                    'country_name' => $legacyAddress->address_country,
+                    'state_province_name' => $legacyAddress->address_region,
+                    'district_name' => null,
+                    'city_name' => $legacyAddress->address_city,
+                ];
+            }
+        }
+
+        return response()->json(['data' => $formatted]);
+    }
+
+    public function updateCustomerProfile(Request $request, string $userId): JsonResponse
+    {
+        $data = $request->validate([
+            'first_name' => ['required', 'string', 'max:100'],
+            'last_name' => ['required', 'string', 'max:100'],
+            'address.line_1' => ['required', 'string', 'max:255'],
+            'address.line_2' => ['nullable', 'string', 'max:255'],
+            'address.postal_code' => ['nullable', 'string', 'max:32'],
+            'address.country_id' => ['required', 'uuid'],
+            'address.state_province_id' => ['required', 'uuid'],
+            'address.district_id' => ['required', 'uuid'],
+            'address.city_id' => ['required', 'uuid'],
         ]);
+
+        $customerExists = DB::connection('identity')->table('identity.users')
+            ->where('id', $userId)->where('actor_type', 'CUSTOMER')->exists();
+        abort_unless($customerExists, 404, 'Customer not found.');
+
+        $adminId = (string) $request->attributes->get('identity.user_id', '');
+        $correlationId = $request->header('X-Correlation-ID', (string) Str::uuid());
+        $personalFields = ['first_name' => $data['first_name'], 'last_name' => $data['last_name']];
+
+        // Validate the full location hierarchy before changing either part of the profile.
+        $this->geographicMemberships->assertHierarchy(
+            $data['address']['country_id'], $data['address']['state_province_id'],
+            $data['address']['district_id'], $data['address']['city_id'],
+        );
+
+        $profileChanged = $this->profiles->hasPersonalInfoChanges($userId, $personalFields);
+        $this->profiles->updatePersonalInfo(new UpdatePersonalInfoCommand(
+            targetUserId: $userId,
+            actorId: $adminId,
+            actorType: 'ADMIN',
+            fields: $personalFields,
+            correlationId: $correlationId,
+            subjectUserId: $userId,
+        ));
+
+        $addressResult = $this->geographicMemberships->upsertAddress(
+            $userId, $data['address'], 'admin_assisted', $adminId,
+        );
+        if ($addressResult['changed']) {
+            $this->audit->record(new AuditEventData(
+                action: 'adminapp.customer.address-updated',
+                actorType: 'ADMIN',
+                resourceType: 'CustomerAddress',
+                correlationId: $correlationId,
+                outcome: 'success',
+                actorId: $adminId,
+                resourceId: $userId,
+                metadata: ['subject_user_id' => $userId],
+            ));
+        }
+
+        return response()->json(['data' => [
+            'user_id' => $userId,
+            'profile_message' => $profileChanged ? 'Profile changes saved.' : 'No profile changes were found.',
+            'address' => $addressResult,
+        ]]);
     }
 
     /** @param \Illuminate\Support\Collection<int, object> $users */
@@ -108,6 +195,8 @@ final class UserController
                 'id' => $user->id,
                 'actor_type' => $user->actor_type,
                 'full_name' => trim(($profile->first_name ?? '').' '.($profile->last_name ?? '')),
+                'first_name' => $profile->first_name ?? '',
+                'last_name' => $profile->last_name ?? '',
                 'phone_number' => $profile->mobile_number ?? $user->mobile_number,
                 'email' => $profile->email ?? $user->email,
                 'status' => $user->status,

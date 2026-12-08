@@ -6,6 +6,7 @@ namespace Database\Seeders;
 
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Ramsey\Uuid\Uuid;
 
@@ -33,6 +34,7 @@ final class BotswanaCensus2022LocationSeeder extends Seeder
             $existing = $query->first();
             if ($existing !== null) {
                 $ids[$row['ref']] = (string) $existing->id;
+                $this->syncTypedLocation((string) $existing->id);
                 if ((string) $existing->display_name !== (string) $row['display_name']) {
                     $conflicts[] = ['ref' => $row['ref'], 'id' => (string) $existing->id, 'reason' => 'existing_name_preserved', 'existing' => (string) $existing->display_name, 'source' => (string) $row['display_name']];
                 }
@@ -55,6 +57,7 @@ final class BotswanaCensus2022LocationSeeder extends Seeder
                 $created++;
             }
             $ids[$row['ref']] = $id;
+            $this->syncTypedLocation($id);
         }
 
         $byLevel = [];
@@ -83,5 +86,29 @@ final class BotswanaCensus2022LocationSeeder extends Seeder
             $this->command?->warn(sprintf('%d existing or unresolved catalogue conflicts were preserved. Full report: storage/app/%s', count($conflicts), $reportPath));
             foreach (array_slice($conflicts, 0, 30) as $conflict) $this->command?->line(json_encode($conflict, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
         }
+    }
+
+    private function syncTypedLocation(string $locationId): void
+    {
+        $db = DB::connection('identity');
+        $location = $db->table('identity.geographic_locations')->where('id', $locationId)->first();
+        if ($location === null) return;
+        $table = match ($location->level) {
+            'country' => 'identity.geographic_countries',
+            'state_province' => 'identity.geographic_states',
+            'district' => 'identity.geographic_districts',
+            'city' => 'identity.geographic_cities',
+            default => null,
+        };
+        // The Botswana data migration sorts before the migration that creates
+        // these typed tables. In that ordering, the later table migration
+        // backfills these just-seeded registry rows.
+        if ($table === null || ! Schema::connection('identity')->hasTable($table)) return;
+        $db->table($table)->updateOrInsert(['id' => $locationId], [
+            'parent_id' => $location->parent_id, 'code' => $location->code,
+            'display_name' => $location->display_name, 'location_type' => $location->location_type ?? null,
+            'iso_alpha3' => $location->iso_alpha3 ?? null, 'active' => $location->active,
+            'created_at' => $location->created_at, 'updated_at' => $location->updated_at,
+        ]);
     }
 }

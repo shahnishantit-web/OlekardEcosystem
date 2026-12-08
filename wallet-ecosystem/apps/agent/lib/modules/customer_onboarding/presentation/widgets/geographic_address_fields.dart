@@ -30,7 +30,7 @@ class GeographicAddressFieldsState extends State<GeographicAddressFields> {
   }
 
   Map<String, dynamic>? get address => countryId == null ||
-          (states.isNotEmpty && stateId == null) ||
+          stateId == null ||
           districtId == null ||
           cityId == null
       ? null
@@ -46,7 +46,7 @@ class GeographicAddressFieldsState extends State<GeographicAddressFields> {
   bool validate() =>
       _line1.text.trim().isNotEmpty &&
       countryId != null &&
-      (states.isEmpty || stateId != null) &&
+      stateId != null &&
       districtId != null &&
       cityId != null;
 
@@ -79,7 +79,7 @@ class GeographicAddressFieldsState extends State<GeographicAddressFields> {
 
   Future<List<Map<String, dynamic>>> _load(String? parent) async {
     final res = await widget.dio.get('/v1/identity/locations',
-        queryParameters: parent == null ? null : {'parent_id': parent});
+        queryParameters: parent == null ? const {'level': 'country'} : {'parent_id': parent});
     final values = (res.data as Map)['data'] as List? ?? const [];
     return values
         .whereType<Map>()
@@ -115,8 +115,6 @@ class GeographicAddressFieldsState extends State<GeographicAddressFields> {
         if (level == 'country') {
           states =
               rows.where((item) => item['level'] == 'state_province').toList();
-          districts =
-              rows.where((item) => item['level'] == 'district').toList();
         }
         if (level == 'state')
           districts =
@@ -148,16 +146,15 @@ class GeographicAddressFieldsState extends State<GeographicAddressFields> {
         _select('Country', countries, countryId, (v) => _changed('country', v),
             !loading),
         const SizedBox(height: AppSpacing.md),
-        if (states.isNotEmpty)
-          _select('State / Province', states, stateId,
-              (v) => _changed('state', v), countryId != null),
-        if (states.isNotEmpty) const SizedBox(height: AppSpacing.md),
+        _select('State / Province', states, stateId,
+            (v) => _changed('state', v), countryId != null),
+        const SizedBox(height: AppSpacing.md),
         _select(
             districtLabel,
             districts,
             districtId,
             (v) => _changed('district', v),
-            countryId != null && (states.isEmpty || stateId != null)),
+            stateId != null),
         const SizedBox(height: AppSpacing.md),
         _select('City / Town / Village / Locality', cities, cityId,
             (v) => _changed('city', v), districtId != null),

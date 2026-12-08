@@ -7,6 +7,21 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:wallet_customer/shared/widgets/geographic_address_fields.dart';
 
 void main() {
+  testWidgets('revalidates an empty cached country list', (tester) async {
+    final adapter = _EmptyThenCountryAdapter();
+    final dio = Dio()..httpClientAdapter = adapter;
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(body: GeographicAddressFields(dio: dio)),
+    ));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byType(DropdownButtonFormField<String>).first);
+    await tester.pumpAndSettle();
+    expect(find.text('Botswana').last, findsOneWidget);
+    expect(adapter.countryRequests, 2);
+    expect(adapter.forcedRefresh, isTrue);
+  });
+
   testWidgets(
       'loads dependent locations and clears descendants on parent change',
       (tester) async {
@@ -42,6 +57,39 @@ void main() {
     expect(find.text('Gaborone'), findsNothing);
     expect(find.text('Western Cape'), findsNothing);
   });
+}
+
+class _EmptyThenCountryAdapter implements HttpClientAdapter {
+  int countryRequests = 0;
+  bool forcedRefresh = false;
+
+  @override
+  Future<ResponseBody> fetch(RequestOptions options,
+      Stream<Uint8List>? requestStream, Future<void>? cancelFuture) async {
+    if (options.queryParameters['parent_id'] != null) {
+      return ResponseBody.fromString('{"data":[]}', 200, headers: {
+        Headers.contentTypeHeader: [Headers.jsonContentType],
+      });
+    }
+    countryRequests++;
+    forcedRefresh = options.extra['forceFeatureReadRefresh'] == true;
+    final rows = countryRequests == 1
+        ? <Map<String, Object?>>[]
+        : [
+            {
+              'id': 'bw',
+              'code': 'BW',
+              'display_name': 'Botswana',
+              'level': 'country',
+            },
+          ];
+    return ResponseBody.fromString(jsonEncode({'data': rows}), 200, headers: {
+      Headers.contentTypeHeader: [Headers.jsonContentType],
+    });
+  }
+
+  @override
+  void close({bool force = false}) {}
 }
 
 Future<void> _select(WidgetTester tester, int index, String label) async {

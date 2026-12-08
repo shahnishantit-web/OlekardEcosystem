@@ -51,7 +51,7 @@ class _FuneralLocalityPromptState extends State<FuneralLocalityPrompt> {
   Future<List<_Place>> _children(String? parentId) async {
     final response = await widget.dio.get<Object?>(
       '/v1/identity/locations',
-      queryParameters: parentId == null ? null : {'parent_id': parentId},
+      queryParameters: parentId == null ? const {'level': 'country'} : {'parent_id': parentId},
     );
     final body = response.data;
     final data = body is Map ? body['data'] : null;

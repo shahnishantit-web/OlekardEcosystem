@@ -34,6 +34,42 @@ final class EventDraftService
         return DB::connection('community_services');
     }
 
+    /** @return list<array{id: string, display_name: string, registry_reference: string, status: string}> */
+    public function authoringOrganisations(string $actorId): array
+    {
+        if (! $this->identity->hasPermission($actorId, EventPermissions::CREATE)) {
+            return [];
+        }
+
+        $organisationIds = $this->db()->table('community_services.event_authority_assignments')
+            ->where('scope_type', 'organisation')
+            ->whereColumn('scope_id', 'organisation_id')
+            ->where('actor_id', $actorId)
+            ->where('permission_slug', EventPermissions::CREATE)
+            ->whereNull('revoked_at')
+            ->distinct()
+            ->pluck('organisation_id')
+            ->map(static fn ($id): string => (string) $id)
+            ->all();
+
+        if ($organisationIds === []) {
+            return [];
+        }
+
+        return DB::connection('identity')->table('identity.organisations as organisation')
+            ->join('identity.organisation_memberships as membership', function ($join) use ($actorId): void {
+                $join->on('membership.organisation_id', '=', 'organisation.id')
+                    ->where('membership.user_id', '=', $actorId)
+                    ->where('membership.status', '=', 'active');
+            })
+            ->whereIn('organisation.id', $organisationIds)
+            ->where('organisation.status', 'active')
+            ->orderBy('organisation.display_name')
+            ->get(['organisation.id', 'organisation.display_name', 'organisation.registry_reference', 'organisation.status'])
+            ->map(static fn ($row): array => (array) $row)
+            ->all();
+    }
+
     /** @param array<string, mixed> $input @return array<string, mixed> */
     public function create(string $organisationId, string $actorId, array $input): array
     {

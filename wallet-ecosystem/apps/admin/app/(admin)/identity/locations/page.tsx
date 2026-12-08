@@ -1,5 +1,5 @@
-import { LocationCataloguePage } from '@/src/modules/identity/pages/location-catalogue';
+import { redirect } from 'next/navigation';
 
 export default function IdentityLocationsRoute() {
-  return <LocationCataloguePage />;
+  redirect('/identity/countries');
 }

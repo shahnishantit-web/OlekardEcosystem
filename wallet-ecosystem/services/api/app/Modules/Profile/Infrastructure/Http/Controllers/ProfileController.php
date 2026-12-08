@@ -83,6 +83,7 @@ final class ProfileController extends Controller
         }
 
         try {
+            $hasChanges = $this->profileService->hasPersonalInfoChanges($userId, $request->validated());
             $command = new UpdatePersonalInfoCommand(
                 targetUserId:  $userId,
                 actorId:       $userId,
@@ -93,6 +94,7 @@ final class ProfileController extends Controller
 
             $profile      = $this->profileService->updatePersonalInfo($command);
             $responseBody = (new ProfileResource($profile))->toArray($request);
+            $responseBody['message'] = $hasChanges ? 'Profile changes saved.' : 'No profile changes were found.';
 
             $this->idempotency->recordResponse($lock, 200, $responseBody);
 

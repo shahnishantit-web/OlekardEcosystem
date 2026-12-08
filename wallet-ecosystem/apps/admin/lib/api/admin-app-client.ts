@@ -173,16 +173,33 @@ export interface RiskDashboard {
 }
 
 // --- User types ---
+export interface AdminUserAddress {
+  line_1: string | null;
+  line_2: string | null;
+  postal_code: string | null;
+  country_id: string;
+  state_province_id: string;
+  district_id: string;
+  city_id: string;
+  country_name: string | null;
+  state_province_name: string | null;
+  district_name: string | null;
+  city_name: string | null;
+}
+
 export interface AdminUser {
   id: string;
   email: string;
   full_name: string;
+  first_name?: string;
+  last_name?: string;
   phone_number: string | null;
   status: string;
   kyc_tier: number | null;
   wallet_count: number;
   actor_type: string;
   created_at: string;
+  address?: AdminUserAddress | null;
 }
 
 // --- KYC types ---
@@ -513,6 +530,15 @@ export class AdminAppClient {
 
   getUser(userId: string): Promise<ApiResponse<AdminUser>> {
     return this.client.get(`${AdminAppClient.BASE}/users/${userId}`);
+  }
+
+  updateCustomerProfile(
+    userId: string,
+    payload: { first_name: string; last_name: string; address: Record<string, string | null> },
+  ): Promise<ApiResponse<{ user_id: string; profile_message: string; address: { message: string; changed: boolean } }>> {
+    return this.client.put(`${AdminAppClient.BASE}/users/${userId}/profile`, payload, {
+      idempotencyKey: generateIdempotencyKey(`user-profile-${userId}`),
+    });
   }
 
   updateUserStatus(

@@ -32,6 +32,8 @@ final class AdminUserResource extends JsonResource
             'id'             => $user->id,
             'user_id'        => $user->id,
             'full_name'      => $user->full_name,
+            'first_name'     => $user->first_name ?? '',
+            'last_name'      => $user->last_name ?? '',
             'phone_number'   => $phone,
             'email'          => $user->email ?? null,
             'status'         => $user->status,

@@ -97,7 +97,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                   ]),
             ),
             const SizedBox(height: AppSpacing.lg),
-            Text('Address', style: AppTypography.headline),
+            const Text('Address', style: AppTypography.headline),
             const SizedBox(height: AppSpacing.md),
             Form(
               key: _addressFormKey,
@@ -117,12 +117,6 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
               isLoading: _isLoading,
               onPressed: _save,
             ),
-            const SizedBox(height: AppSpacing.sm),
-            PrimaryButton(
-              label: 'Save Address',
-              isLoading: _isLoading,
-              onPressed: _saveAddress,
-            ),
           ],
         ),
       ),
@@ -130,46 +124,48 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
   }
 
   Future<void> _save() async {
-    if (_isLoading || !_formKey.currentState!.validate()) return;
-    setState(() {
-      _isLoading = true;
-      _error = null;
-    });
-    try {
-      await ref.read(profileRepositoryProvider).updateProfile(
-            UpdateProfileRequest(
-              firstName: _firstNameCtrl.text.trim(),
-              lastName: _lastNameCtrl.text.trim(),
-            ),
-          );
-      ref.invalidate(profileProvider);
-      if (mounted) Navigator.of(context).pop();
-    } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
-    } finally {
-      if (mounted) setState(() => _isLoading = false);
-    }
-  }
-
-  Future<void> _saveAddress() async {
-    final address = _addressKey.currentState?.address;
-    if (_isLoading ||
-        address == null ||
-        !(_addressFormKey.currentState?.validate() ?? false) ||
-        !_addressKey.currentState!.validate()) {
+    if (_isLoading) return;
+    final profileValid = _formKey.currentState?.validate() ?? false;
+    final addressFormValid = _addressFormKey.currentState?.validate() ?? false;
+    final addressState = _addressKey.currentState;
+    final addressValid = addressState?.validate() ?? false;
+    final address = addressState?.address;
+    if (!profileValid ||
+        !addressFormValid ||
+        !addressValid ||
+        address == null) {
       setState(
-          () => _error = 'Enter the address and select a complete location.');
+          () => _error = 'Complete your profile and address before saving.');
       return;
     }
     setState(() {
       _isLoading = true;
       _error = null;
     });
+    String? profileMessage;
     try {
-      await ref.read(profileRepositoryProvider).updateAddress(address);
-      if (mounted) Navigator.of(context).pop();
+      profileMessage = await ref.read(profileRepositoryProvider).updateProfile(
+            UpdateProfileRequest(
+              firstName: _firstNameCtrl.text.trim(),
+              lastName: _lastNameCtrl.text.trim(),
+            ),
+          );
+      final addressMessage =
+          await ref.read(profileRepositoryProvider).updateAddress(address);
+      ref.invalidate(profileProvider);
+      if (mounted) {
+        final messenger = ScaffoldMessenger.of(context);
+        Navigator.of(context).pop();
+        messenger.showSnackBar(SnackBar(
+          content: Text('$profileMessage $addressMessage'),
+        ));
+      }
     } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
+      if (mounted) {
+        setState(() => _error = profileMessage == null
+            ? e.toString()
+            : '$profileMessage Address could not be saved: $e');
+      }
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }

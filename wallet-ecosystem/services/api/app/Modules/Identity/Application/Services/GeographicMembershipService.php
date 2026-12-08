@@ -20,25 +20,70 @@ final class GeographicMembershipService
     private function db(): Connection { return DB::connection('identity'); }
 
     /** @return list<array<string,mixed>> */
-    public function locations(?string $parentId): array
+    public function locations(?string $parentId, ?string $level = null): array
     {
-        $query = $this->db()->table('identity.geographic_locations')->where('active', true);
-        if ($parentId !== null && ! $this->db()->table('identity.geographic_locations')->where('id', $parentId)->where('active', true)->exists()) return [];
-        $parentId === null ? $query->whereNull('parent_id') : $query->where('parent_id', $parentId);
-        return $query->orderBy('display_name')->get(['id', 'parent_id', 'level', 'code', 'display_name', 'location_type', 'active'])->map(fn ($r) => (array) $r)->all();
+        $db = $this->db();
+        if ($parentId === null) {
+            if ($level !== null && $level !== 'country') return [];
+            $table = 'identity.geographic_countries';
+            $typedRows = $db->table($table)->where('active', true)
+                    ->get(['id', 'parent_id', DB::raw("'country' as level"), 'code', 'display_name', 'location_type', 'active'])
+                    ->map(fn ($row) => (array) $row)->all();
+            $legacyQuery = $db->table('identity.geographic_locations')->where('level', 'country')->whereNull('parent_id')->where('active', true);
+            if ($typedRows !== []) $legacyQuery->whereNotIn('id', array_column($typedRows, 'id'));
+            $rows = [...$typedRows, ...$legacyQuery->get(['id', 'parent_id', 'level', 'code', 'display_name', 'location_type', 'active'])->map(fn ($row) => (array) $row)->all()];
+            usort($rows, static fn (array $left, array $right): int => strcasecmp($left['display_name'], $right['display_name']));
+            return $rows;
+        }
+
+        $parent = $db->table('identity.geographic_locations')->where('id', $parentId)->where('active', true)->first(['level']);
+        if ($parent === null) return [];
+        $childLevels = match ($parent->level) {
+            'country' => ['state_province'],
+            'state_province' => ['district'],
+            'district' => ['city'],
+            default => [],
+        };
+        if ($level !== null) $childLevels = array_values(array_intersect($childLevels, [$level]));
+        $rows = [];
+        foreach ($childLevels as $level) {
+            $table = $this->typedLocationTable($level);
+            $typedQuery = $db->table($table)->where('parent_id', $parentId)->where('active', true);
+            $typedRows = $typedQuery->orderBy('display_name')->get(['id', 'parent_id', 'code', 'display_name', 'location_type', 'active']);
+            $legacyQuery = $db->table('identity.geographic_locations')->where('level', $level)->where('parent_id', $parentId)->where('active', true);
+            if ($typedRows->isNotEmpty()) $legacyQuery->whereNotIn('id', $typedRows->pluck('id')->all());
+            $legacyRows = $legacyQuery->orderBy('display_name')->get(['id', 'parent_id', 'code', 'display_name', 'location_type', 'active']);
+            $typedRows = $typedRows->concat($legacyRows);
+            foreach ($typedRows as $row) $rows[] = [...(array) $row, 'level' => $level];
+        }
+        usort($rows, static fn (array $left, array $right): int => strcasecmp($left['display_name'], $right['display_name']));
+        return $rows;
     }
 
     /** Admin catalogue query. Inactive rows remain visible for historical references. */
-    public function adminLocations(string $actorId, ?string $parentId, ?string $search, bool $includeInactive = true, bool $all = false): array
+    public function adminLocations(string $actorId, ?string $parentId, ?string $search, bool $includeInactive = true, bool $all = false, int $perPage = 100, int $page = 1, ?string $level = null): \Illuminate\Contracts\Pagination\LengthAwarePaginator
     {
         $this->requireAdmin($actorId, 'configuration.policy.view');
-        $query = $this->db()->table('identity.geographic_locations');
+        $db = $this->db();
+        $typedTable = $level === null ? null : $this->typedLocationTable($level);
+        $useTyped = $typedTable !== null && $db->table($typedTable)->exists();
+        $query = $useTyped
+            ? $db->table("{$typedTable} as location")->join('identity.geographic_locations as registry', 'registry.id', '=', 'location.id')
+            : $db->table('identity.geographic_locations as location');
+        if ($level !== null) $query->where($useTyped ? 'registry.level' : 'location.level', $level);
         if (! $all) $parentId === null
-            ? $query->whereNull('identity.geographic_locations.parent_id')
-            : $query->where('identity.geographic_locations.parent_id', $parentId);
-        if (! $includeInactive) $query->where('identity.geographic_locations.active', true);
-        if ($search !== null && trim($search) !== '') $query->where(function ($q) use ($search): void { $q->where('identity.geographic_locations.display_name', 'ilike', '%'.trim($search).'%')->orWhere('identity.geographic_locations.code', 'ilike', '%'.trim($search).'%'); });
-        return $query->leftJoin('identity.geographic_locations as parent','parent.id','=','identity.geographic_locations.parent_id')->orderBy('identity.geographic_locations.level')->orderBy('identity.geographic_locations.display_name')->get(['identity.geographic_locations.id','identity.geographic_locations.parent_id','identity.geographic_locations.level','identity.geographic_locations.code','identity.geographic_locations.iso_alpha3','identity.geographic_locations.display_name','identity.geographic_locations.location_type','identity.geographic_locations.active','identity.geographic_locations.source_version','identity.geographic_locations.source_url','parent.display_name as parent_name'])->map(fn ($r) => (array) $r)->all();
+            ? $query->whereNull('location.parent_id')
+            : $query->where('location.parent_id', $parentId);
+        if (! $includeInactive) $query->where('location.active', true);
+        if ($search !== null && trim($search) !== '') $query->where(function ($q) use ($search): void {
+            $q->where('location.display_name', 'ilike', '%'.trim($search).'%')->orWhere('location.code', 'ilike', '%'.trim($search).'%');
+        });
+        $parentJoinColumn = $useTyped ? 'location.parent_id' : 'location.parent_id';
+        $query->leftJoin('identity.geographic_locations as parent', 'parent.id', '=', $parentJoinColumn);
+        $columns = $useTyped
+            ? ['location.id', 'location.parent_id', 'registry.level', 'location.code', 'location.iso_alpha3', 'location.display_name', 'location.location_type', 'location.active', 'registry.source_version', 'registry.source_url', 'parent.display_name as parent_name']
+            : ['location.id', 'location.parent_id', 'location.level', 'location.code', 'location.iso_alpha3', 'location.display_name', 'location.location_type', 'location.active', 'location.source_version', 'location.source_url', 'parent.display_name as parent_name'];
+        return $query->orderBy($useTyped ? 'registry.level' : 'location.level')->orderBy('location.display_name')->paginate($perPage, $columns, 'page', $page);
     }
 
     /** Create or edit a catalogue node; parent and code are immutable when references exist. */
@@ -48,7 +93,7 @@ final class GeographicMembershipService
         $db = $this->db();
         return $db->transaction(function () use ($db, $data, $actorId, $locationId): array {
             $level = (string) $data['level']; $parentId = $data['parent_id'] ?? null;
-            $allowed = ['country' => null, 'state_province' => 'country', 'district' => ['country','state_province'], 'city' => 'district'];
+            $allowed = ['country' => null, 'state_province' => 'country', 'district' => 'state_province', 'city' => 'district'];
             if (! array_key_exists($level, $allowed)) throw ValidationException::withMessages(['level' => 'Unsupported location level.']);
             if ($level === 'country') { if ($parentId !== null) throw ValidationException::withMessages(['parent_id' => 'A country cannot have a parent.']); }
             else {
@@ -68,6 +113,7 @@ final class GeographicMembershipService
                 $alpha3 = isset($data['iso_alpha3']) ? strtoupper(trim((string) $data['iso_alpha3'])) : null;
                 if ($level === 'country' && $alpha3 !== null && preg_match('/^[A-Z]{3}$/', $alpha3) !== 1) throw ValidationException::withMessages(['iso_alpha3' => 'Use a three-letter ISO alpha-3 country code.']);
                 $db->table('identity.geographic_locations')->insert(['id'=>$id,'parent_id'=>$parentId,'level'=>$level,'code'=>$code,'iso_alpha3'=>$alpha3,'display_name'=>$name,'location_type'=>$data['location_type'] ?? null,'active'=>(bool)($data['active'] ?? true),'created_at'=>now(),'updated_at'=>now()]);
+                $this->syncTypedLocation($id);
                 $this->recordLocationImport($id, $actorId);
             } else {
                 $prior = $db->table('identity.geographic_locations')->where('id',$locationId)->lockForUpdate()->first();
@@ -76,6 +122,7 @@ final class GeographicMembershipService
                 $alpha3 = isset($data['iso_alpha3']) ? strtoupper(trim((string) $data['iso_alpha3'])) : null;
                 if ($level === 'country' && $alpha3 !== null && preg_match('/^[A-Z]{3}$/', $alpha3) !== 1) throw ValidationException::withMessages(['iso_alpha3' => 'Use a three-letter ISO alpha-3 country code.']);
                 $db->table('identity.geographic_locations')->where('id',$locationId)->update(['display_name'=>$name,'location_type'=>$data['location_type'] ?? null,'iso_alpha3'=>$alpha3,'updated_at'=>now()]);
+                $this->syncTypedLocation($locationId);
                 $id = $locationId;
             }
             $this->authorityEvent($id, $locationId === null ? 'created' : 'renamed', $actorId, null, 'active', 'geographic_location', ['level'=>$level,'code'=>$code,'display_name'=>$name,'parent_id'=>$parentId]);
@@ -92,6 +139,7 @@ final class GeographicMembershipService
             abort_if($row===null,404,'Location was not found.');
             if ($active && $row->parent_id !== null) abort_unless($db->table('identity.geographic_locations')->where('id',$row->parent_id)->where('active',true)->exists(),409,'Activate the parent location first.');
             $db->table('identity.geographic_locations')->where('id',$locationId)->update(['active'=>$active,'updated_at'=>now()]);
+            $this->syncTypedLocation($locationId);
             if (! $active) {
                 $frontier = [$locationId];
                 $descendants = [];
@@ -110,6 +158,7 @@ final class GeographicMembershipService
                     $db->table('identity.geographic_locations')->whereIn('id', $descendantIds)
                         ->update(['active' => false, 'updated_at' => now()]);
                     foreach ($descendants as $child) {
+                        $this->syncTypedLocation((string) $child->id);
                         $this->authorityEvent((string) $child->id, 'deactivated_with_parent', $actorId, 'active', 'inactive',
                             'geographic_location', ['code' => $child->code, 'display_name' => $child->display_name, 'parent_id' => $locationId]);
                     }
@@ -124,15 +173,21 @@ final class GeographicMembershipService
     public function addressForUser(string $userId): ?array
     {
         $row = $this->db()->table('identity.user_addresses as address')
-            ->join('identity.geographic_locations as country', 'country.id', '=', 'address.country_id')
-            ->leftJoin('identity.geographic_locations as state', 'state.id', '=', 'address.state_province_id')
-            ->leftJoin('identity.geographic_locations as district', 'district.id', '=', 'address.district_id')
-            ->join('identity.geographic_locations as city', 'city.id', '=', 'address.city_id')
+            ->leftJoin('identity.geographic_countries as country', 'country.id', '=', 'address.country_id')
+            ->leftJoin('identity.geographic_states as state', 'state.id', '=', 'address.state_province_id')
+            ->leftJoin('identity.geographic_districts as district', 'district.id', '=', 'address.district_id')
+            ->leftJoin('identity.geographic_cities as city', 'city.id', '=', 'address.city_id')
+            ->leftJoin('identity.geographic_locations as legacy_country', 'legacy_country.id', '=', 'address.country_id')
+            ->leftJoin('identity.geographic_locations as legacy_state', 'legacy_state.id', '=', 'address.state_province_id')
+            ->leftJoin('identity.geographic_locations as legacy_district', 'legacy_district.id', '=', 'address.district_id')
+            ->leftJoin('identity.geographic_locations as legacy_city', 'legacy_city.id', '=', 'address.city_id')
             ->where('address.user_id', $userId)
             ->first(['address.line_1', 'address.line_2', 'address.postal_code', 'address.country_id',
                 'address.state_province_id', 'address.district_id', 'address.city_id',
-                'country.display_name as country_name', 'state.display_name as state_province_name',
-                'district.display_name as district_name', 'city.display_name as city_name']);
+                DB::raw('COALESCE(country.display_name, legacy_country.display_name) as country_name'),
+                DB::raw('COALESCE(state.display_name, legacy_state.display_name) as state_province_name'),
+                DB::raw('COALESCE(district.display_name, legacy_district.display_name) as district_name'),
+                DB::raw('COALESCE(city.display_name, legacy_city.display_name) as city_name')]);
         return $row === null ? null : (array) $row;
     }
 
@@ -140,7 +195,7 @@ final class GeographicMembershipService
     public function importLocations(array $items, string $actorId): array
     {
         $this->requireAdmin($actorId, 'configuration.policy.update');
-        $expectedParent = ['country' => null, 'state_province' => 'country', 'district' => ['state_province', 'country'], 'city' => 'district'];
+        $expectedParent = ['country' => null, 'state_province' => 'country', 'district' => 'state_province', 'city' => 'district'];
         $created = 0; $updated = 0; $references = []; $results = [];
         $this->db()->transaction(function () use ($items, $actorId, $expectedParent, &$created, &$updated, &$references, &$results): void {
             foreach ($items as $index => $item) {
@@ -162,8 +217,23 @@ final class GeographicMembershipService
                 $query = $this->db()->table('identity.geographic_locations')->where('level', $level)->where('code', $code);
                 $parentId === null ? $query->whereNull('parent_id') : $query->where('parent_id', $parentId);
                 $existing = $query->lockForUpdate()->first();
+                // Preserve IDs (and therefore address/membership references) when
+                // a trusted source moves an existing code under its corrected parent.
+                if ($existing === null) {
+                    $matches = $this->db()->table('identity.geographic_locations')
+                        ->where('level', $level)->where('code', $code)->lockForUpdate()->get();
+                    if ($matches->count() > 1) {
+                        throw ValidationException::withMessages(["locations.$index.code" => 'This code exists under multiple parents; resolve the duplicate before importing.']);
+                    }
+                    $existing = $matches->first();
+                }
                 if ($existing !== null) {
-                    $this->db()->table('identity.geographic_locations')->where('id', $existing->id)->update(['display_name' => $name, 'active' => true, 'updated_at' => now()]);
+                    $this->db()->table('identity.geographic_locations')->where('id', $existing->id)->update([
+                        'parent_id' => $parentId, 'display_name' => $name, 'location_type' => $item['location_type'] ?? null,
+                        'iso_alpha3' => isset($item['iso_alpha3']) ? strtoupper((string) $item['iso_alpha3']) : null,
+                        'active' => true, 'updated_at' => now(),
+                    ]);
+                    $this->syncTypedLocation((string) $existing->id);
                     $updated++;
                     if (! empty($item['ref'])) $references[(string) $item['ref']] = (string) $existing->id;
                     $results[] = ['ref' => $item['ref'] ?? null, 'id' => (string) $existing->id, 'parent_id' => $parentId, 'level' => $level, 'code' => $code, 'display_name' => $name];
@@ -185,6 +255,7 @@ final class GeographicMembershipService
                     $parentId === null ? $raceQuery->whereNull('parent_id') : $raceQuery->where('parent_id', $parentId);
                     $locationId = (string) $raceQuery->value('id');
                 }
+                $this->syncTypedLocation($locationId);
                 if (! empty($item['ref'])) $references[(string) $item['ref']] = $locationId;
                 $results[] = ['ref' => $item['ref'] ?? null, 'id' => $locationId, 'parent_id' => $parentId, 'level' => $level, 'code' => $code, 'display_name' => $name];
             }
@@ -193,21 +264,12 @@ final class GeographicMembershipService
     }
 
     /** @return array{country:object,state:object,district:object,city:object} */
-    public function assertHierarchy(string $countryId, ?string $stateId, ?string $districtId, string $cityId): array
+    public function assertHierarchy(string $countryId, string $stateId, string $districtId, string $cityId): array
     {
         $country = $this->location($countryId, 'country');
-        $city = $this->location($cityId, 'city');
-        $district = $this->db()->table('identity.geographic_locations')->where('id', $city->parent_id)->where('level','district')->where('active',true)->first();
-        if ($district === null) throw ValidationException::withMessages(['city_id' => 'The selected locality must belong to an active district.']);
-        if ($districtId !== null && $districtId !== '' && $district->id !== $districtId) throw ValidationException::withMessages(['district_id' => 'The selected district does not contain this locality.']);
-        $state = null;
-        if ($district->parent_id === $countryId) {
-            if ($stateId !== null && $stateId !== '') throw ValidationException::withMessages(['state_province_id' => 'This country has no state/province tier in the selected path.']);
-        } else {
-            $state = $this->location((string) $district->parent_id, 'state_province', $countryId);
-            if ($stateId !== null && $stateId !== '' && $state->id !== $stateId) throw ValidationException::withMessages(['state_province_id' => 'The selected state/province does not contain this district.']);
-        }
-        if ((string) ($state?->id ?? '') !== (string) ($stateId ?? '')) throw ValidationException::withMessages(['state_province_id' => 'The state/province selection does not match the locality hierarchy.']);
+        $state = $this->location($stateId, 'state_province', $countryId);
+        $district = $this->location($districtId, 'district', $stateId);
+        $city = $this->location($cityId, 'city', $districtId);
         return compact('country', 'state', 'district', 'city');
     }
 
@@ -215,8 +277,8 @@ final class GeographicMembershipService
     public function upsertAddress(string $userId, array $address, string $source, ?string $actorId): array
     {
         $hierarchy = $this->assertHierarchy(
-            (string) $address['country_id'], isset($address['state_province_id']) ? (string)$address['state_province_id'] : null,
-            isset($address['district_id']) ? (string)$address['district_id'] : null, (string) $address['city_id'],
+            (string) $address['country_id'], (string) $address['state_province_id'],
+            (string) $address['district_id'], (string) $address['city_id'],
         );
         $db = $this->db();
         return $db->transaction(function () use ($db, $userId, $address, $source, $actorId, $hierarchy): array {
@@ -224,7 +286,7 @@ final class GeographicMembershipService
             $id = $existing?->id ?? (string) Uuid::uuid7();
             $values = [
                 'line_1' => trim((string) ($address['line_1'] ?? $existing?->line_1 ?? '')),
-                'line_2' => isset($address['line_2']) ? trim((string) $address['line_2']) : null,
+                'line_2' => isset($address['line_2']) && trim((string) $address['line_2']) !== '' ? trim((string) $address['line_2']) : null,
                 'postal_code' => isset($address['postal_code']) && trim((string) $address['postal_code']) !== '' ? trim((string) $address['postal_code']) : null,
                 'country_id' => $hierarchy['country']->id,
                 'state_province_id' => $hierarchy['state']?->id,
@@ -234,11 +296,31 @@ final class GeographicMembershipService
                 'captured_by' => $actorId,
                 'updated_at' => now(),
             ];
-            if ($existing === null) $db->table('identity.user_addresses')->insert($values + ['id' => $id, 'user_id' => $userId, 'created_at' => now()]);
-            else $db->table('identity.user_addresses')->where('id', $id)->update($values);
-            $this->reviewMembershipsAfterAddressChange($userId, $existing?->city_id, $hierarchy['city']->id, $actorId);
-            $enrolled = $this->enrollForUser($userId, $hierarchy);
-            return ['id' => $id, 'country_code' => $hierarchy['country']->code, 'enrolled_memberships' => $enrolled];
+            $comparedFields = ['line_1', 'line_2', 'postal_code', 'country_id', 'state_province_id', 'district_id', 'city_id'];
+            $changed = $existing === null;
+            if ($existing !== null) {
+                foreach ($comparedFields as $field) {
+                    $oldValue = $existing->{$field} === null ? null : (string) $existing->{$field};
+                    if (in_array($field, ['line_2', 'postal_code'], true) && $oldValue !== null && trim($oldValue) === '') $oldValue = null;
+                    $newValue = $values[$field] === null ? null : (string) $values[$field];
+                    if ($oldValue !== $newValue) { $changed = true; break; }
+                }
+            }
+            if ($changed) {
+                if ($existing === null) $db->table('identity.user_addresses')->insert($values + ['id' => $id, 'user_id' => $userId, 'created_at' => now()]);
+                else $db->table('identity.user_addresses')->where('id', $id)->update($values);
+                $this->reviewMembershipsAfterAddressChange($userId, $existing?->city_id, $hierarchy['city']->id, $actorId);
+                $enrolled = $this->enrollForUser($userId, $hierarchy);
+            } else {
+                $enrolled = 0;
+            }
+            return [
+                'id' => $id,
+                'country_code' => $hierarchy['country']->code,
+                'enrolled_memberships' => $enrolled,
+                'changed' => $changed,
+                'message' => $changed ? 'Address changes saved.' : 'No address changes were found.',
+            ];
         });
     }
 
@@ -267,7 +349,7 @@ final class GeographicMembershipService
     }
 
     /** @return array<string,mixed> */
-    public function preview(string $organisationId, string $countryId, ?string $stateId, ?string $districtId, string $cityId, string $actorId): array
+    public function preview(string $organisationId, string $countryId, string $stateId, string $districtId, string $cityId, string $actorId): array
     {
         $this->requireAdmin($actorId, 'organisation.registry.request');
         $org = $this->db()->table('identity.organisations')->where('id', $organisationId)->first();
@@ -285,7 +367,7 @@ final class GeographicMembershipService
     }
 
     /** @return array<string,mixed> */
-    public function configureRule(string $organisationId, string $countryId, ?string $stateId, ?string $districtId, string $cityId, string $actorId): array
+    public function configureRule(string $organisationId, string $countryId, string $stateId, string $districtId, string $cityId, string $actorId): array
     {
         $this->requireAdmin($actorId, 'organisation.registry.request');
         $db = $this->db();
@@ -417,12 +499,51 @@ final class GeographicMembershipService
 
     private function location(string $id, string $level, ?string $parentId = null): object
     {
-        $query = $this->db()->table('identity.geographic_locations')->where('id', $id)->where('level', $level)->where('active', true);
+        $db = $this->db();
+        $typedTable = $this->typedLocationTable($level);
+        $query = $db->table($typedTable)->where('id', $id)->where('active', true);
         if ($level === 'country') $query->whereNull('parent_id');
         elseif ($parentId !== null) $query->where('parent_id', $parentId);
         $location = $query->first();
+        if ($location === null && ! $db->table($typedTable)->exists()) {
+            $legacy = $db->table('identity.geographic_locations')->where('id', $id)->where('level', $level)->where('active', true);
+            if ($level === 'country') $legacy->whereNull('parent_id');
+            elseif ($parentId !== null) $legacy->where('parent_id', $parentId);
+            $location = $legacy->first();
+        }
         if ($location === null) throw ValidationException::withMessages([$level => 'Select a valid location from the matching parent location.']);
         return $location;
+    }
+
+    private function typedLocationTable(string $level): string
+    {
+        return match ($level) {
+            'country' => 'identity.geographic_countries',
+            'state_province' => 'identity.geographic_states',
+            'district' => 'identity.geographic_districts',
+            'city' => 'identity.geographic_cities',
+            default => throw ValidationException::withMessages(['level' => 'Unsupported location level.']),
+        };
+    }
+
+    private function syncTypedLocation(string $locationId): void
+    {
+        $location = $this->db()->table('identity.geographic_locations')->where('id', $locationId)->first();
+        if ($location === null) return;
+        $table = $this->typedLocationTable((string) $location->level);
+        $this->db()->table($table)->updateOrInsert(
+            ['id' => $locationId],
+            [
+                'parent_id' => $location->parent_id,
+                'code' => $location->code,
+                'display_name' => $location->display_name,
+                'location_type' => $location->location_type ?? null,
+                'iso_alpha3' => $location->iso_alpha3 ?? null,
+                'active' => $location->active,
+                'created_at' => $location->created_at,
+                'updated_at' => $location->updated_at,
+            ],
+        );
     }
 
     private function requireAdmin(string $actorId, string $permission): void

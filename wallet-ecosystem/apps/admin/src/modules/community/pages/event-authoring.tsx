@@ -180,7 +180,7 @@ export function EventAuthoringPage() {
 
   useEffect(() => {
     if (!authenticatedClient) return;
-    void authenticatedClient.get<OrganisationOption[]>('/v1/identity/organisations?stage=active')
+    void authenticatedClient.get<OrganisationOption[]>('/v1/events/organisations')
       .then(response => setOrganisations(response.data))
       .catch(showError);
     void authenticatedClient.get<CurrencyOption[]>('/v1/multi-currency/currencies')
@@ -711,7 +711,7 @@ export function EventAuthoringPage() {
         </div>
         {organisationId && eventSearch.trim() !== '' && eventRows.length === 0 && <p role="status" className="mt-3 text-sm text-text-secondary">No events match your filters.</p>}
         {eventId && <Button className="mt-3" variant="secondary" onClick={loadDraft} disabled={busy || !hasPermission('events.event.read')}>Load selected event</Button>}
-        {organisations.length === 0 && <p className="mt-3 text-sm text-text-secondary">No active organisations are available to this account. Complete organisation approval and membership setup first, or refresh after signing in with an authorised account.</p>}
+        {organisations.length === 0 && <p className="mt-3 text-sm text-text-secondary">No active organisation is assigned to your account for event creation. Ask an organisation assignment administrator to grant you the event creation assignment, then refresh.</p>}
       </Card>
       {organisationId && sponsorPocEnabled && hasPermission('events.event.update') && <Card className="mb-4 p-4">
         <h2 className="mb-1 text-lg font-semibold">POC sponsors and branding</h2>

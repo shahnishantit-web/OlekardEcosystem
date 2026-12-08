@@ -34,6 +34,9 @@ Route::prefix('v1/admin-app')->middleware(['identity.auth', AddCorrelationIdHead
     Route::get('/users/{user_id}', [UserController::class, 'show'])
         ->middleware('identity.require-permission:adminapp.users.read');
 
+    Route::put('/users/{user_id}/profile', [UserController::class, 'updateCustomerProfile'])
+        ->middleware(['identity.require-permission:adminapp.users.write', RequireIdempotencyKey::class]);
+
     Route::patch('/users/{user_id}/status', [UserController::class, 'updateStatus'])
         ->middleware(['identity.require-permission:adminapp.users.write', RequireIdempotencyKey::class]);
 

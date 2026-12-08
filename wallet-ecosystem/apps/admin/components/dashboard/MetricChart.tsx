@@ -104,18 +104,39 @@ export function MetricChart({ period = '7' }: MetricChartProps) {
     try {
       const days = parseInt(period, 10);
       const createdAfter = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
-      const result = await searchAdminTransactions(authenticatedClient, {
-        per_page: 500,
-        created_after: createdAfter,
-      } as Parameters<typeof searchAdminTransactions>[1]);
-      setTransactions(result.data);
+      const loadPages = async (from?: string) => {
+        const rows: AdminTransaction[] = [];
+        let page = 1;
+        let lastPage = 1;
+        do {
+          const result = await searchAdminTransactions(authenticatedClient, {
+            page,
+            per_page: 100,
+            ...(from ? { from } : {}),
+          });
+          rows.push(...result.data);
+          lastPage = Math.max(1, result.meta.last_page);
+          page += 1;
+        } while (page <= lastPage);
+        return rows;
+      };
+
+      setTransactions(await loadPages(createdAfter));
     } catch (e: unknown) {
       // If the API doesn't support date filtering, fall back to all available data
       const msg = e instanceof Error ? e.message : String(e);
-      if (msg.includes('422') || msg.includes('invalid') || msg.includes('created_after')) {
+      if (msg.includes('422') || msg.includes('invalid') || msg.includes('from')) {
         try {
-          const result = await searchAdminTransactions(authenticatedClient, { per_page: 500 });
-          setTransactions(result.data);
+          const rows: AdminTransaction[] = [];
+          let page = 1;
+          let lastPage = 1;
+          do {
+            const result = await searchAdminTransactions(authenticatedClient, { page, per_page: 100 });
+            rows.push(...result.data);
+            lastPage = Math.max(1, result.meta.last_page);
+            page += 1;
+          } while (page <= lastPage);
+          setTransactions(rows);
           setPeriodUnavailable(true);
         } catch {
           setError(true);

@@ -19,6 +19,11 @@ final class EventAuthoringController extends Controller
         private readonly EventWorkflowService $workflow,
     ) {}
 
+    public function organisations(Request $request): JsonResponse
+    {
+        return response()->json(['data' => $this->drafts->authoringOrganisations($this->actor($request))]);
+    }
+
     public function store(Request $request, string $organisationId): JsonResponse
     {
         return response()->json(['data' => $this->drafts->create(

@@ -1801,7 +1801,7 @@ class _FuneralContributionPaymentSheetState
                         ? 'Processing'
                         : _attemptUnresolved
                             ? 'Waiting for payment'
-                            : 'Confirm & pay ${_formatAmount(widget.item.amountMinor, widget.item.currencyCode)}'),
+                            : 'Pay Now'),
                   )),
                 ]),
               ),

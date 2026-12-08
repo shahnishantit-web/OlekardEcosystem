@@ -71,7 +71,7 @@ export function PaymentReportsPage() {
   const queryParams: HistoryParams = {
     date_from: applied.dateFrom,
     date_to:   applied.dateTo,
-    per_page:  200,
+    per_page:  100,
     ...(applied.currency ? { currency: applied.currency } : {}),
   };
 
@@ -80,8 +80,14 @@ export function PaymentReportsPage() {
     enabled:  !!authenticatedClient,
     queryFn:  async () => {
       const client = new PaymentApiClient(authenticatedClient!);
-      const res = await client.getPaymentHistory(queryParams);
-      return (res.data as unknown as { data: PaymentIntentSummary[] }).data ?? [];
+      const firstPage = await client.getPaymentHistory({ ...queryParams, page: 1 });
+      const result = firstPage.data;
+      const intents = [...result.data];
+      for (let page = 2; page <= result.meta.last_page; page++) {
+        const nextPage = await client.getPaymentHistory({ ...queryParams, page });
+        intents.push(...nextPage.data.data);
+      }
+      return intents as PaymentIntentSummary[];
     },
   });
 

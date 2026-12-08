@@ -61,7 +61,7 @@ export function OrganisationMembershipsPage() {
 
   const loadLocations = useCallback(async (parentId?: string) => {
     if (!authenticatedClient) return [] as Location[];
-    const query = parentId ? `?parent_id=${encodeURIComponent(parentId)}` : '';
+    const query = parentId ? `?parent_id=${encodeURIComponent(parentId)}` : '?level=country';
     const response = await authenticatedClient.get<Location[]>(`/v1/identity/locations${query}`);
     return response.data;
   }, [authenticatedClient]);
@@ -104,7 +104,7 @@ export function OrganisationMembershipsPage() {
     const country = organisation?.country_id ?? '';
     setCountryId(country); setStateId(''); setDistrictId(''); setCityId(''); setStates([]); setDistricts([]); setCities([]);
     if (country) {
-      try { const children=await loadLocations(country); setStates(children.filter(location=>location.level==='state_province')); setDistricts(children.filter(location=>location.level==='district')); } catch (cause) { setError(readError(cause)); }
+      try { const children=await loadLocations(country); setStates(children.filter(location=>location.level==='state_province')); setDistricts([]); } catch (cause) { setError(readError(cause)); }
     }
     await loadMembershipRule(id);
   }
@@ -204,7 +204,7 @@ export function OrganisationMembershipsPage() {
           <select value={organisationId} onChange={event => void chooseOrganisation(event.target.value)} className="rounded border border-border px-3 py-2"><option value="">Select an active organisation</option>{organisations.map(org => <option key={org.id} value={org.id}>{org.display_name}</option>)}</select>
         </label>
         <label className="grid gap-1 text-sm">Country
-          <select value={countryId} onChange={async event => { const value = event.target.value; setCountryId(value); setStateId(''); setDistrictId(''); setCityId(''); setPreview(null); setDistricts([]); setCities([]); const children=value?await loadLocations(value):[];setStates(children.filter(location=>location.level==='state_province'));setDistricts(children.filter(location=>location.level==='district')); }} disabled={!organisationId} className="rounded border border-border px-3 py-2"><option value="">Select country</option>{countries.map(location => <option key={location.id} value={location.id}>{location.display_name}</option>)}</select>
+          <select value={countryId} onChange={async event => { const value = event.target.value; setCountryId(value); setStateId(''); setDistrictId(''); setCityId(''); setPreview(null); setDistricts([]); setCities([]); const children=value?await loadLocations(value):[];setStates(children.filter(location=>location.level==='state_province')); }} disabled={!organisationId} className="rounded border border-border px-3 py-2"><option value="">Select country</option>{countries.map(location => <option key={location.id} value={location.id}>{location.display_name}</option>)}</select>
         </label>
         {states.length>0&&<label className="grid gap-1 text-sm">State / Province
           <select value={stateId} onChange={async event => { const value = event.target.value; setStateId(value); setDistrictId(''); setCityId(''); setPreview(null); setCities([]); setDistricts(value ? (await loadLocations(value)).filter(location=>location.level==='district') : []); }} disabled={!countryId} className="rounded border border-border px-3 py-2"><option value="">Select state / province</option>{states.map(location => <option key={location.id} value={location.id}>{location.display_name}</option>)}</select>

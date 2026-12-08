@@ -1614,9 +1614,7 @@ class _FuneralContributionPaymentSheetState
                             height: 18,
                             child: CircularProgressIndicator(strokeWidth: 2))
                         : const Icon(Icons.lock_outline),
-                    label: Text(_busy
-                        ? 'Processing'
-                        : 'Confirm & pay ${_formatAmount(widget.item.amountMinor, widget.item.currencyCode)}'),
+                    label: Text(_busy ? 'Processing' : 'Pay Now'),
                   )),
                 ]),
               ),

@@ -89,8 +89,8 @@ final class OrganisationRegistryController extends Controller
     public function previewMembershipRule(Request $request, string $id): JsonResponse
     {
         $data = $request->validate([
-            'country_id' => ['required', 'uuid'], 'state_province_id' => ['nullable', 'uuid'],
-            'district_id' => ['nullable', 'uuid'], 'city_id' => ['required', 'uuid'],
+            'country_id' => ['required', 'uuid'], 'district_id' => ['required', 'uuid'],
+            'state_province_id' => ['required', 'uuid'], 'city_id' => ['required', 'uuid'],
         ]);
         return response()->json(['data' => $this->geography->preview(
             $id, $data['country_id'], $data['state_province_id'], $data['district_id'], $data['city_id'], $this->actor($request),
@@ -100,8 +100,8 @@ final class OrganisationRegistryController extends Controller
     public function configureMembershipRule(Request $request, string $id): JsonResponse
     {
         $data = $request->validate([
-            'country_id' => ['required', 'uuid'], 'state_province_id' => ['nullable', 'uuid'],
-            'district_id' => ['nullable', 'uuid'], 'city_id' => ['required', 'uuid'],
+            'country_id' => ['required', 'uuid'], 'district_id' => ['required', 'uuid'],
+            'state_province_id' => ['required', 'uuid'], 'city_id' => ['required', 'uuid'],
         ]);
         return response()->json(['data' => $this->geography->configureRule(
             $id, $data['country_id'], $data['state_province_id'], $data['district_id'], $data['city_id'], $this->actor($request),
@@ -113,12 +113,20 @@ final class OrganisationRegistryController extends Controller
         $actor = $this->actor($request);
         abort_unless(app(\App\Modules\Identity\Domain\Contracts\IdentityModuleContract::class)->hasPermission($actor, 'organisation.registry.read'), 403);
         $rule = \Illuminate\Support\Facades\DB::connection('identity')->table('identity.organisation_membership_rules as rule')
-            ->join('identity.geographic_locations as country', 'country.id', '=', 'rule.country_id')
-            ->leftJoin('identity.geographic_locations as state', 'state.id', '=', 'rule.state_province_id')
-            ->join('identity.geographic_locations as district', 'district.id', '=', 'rule.district_id')
-            ->join('identity.geographic_locations as city', 'city.id', '=', 'rule.city_id')
+            ->leftJoin('identity.geographic_countries as country', 'country.id', '=', 'rule.country_id')
+            ->leftJoin('identity.geographic_states as state', 'state.id', '=', 'rule.state_province_id')
+            ->leftJoin('identity.geographic_districts as district', 'district.id', '=', 'rule.district_id')
+            ->leftJoin('identity.geographic_cities as city', 'city.id', '=', 'rule.city_id')
+            ->leftJoin('identity.geographic_locations as legacy_country', 'legacy_country.id', '=', 'rule.country_id')
+            ->leftJoin('identity.geographic_locations as legacy_state', 'legacy_state.id', '=', 'rule.state_province_id')
+            ->leftJoin('identity.geographic_locations as legacy_district', 'legacy_district.id', '=', 'rule.district_id')
+            ->leftJoin('identity.geographic_locations as legacy_city', 'legacy_city.id', '=', 'rule.city_id')
             ->where('rule.organisation_id', $id)
-            ->first(['rule.*', 'country.display_name as country_name', 'state.display_name as state_province_name', 'district.display_name as district_name', 'city.display_name as city_name']);
+            ->first(['rule.*',
+                \Illuminate\Support\Facades\DB::raw('COALESCE(country.display_name, legacy_country.display_name) as country_name'),
+                \Illuminate\Support\Facades\DB::raw('COALESCE(state.display_name, legacy_state.display_name) as state_province_name'),
+                \Illuminate\Support\Facades\DB::raw('COALESCE(district.display_name, legacy_district.display_name) as district_name'),
+                \Illuminate\Support\Facades\DB::raw('COALESCE(city.display_name, legacy_city.display_name) as city_name')]);
         return response()->json(['data' => $rule]);
     }
 

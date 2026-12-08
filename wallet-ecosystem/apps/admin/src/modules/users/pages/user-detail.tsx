@@ -14,7 +14,7 @@ import { Loading } from '@/components/ui/Loading';
 import { ErrorState } from '@/components/ui/ErrorState';
 import { useAuth } from '@/lib/auth/context';
 import { AdminAppClient } from '@/lib/api/admin-app-client';
-import type { AdminUser, AdminWallet, AdminTransaction, AdminRole } from '@/lib/api/admin-app-client';
+import type { AdminUser, AdminUserAddress, AdminWallet, AdminTransaction, AdminRole } from '@/lib/api/admin-app-client';
 import { generateIdempotencyKey } from '@/lib/utils/idempotency';
 
 interface Props {
@@ -26,6 +26,18 @@ interface ActionDialog {
   action: 'suspend' | 'reactivate';
   reason: string;
 }
+
+interface LocationOption {
+  id: string;
+  display_name: string;
+  level: 'country' | 'state_province' | 'district' | 'city';
+}
+
+const emptyAddress: AdminUserAddress = {
+  line_1: '', line_2: '', postal_code: '', country_id: '', state_province_id: '',
+  district_id: '', city_id: '', country_name: null, state_province_name: null,
+  district_name: null, city_name: null,
+};
 
 function statusVariant(status: string): 'success' | 'error' | 'warning' | 'neutral' {
   if (status === 'active')    return 'success';
@@ -39,7 +51,7 @@ function formatMinorUnits(amount: number, currency: string): string {
 }
 
 export function UserDetailPage({ userId }: Props) {
-  const { authenticatedClient } = useAuth();
+  const { authenticatedClient, hasPermission } = useAuth();
   const router = useRouter();
 
   const [user, setUser]             = useState<AdminUser | null>(null);
@@ -56,6 +68,17 @@ export function UserDetailPage({ userId }: Props) {
   const [rolesLoading, setRolesLoading] = useState(false);
   const [roleDialog, setRoleDialog] = useState<{ open: boolean; selectedRoleId: string }>({ open: false, selectedRoleId: '' });
   const [roleActionLoading, setRoleActionLoading] = useState(false);
+  const [editingDetails, setEditingDetails] = useState(false);
+  const [detailsSaving, setDetailsSaving] = useState(false);
+  const [detailsError, setDetailsError] = useState<string | null>(null);
+  const [firstName, setFirstName] = useState('');
+  const [lastName, setLastName] = useState('');
+  const [address, setAddress] = useState<AdminUserAddress>(emptyAddress);
+  const [countries, setCountries] = useState<LocationOption[]>([]);
+  const [states, setStates] = useState<LocationOption[]>([]);
+  const [districts, setDistricts] = useState<LocationOption[]>([]);
+  const [cities, setCities] = useState<LocationOption[]>([]);
+  const canManageCustomer = hasPermission('adminapp.users.write');
 
   const fetchUser = useCallback(async () => {
     if (!authenticatedClient) return;
@@ -65,12 +88,43 @@ export function UserDetailPage({ userId }: Props) {
       const client = new AdminAppClient(authenticatedClient);
       const res = await client.getUser(userId);
       setUser(res.data);
+      setFirstName(res.data.first_name ?? '');
+      setLastName(res.data.last_name ?? '');
+      setAddress(res.data.address ? { ...emptyAddress, ...res.data.address } : { ...emptyAddress });
     } catch {
       setError('Failed to load user.');
     } finally {
       setLoading(false);
     }
   }, [authenticatedClient, userId]);
+
+  useEffect(() => {
+    if (!authenticatedClient) return;
+    void authenticatedClient.get<LocationOption[]>('/v1/identity/locations?level=country')
+      .then(response => setCountries(response.data.filter(row => row.level === 'country')))
+      .catch(() => setCountries([]));
+  }, [authenticatedClient]);
+
+  useEffect(() => {
+    if (!authenticatedClient || !address.country_id) { setStates([]); return; }
+    void authenticatedClient.get<LocationOption[]>(`/v1/identity/locations?parent_id=${encodeURIComponent(address.country_id)}`)
+      .then(response => setStates(response.data.filter(row => row.level === 'state_province')))
+      .catch(() => setStates([]));
+  }, [authenticatedClient, address.country_id]);
+
+  useEffect(() => {
+    if (!authenticatedClient || !address.state_province_id) { setDistricts([]); return; }
+    void authenticatedClient.get<LocationOption[]>(`/v1/identity/locations?parent_id=${encodeURIComponent(address.state_province_id)}`)
+      .then(response => setDistricts(response.data.filter(row => row.level === 'district')))
+      .catch(() => setDistricts([]));
+  }, [authenticatedClient, address.state_province_id]);
+
+  useEffect(() => {
+    if (!authenticatedClient || !address.district_id) { setCities([]); return; }
+    void authenticatedClient.get<LocationOption[]>(`/v1/identity/locations?parent_id=${encodeURIComponent(address.district_id)}`)
+      .then(response => setCities(response.data.filter(row => row.level === 'city')))
+      .catch(() => setCities([]));
+  }, [authenticatedClient, address.district_id]);
 
   const fetchWallets = useCallback(async () => {
     if (!authenticatedClient) return;
@@ -167,6 +221,39 @@ export function UserDetailPage({ userId }: Props) {
     }
   };
 
+  const handleSaveCustomerDetails = async () => {
+    if (!authenticatedClient || !canManageCustomer) return;
+    if (!firstName.trim() || !lastName.trim() || !address.line_1?.trim()
+      || !address.country_id || !address.state_province_id || !address.district_id || !address.city_id) {
+      setDetailsError('Enter the customer name and complete address hierarchy before saving.');
+      return;
+    }
+    setDetailsSaving(true);
+    setDetailsError(null);
+    try {
+      const response = await new AdminAppClient(authenticatedClient).updateCustomerProfile(userId, {
+        first_name: firstName.trim(),
+        last_name: lastName.trim(),
+        address: {
+          line_1: address.line_1.trim(),
+          line_2: address.line_2?.trim() || null,
+          postal_code: address.postal_code?.trim() || null,
+          country_id: address.country_id,
+          state_province_id: address.state_province_id,
+          district_id: address.district_id,
+          city_id: address.city_id,
+        },
+      });
+      setSuccessMsg(`${response.data.profile_message} ${response.data.address.message}`);
+      setEditingDetails(false);
+      await fetchUser();
+    } catch (e) {
+      setDetailsError(e instanceof Error ? e.message : 'Failed to update customer details.');
+    } finally {
+      setDetailsSaving(false);
+    }
+  };
+
   return (
     <PageContainer>
       <PageHeader
@@ -213,6 +300,14 @@ export function UserDetailPage({ userId }: Props) {
 
             <dl className="grid grid-cols-2 gap-4">
               <div>
+                <dt className="text-xs font-semibold uppercase text-text-secondary">First name</dt>
+                <dd className="mt-1 text-sm text-text-primary">{user.first_name || '—'}</dd>
+              </div>
+              <div>
+                <dt className="text-xs font-semibold uppercase text-text-secondary">Last name</dt>
+                <dd className="mt-1 text-sm text-text-primary">{user.last_name || '—'}</dd>
+              </div>
+              <div>
                 <dt className="text-xs font-semibold uppercase text-text-secondary">Phone</dt>
                 <dd className="mt-1 text-sm text-text-primary">{user.phone_number || '—'}</dd>
               </div>
@@ -229,6 +324,76 @@ export function UserDetailPage({ userId }: Props) {
                 <dd className="mt-1 text-sm text-text-primary">{new Date(user.created_at).toLocaleDateString()}</dd>
               </div>
             </dl>
+
+            <section className="mt-6 border-t border-ok-border pt-5" aria-label="Customer address">
+              <div className="mb-3 flex items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-semibold text-text-primary">Address</h3>
+                  {!editingDetails && user.address && <p className="mt-1 text-sm text-text-secondary">
+                    {[user.address.line_1, user.address.line_2, user.address.city_name, user.address.district_name, user.address.state_province_name, user.address.country_name, user.address.postal_code].filter(Boolean).join(', ')}
+                  </p>}
+                  {!editingDetails && !user.address && <p className="mt-1 text-sm text-text-secondary">No address has been recorded.</p>}
+                </div>
+                {canManageCustomer && !editingDetails && <Button variant="secondary" size="sm" onClick={() => { setDetailsError(null); setEditingDetails(true); }}>
+                  Edit Customer Details
+                </Button>}
+              </div>
+
+              {editingDetails && <div className="space-y-4 rounded border border-ok-border p-4">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <label className="text-sm font-medium text-text-secondary">First name
+                    <input value={firstName} onChange={e => setFirstName(e.target.value)} maxLength={100} className="mt-1 w-full rounded border border-ok-border px-3 py-2 text-sm text-text-primary" />
+                  </label>
+                  <label className="text-sm font-medium text-text-secondary">Last name
+                    <input value={lastName} onChange={e => setLastName(e.target.value)} maxLength={100} className="mt-1 w-full rounded border border-ok-border px-3 py-2 text-sm text-text-primary" />
+                  </label>
+                  <label className="text-sm font-medium text-text-secondary sm:col-span-2">Address line
+                    <input value={address.line_1 ?? ''} onChange={e => setAddress(current => ({ ...current, line_1: e.target.value }))} maxLength={255} className="mt-1 w-full rounded border border-ok-border px-3 py-2 text-sm text-text-primary" />
+                  </label>
+                  <label className="text-sm font-medium text-text-secondary sm:col-span-2">Address line 2
+                    <input value={address.line_2 ?? ''} onChange={e => setAddress(current => ({ ...current, line_2: e.target.value }))} maxLength={255} className="mt-1 w-full rounded border border-ok-border px-3 py-2 text-sm text-text-primary" />
+                  </label>
+                  <label className="text-sm font-medium text-text-secondary">Country
+                    <select value={address.country_id} onChange={e => setAddress(current => ({ ...current, country_id: e.target.value, state_province_id: '', district_id: '', city_id: '' }))} className="mt-1 w-full rounded border border-ok-border px-3 py-2 text-sm text-text-primary">
+                      <option value="">Select country</option>
+                      {address.country_id && !countries.some(row => row.id === address.country_id) && <option value={address.country_id}>{address.country_name ?? 'Current country'}</option>}
+                      {countries.map(row => <option key={row.id} value={row.id}>{row.display_name}</option>)}
+                    </select>
+                  </label>
+                  <label className="text-sm font-medium text-text-secondary">State / Province
+                    <select value={address.state_province_id} onChange={e => setAddress(current => ({ ...current, state_province_id: e.target.value, district_id: '', city_id: '' }))} disabled={!address.country_id} className="mt-1 w-full rounded border border-ok-border px-3 py-2 text-sm text-text-primary disabled:opacity-60">
+                      <option value="">Select state / province</option>
+                      {address.state_province_id && !states.some(row => row.id === address.state_province_id) && <option value={address.state_province_id}>{address.state_province_name ?? 'Current state / province'}</option>}
+                      {states.map(row => <option key={row.id} value={row.id}>{row.display_name}</option>)}
+                    </select>
+                  </label>
+                  <label className="text-sm font-medium text-text-secondary">District
+                    <select value={address.district_id} onChange={e => setAddress(current => ({ ...current, district_id: e.target.value, city_id: '' }))} disabled={!address.state_province_id} className="mt-1 w-full rounded border border-ok-border px-3 py-2 text-sm text-text-primary disabled:opacity-60">
+                      <option value="">Select district</option>
+                      {address.district_id && !districts.some(row => row.id === address.district_id) && <option value={address.district_id}>{address.district_name ?? 'Current district'}</option>}
+                      {districts.map(row => <option key={row.id} value={row.id}>{row.display_name}</option>)}
+                    </select>
+                  </label>
+                  <label className="text-sm font-medium text-text-secondary">City / Locality
+                    <select value={address.city_id} onChange={e => setAddress(current => ({ ...current, city_id: e.target.value }))} disabled={!address.district_id} className="mt-1 w-full rounded border border-ok-border px-3 py-2 text-sm text-text-primary disabled:opacity-60">
+                      <option value="">Select city / locality</option>
+                      {address.city_id && !cities.some(row => row.id === address.city_id) && <option value={address.city_id}>{address.city_name ?? 'Current city / locality'}</option>}
+                      {cities.map(row => <option key={row.id} value={row.id}>{row.display_name}</option>)}
+                    </select>
+                  </label>
+                  <label className="text-sm font-medium text-text-secondary">Postal code
+                    <input value={address.postal_code ?? ''} onChange={e => setAddress(current => ({ ...current, postal_code: e.target.value }))} maxLength={32} className="mt-1 w-full rounded border border-ok-border px-3 py-2 text-sm text-text-primary" />
+                  </label>
+                </div>
+                {detailsError && <p role="alert" className="text-sm text-red-700">{detailsError}</p>}
+                <div className="flex justify-end gap-2">
+                  <Button variant="secondary" onClick={() => { setEditingDetails(false); setDetailsError(null); setFirstName(user.first_name ?? ''); setLastName(user.last_name ?? ''); setAddress(user.address ? { ...emptyAddress, ...user.address } : { ...emptyAddress }); }} disabled={detailsSaving}>Cancel</Button>
+                  <Button variant="primary" onClick={() => void handleSaveCustomerDetails()} disabled={detailsSaving}>
+                    {detailsSaving ? 'Saving…' : 'Save Customer Details'}
+                  </Button>
+                </div>
+              </div>}
+            </section>
 
             {/* Action buttons */}
             <div className="flex gap-3 mt-6">

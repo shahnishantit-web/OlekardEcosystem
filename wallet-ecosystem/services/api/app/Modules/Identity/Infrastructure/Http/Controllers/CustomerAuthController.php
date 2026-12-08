@@ -77,22 +77,19 @@ final class CustomerAuthController extends Controller
             'address.line_1' => ['nullable', 'string', 'max:255'],
             'address.line_2' => ['nullable', 'string', 'max:255'],
             'address.postal_code' => ['nullable', 'string', 'max:32'],
-            // Some country hierarchies (including Botswana) go directly from
-            // country to district. State/province is therefore optional; the
-            // canonical hierarchy check below validates whether it is required.
             'address.country_id' => ['nullable', 'uuid', 'required_with:address.city_id'],
-            'address.state_province_id' => ['nullable', 'uuid'],
             'address.district_id' => ['nullable', 'uuid', 'required_with:address.city_id'],
+            'address.state_province_id' => ['nullable', 'uuid', 'required_with:address.city_id'],
             'address.city_id' => ['nullable', 'uuid', 'required_with:address.country_id,address.district_id,address.state_province_id'],
             'address.country_code' => ['nullable', 'string', 'size:2'],
         ]);
         $address = (array) $request->input('address', []);
-        if (isset($address['country_id'], $address['district_id'], $address['city_id'])) {
+        if (isset($address['country_id'], $address['district_id'], $address['state_province_id'], $address['city_id'])) {
             if (empty($address['line_1'])) {
                 throw \Illuminate\Validation\ValidationException::withMessages(['address.line_1' => 'Address line is required when selecting a city.']);
             }
             app(\App\Modules\Identity\Application\Services\GeographicMembershipService::class)->assertHierarchy(
-                $address['country_id'], $address['state_province_id'] ?? null, $address['district_id'], $address['city_id'],
+                $address['country_id'], $address['state_province_id'], $address['district_id'], $address['city_id'],
             );
         }
         $idempotencyKey = $request->header('X-Idempotency-Key', '');
@@ -153,7 +150,7 @@ final class CustomerAuthController extends Controller
                     ->whereNull('onboarding_channel')->update(['onboarding_channel' => 'customer_app', 'updated_at' => now()]);
             }
 
-            if (isset($address['country_id'], $address['district_id'], $address['city_id'])) {
+            if (isset($address['country_id'], $address['district_id'], $address['state_province_id'], $address['city_id'])) {
                 app(\App\Modules\Identity\Application\Services\GeographicMembershipService::class)->upsertAddress(
                     (string) $challenge->user_id, $address, 'customer_self_service', (string) $challenge->user_id,
                 );

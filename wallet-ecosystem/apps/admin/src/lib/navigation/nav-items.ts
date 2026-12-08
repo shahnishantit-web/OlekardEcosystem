@@ -158,7 +158,6 @@ export const NAV_SECTIONS: NavSection[] = [
         kind: 'group', label: 'Organisations', icon: Building2, items: [
           { href: '/organisations/onboarding', label: 'Organisation Onboarding', icon: Building2, requiredPermissions: ['organisation.registry.read', 'organisation.registry.request', 'organisation.registry.review', 'organisation.registry.approve', 'organisation.registry.revoke'] },
           { href: '/organisations/memberships', label: 'Organisation Memberships', icon: Users, requiredPermissions: ['organisation.registry.read', 'organisation.registry.request', 'organisation.registry.review', 'organisation.registry.approve', 'organisation.registry.revoke'] },
-          { href: '/identity/locations', label: 'Location Catalogue', icon: MapPin, requiredPermissions: ['configuration.policy.view', 'configuration.policy.update'] },
         ],
       },
       {
@@ -169,6 +168,15 @@ export const NAV_SECTIONS: NavSection[] = [
       },
       { href: '/community/funeral-assistance', label: 'Funeral Assistance', icon: Users, requiredPermissions: ['community.funeral.manage', 'community.funeral.review', 'community.funeral.household.read', 'community.funeral.report'] },
       { href: '/support/cases', label: 'Support Cases', icon: Inbox, requiredPermission: 'support.investigate' },
+    ],
+  },
+  {
+    title: 'Locations & Geography',
+    items: [
+      { href: '/identity/countries', label: 'Countries', icon: Globe, requiredPermission: 'configuration.policy.view' },
+      { href: '/identity/states', label: 'States', icon: MapPin, requiredPermission: 'configuration.policy.view' },
+        { href: '/identity/districts', label: 'Districts', icon: MapPin, requiredPermission: 'configuration.policy.view' },
+      { href: '/identity/cities', label: 'Cities / Locations', icon: MapPin, requiredPermission: 'configuration.policy.view' },
     ],
   },
   {

@@ -22,6 +22,7 @@ Route::prefix('v1/events')->middleware(['identity.auth'])->group(static function
     Route::get('customer/invitations', [CustomerEventCatalogueController::class, 'invitations']);
     Route::get('sponsor-reports', [EventSponsorController::class, 'assignedReports']);
     Route::get('my-gate-assignments', [EventAdmissionController::class, 'myGateAssignments']);
+    Route::get('organisations', [EventAuthoringController::class, 'organisations']);
     Route::get('organisations/{organisationId}/drafts', [EventAuthoringController::class, 'index']);
     Route::get('organisations/{organisationId}/members', [EventAssignmentController::class, 'organisationMembers']);
     Route::get('organisations/{organisationId}/sponsors', [EventSponsorController::class, 'index']);

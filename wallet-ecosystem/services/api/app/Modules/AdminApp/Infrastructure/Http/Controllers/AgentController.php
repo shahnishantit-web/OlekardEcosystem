@@ -53,7 +53,7 @@ final class AgentController
             'address.line_2' => ['nullable', 'string', 'max:255'],
             'address.postal_code' => ['nullable', 'string', 'max:32'],
             'address.country_id' => ['required', 'uuid'],
-            'address.state_province_id' => ['nullable', 'uuid'],
+            'address.state_province_id' => ['required', 'uuid'],
             'address.district_id' => ['required', 'uuid'],
             'address.city_id' => ['required', 'uuid'],
         ]);

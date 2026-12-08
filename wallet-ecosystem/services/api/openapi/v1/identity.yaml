@@ -1834,7 +1834,7 @@ paths:
     get:
       operationId: listGeographicLocations
       summary: List countries or child locations
-      description: Returns active country rows when parent_id is omitted, otherwise the active children of the supplied canonical parent ID.
+      description: Returns active countries for level=country (or when both parameters are omitted). With parent_id, returns the next active hierarchy tier for that parent: states/provinces when configured, otherwise districts, districts beneath a state/province, or cities/locations beneath a district. A level filter can narrow the returned tier.
       security: []
       tags: [Registration]
       parameters:
@@ -1842,6 +1842,10 @@ paths:
           in: query
           required: false
           schema: { type: string, format: uuid }
+        - name: level
+          in: query
+          required: false
+          schema: { type: string, enum: [country, state_province, district, city] }
       responses:
         "200":
           description: Location rows with stable IDs and parent references
@@ -1870,6 +1874,42 @@ paths:
         "422":
           description: Invalid or mismatched location hierarchy
 
+  /admin/identity/locations:
+    get:
+      operationId: listAdminGeographicLocations
+      summary: List the admin location catalogue
+      parameters:
+        - name: parent_id
+          in: query
+          required: false
+          schema: { type: string, format: uuid }
+        - name: search
+          in: query
+          required: false
+          schema: { type: string, maxLength: 120 }
+        - name: level
+          in: query
+          required: false
+          schema: { type: string, enum: [country, state_province, district, city] }
+        - name: include_inactive
+          in: query
+          required: false
+          schema: { type: boolean, default: true }
+        - name: all
+          in: query
+          required: false
+          schema: { type: boolean, default: false }
+        - name: page
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, default: 1 }
+        - name: per_page
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 100, default: 100 }
+      responses:
+        "200":
+          description: Location rows and pagination metadata
   /admin/identity/locations/import:
     post:
       operationId: importApprovedGeography

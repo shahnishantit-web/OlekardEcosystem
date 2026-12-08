@@ -145,8 +145,17 @@ final class KycController
                 $personal->city_id ?? null,
             ]));
             if ($locationIds !== []) {
-                $locationNames = DB::connection('identity')->table('identity.geographic_locations')
-                    ->whereIn('id', $locationIds)->pluck('display_name', 'id')->all();
+                $identityDb = DB::connection('identity');
+                foreach ([
+                    'identity.geographic_countries', 'identity.geographic_states',
+                    'identity.geographic_districts', 'identity.geographic_cities',
+                ] as $table) {
+                    $locationNames += $identityDb->table($table)->whereIn('id', $locationIds)->pluck('display_name', 'id')->all();
+                }
+                $missingIds = array_values(array_diff($locationIds, array_keys($locationNames)));
+                if ($missingIds !== []) {
+                    $locationNames += $identityDb->table('identity.geographic_locations')->whereIn('id', $missingIds)->pluck('display_name', 'id')->all();
+                }
             }
         }
 

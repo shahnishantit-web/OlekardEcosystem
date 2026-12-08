@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:wallet_customer/core/api/feature_read_cache.dart';
 
 class GeographicAddressFields extends StatefulWidget {
   const GeographicAddressFields(
@@ -32,24 +33,22 @@ class GeographicAddressFieldsState extends State<GeographicAddressFields> {
         : 'District';
   }
 
-  Map<String, dynamic>? get address => _country == null ||
-          (_states.isNotEmpty && _state == null) ||
-          _district == null ||
-          _city == null
-      ? null
-      : {
-          'line_1': _line1.text.trim(),
-          'line_2': _line2.text.trim(),
-          'postal_code': _postal.text.trim(),
-          'country_id': _country,
-          'state_province_id': _state,
-          'district_id': _district,
-          'city_id': _city
-        };
+  Map<String, dynamic>? get address =>
+      _country == null || _state == null || _district == null || _city == null
+          ? null
+          : {
+              'line_1': _line1.text.trim(),
+              'line_2': _line2.text.trim(),
+              'postal_code': _postal.text.trim(),
+              'country_id': _country,
+              'state_province_id': _state,
+              'district_id': _district,
+              'city_id': _city
+            };
   bool validate() =>
       _line1.text.trim().isNotEmpty &&
       _country != null &&
-      (_states.isEmpty || _state != null) &&
+      _state != null &&
       _district != null &&
       _city != null;
 
@@ -80,26 +79,27 @@ class GeographicAddressFieldsState extends State<GeographicAddressFields> {
   Future<void> _initialize() async {
     try {
       final initial = widget.initialAddress;
+      // Refresh the in-memory catalogue after admin imports or edits, then
+      // let the cache store the current API response for subsequent lookups.
+      FeatureReadCache.instance.invalidateTag('locations');
       final items = await _load(null);
       var states = <Map<String, dynamic>>[];
       var districts = <Map<String, dynamic>>[];
       var cities = <Map<String, dynamic>>[];
       if (initial != null && initial['country_id'] != null) {
-        final children = await _load(initial['country_id'].toString());
-        states = children
+        states = (await _load(initial['country_id'].toString()))
             .where((item) => item['level'] == 'state_province')
             .toList();
-        districts = initial['state_province_id'] != null
-            ? (await _load(initial['state_province_id'].toString()))
-                .where((item) => item['level'] == 'district')
-                .toList()
-            : children.where((item) => item['level'] == 'district').toList();
+        if (initial['state_province_id'] != null)
+          districts = (await _load(initial['state_province_id'].toString()))
+              .where((item) => item['level'] == 'district')
+              .toList();
         if (initial['district_id'] != null)
           cities = (await _load(initial['district_id'].toString()))
               .where((item) => item['level'] == 'city')
               .toList();
       }
-      if (mounted)
+      if (mounted) {
         setState(() {
           _countries = items;
           _states = states;
@@ -114,23 +114,27 @@ class GeographicAddressFieldsState extends State<GeographicAddressFields> {
           _postal.text = initial?['postal_code']?.toString() ?? '';
           _loading = false;
         });
+      }
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         setState(() {
           _loadError =
               'Location options are unavailable. Retry when you are online.';
           _loading = false;
         });
+      }
     }
   }
 
   Future<List<Map<String, dynamic>>> _load(String? parent) async {
-    final response = await widget.dio.get('/v1/identity/locations',
-        queryParameters: parent == null ? null : {'parent_id': parent});
-    final rows = response.data is Map
-        ? (response.data['data'] as List? ?? const [])
-        : const [];
-    return rows
+    final response = await widget.dio.get(
+      '/v1/identity/locations',
+      queryParameters:
+          parent == null ? const {'level': 'country'} : {'parent_id': parent},
+    );
+    final rows = response.data is Map ? response.data['data'] : const [];
+    final list = rows is List ? rows : const <dynamic>[];
+    return list
         .whereType<Map>()
         .map((item) => Map<String, dynamic>.from(item))
         .toList();
@@ -163,19 +167,20 @@ class GeographicAddressFieldsState extends State<GeographicAddressFields> {
         if (level == 'country') {
           _states =
               items.where((item) => item['level'] == 'state_province').toList();
+        }
+        if (level == 'state') {
           _districts =
               items.where((item) => item['level'] == 'district').toList();
         }
-        if (level == 'state')
-          _districts =
-              items.where((item) => item['level'] == 'district').toList();
-        if (level == 'district')
+        if (level == 'district') {
           _cities = items.where((item) => item['level'] == 'city').toList();
+        }
       });
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         setState(() => _loadError =
             'Could not load the next location level. Check your connection and retry.');
+      }
     }
   }
 
@@ -201,14 +206,12 @@ class GeographicAddressFieldsState extends State<GeographicAddressFields> {
         _dropdown('Country', _countries, _country, (v) => _select('country', v),
             enabled: !_loading),
         const SizedBox(height: 12),
-        if (_states.isNotEmpty)
-          _dropdown(
-              'State / Province', _states, _state, (v) => _select('state', v),
-              enabled: _country != null),
-        if (_states.isNotEmpty) const SizedBox(height: 12),
+        _dropdown('State', _states, _state, (v) => _select('state', v),
+            enabled: _country != null),
+        const SizedBox(height: 12),
         _dropdown(_districtLabel, _districts, _district,
             (v) => _select('district', v),
-            enabled: _country != null && (_states.isEmpty || _state != null)),
+            enabled: _state != null),
         const SizedBox(height: 12),
         _dropdown('City / Town / Village / Locality', _cities, _city,
             (v) => _select('city', v),
@@ -224,7 +227,18 @@ class GeographicAddressFieldsState extends State<GeographicAddressFields> {
         if (_loadError != null)
           Padding(
               padding: const EdgeInsets.only(top: 8),
-              child: Text(_loadError!,
+              child: Row(children: [
+                Expanded(
+                    child: Text(_loadError!,
+                        style: TextStyle(
+                            color: Theme.of(context).colorScheme.error))),
+                TextButton(onPressed: _initialize, child: const Text('Retry')),
+              ])),
+        if (!_loading && _loadError == null && _countries.isEmpty)
+          Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                  'Country options are not configured yet. Please try again later.',
                   style:
                       TextStyle(color: Theme.of(context).colorScheme.error))),
       ]);
@@ -233,8 +247,14 @@ class GeographicAddressFieldsState extends State<GeographicAddressFields> {
           ValueChanged<String?> onChanged,
           {required bool enabled}) =>
       DropdownButtonFormField<String>(
-        value: rows.any((row) => row['id'] == value) ? value : null,
-        decoration: InputDecoration(labelText: label),
+        initialValue: rows.any((row) => row['id'] == value) ? value : null,
+        decoration: InputDecoration(
+          labelText: label,
+          hintText: rows.isEmpty ? 'No options available' : 'Select $label',
+          helperText: enabled && !_loading && rows.isEmpty
+              ? 'No locations are configured for this selection yet.'
+              : null,
+        ),
         items: rows
             .map((row) => DropdownMenuItem<String>(
                 value: row['id'].toString(),

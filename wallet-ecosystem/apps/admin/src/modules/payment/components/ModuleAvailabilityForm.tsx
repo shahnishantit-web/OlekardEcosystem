@@ -29,17 +29,19 @@ function requestedModules(draft: ConfigDraft): RequestedModule[] {
 
 export function ModuleAvailabilityForm({ modules, pendingDrafts, pendingStatusUnavailable = false, readOnly = false, onSubmit, onAdd, submitting = false }: Props) {
   const [changes, setChanges] = useState<Record<string, { is_enabled?: boolean; display_order?: number }>>({});
-  const safeModules = Array.isArray(modules) ? modules : [];
-  const safeDrafts = Array.isArray(pendingDrafts) ? pendingDrafts : [];
+  const safeModules = useMemo(() => Array.isArray(modules) ? modules : [], [modules]);
+  const safeDrafts = useMemo(() => Array.isArray(pendingDrafts) ? pendingDrafts : [], [pendingDrafts]);
   const [moduleKey, setModuleKey] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [description, setDescription] = useState('');
   const [enableAfterApproval, setEnableAfterApproval] = useState(false);
 
   const pendingByKey = useMemo(() => {
-    const result = new Map<string, { draft: ConfigDraft; module: RequestedModule }>();
+    const result = new Map<string, { draft: ConfigDraft; requestedModule: RequestedModule }>();
     for (const draft of safeDrafts) {
-      for (const module of requestedModules(draft)) result.set(module.module_key, { draft, module });
+      for (const requestItem of requestedModules(draft)) {
+        result.set(requestItem.module_key, { draft, requestedModule: requestItem });
+      }
     }
     return result;
   }, [safeDrafts]);
@@ -97,16 +99,16 @@ export function ModuleAvailabilityForm({ modules, pendingDrafts, pendingStatusUn
           <p className="p-4 text-sm text-muted-foreground">No module requests are awaiting approval.</p>
         ) : (
           <ul className="divide-y">
-            {safeDrafts.flatMap((draft) => requestedModules(draft).map((module) => (
-              <li key={`${draft.id}:${module.module_key}`} className="flex flex-wrap items-center justify-between gap-3 p-4">
+            {safeDrafts.flatMap((draft) => requestedModules(draft).map((requestItem) => (
+              <li key={`${draft.id}:${requestItem.module_key}`} className="flex flex-wrap items-center justify-between gap-3 p-4">
                 <div>
-                  <p className="font-medium">{module.display_name || module.module_key}</p>
-                  <p className="font-mono text-xs text-muted-foreground">{module.module_key}</p>
+                  <p className="font-medium">{requestItem.display_name || requestItem.module_key}</p>
+                  <p className="font-mono text-xs text-muted-foreground">{requestItem.module_key}</p>
                   <p className="mt-1 text-xs text-muted-foreground">Submitted {new Date(draft.created_at).toLocaleString()}</p>
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-medium text-amber-900">Pending approval</span>
-                  <span className="text-xs text-muted-foreground">Requested {module.is_enabled ? 'enabled' : 'disabled'}</span>
+                  <span className="text-xs text-muted-foreground">Requested {requestItem.is_enabled ? 'enabled' : 'disabled'}</span>
                 </div>
               </li>
             ))) }
@@ -124,19 +126,19 @@ export function ModuleAvailabilityForm({ modules, pendingDrafts, pendingStatusUn
             <table className="w-full border-collapse text-sm">
               <thead><tr className="border-b"><th className="py-2 pr-4 text-left">Module</th><th className="py-2 pr-4 text-left">Enabled</th><th className="py-2 pr-4 text-left">Display Order</th></tr></thead>
               <tbody>
-                {safeModules.map((module) => {
-                  const localChange = changes[module.module_key] ?? {};
-                  const pending = pendingByKey.has(module.module_key);
+                {safeModules.map((configuredModule) => {
+                  const localChange = changes[configuredModule.module_key] ?? {};
+                  const pending = pendingByKey.has(configuredModule.module_key);
                   return (
-                    <tr key={module.module_key} className="border-b">
+                    <tr key={configuredModule.module_key} className="border-b">
                       <td className="py-2 pr-4">
-                        <span className="font-medium">{module.display_name}</span>
-                        <div className="font-mono text-xs text-muted-foreground">{module.module_key}</div>
-                        {module.description && <p className="mt-1 text-xs text-muted-foreground">{module.description}</p>}
+                        <span className="font-medium">{configuredModule.display_name}</span>
+                        <div className="font-mono text-xs text-muted-foreground">{configuredModule.module_key}</div>
+                        {configuredModule.description && <p className="mt-1 text-xs text-muted-foreground">{configuredModule.description}</p>}
                         {pending && <span className="mt-1 inline-flex rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900">Pending approval</span>}
                       </td>
-                      <td className="py-2 pr-4"><input type="checkbox" checked={localChange.is_enabled ?? module.is_enabled} onChange={(e) => handleToggle(module.module_key, e.target.checked)} disabled={readOnly || pending || pendingStatusUnavailable} aria-label={`Enable ${module.display_name}`} /></td>
-                      <td className="py-2 pr-4"><input type="number" min={0} value={localChange.display_order ?? module.display_order} onChange={(e) => handleOrderChange(module.module_key, Number.parseInt(e.target.value, 10) || 0)} disabled={readOnly || pending || pendingStatusUnavailable} className="w-20 rounded border px-2 py-1 text-sm" aria-label={`Display order for ${module.display_name}`} /></td>
+                      <td className="py-2 pr-4"><input type="checkbox" checked={localChange.is_enabled ?? configuredModule.is_enabled} onChange={(e) => handleToggle(configuredModule.module_key, e.target.checked)} disabled={readOnly || pending || pendingStatusUnavailable} aria-label={`Enable ${configuredModule.display_name}`} /></td>
+                      <td className="py-2 pr-4"><input type="number" min={0} value={localChange.display_order ?? configuredModule.display_order} onChange={(e) => handleOrderChange(configuredModule.module_key, Number.parseInt(e.target.value, 10) || 0)} disabled={readOnly || pending || pendingStatusUnavailable} className="w-20 rounded border px-2 py-1 text-sm" aria-label={`Display order for ${configuredModule.display_name}`} /></td>
                     </tr>
                   );
                 })}
