@@ -80,6 +80,21 @@ final class RefreshTokenService
             throw InvalidCredentialsException::make();
         }
 
+        $contextActive = match (strtoupper((string) $session->actor_type)) {
+            'ADMIN' => $user->status === 'active' && DB::connection('identity')->table('identity.admin_users')
+                ->where('identity_user_id', $user->id)->where('status', 'active')->exists(),
+            'AGENT' => $user->status === 'active' && DB::connection('platform')->table('agent.agents')
+                ->where('user_id', $user->id)->where('status', 'active')->exists(),
+            'CUSTOMER' => $user->status === 'active' && DB::connection('identity')->table('identity.customer_users')
+                ->where('identity_user_id', $user->id)->where('status', 'active')->exists(),
+            default => false,
+        };
+        if (! $contextActive) {
+            $this->sessions->updateStatus((string) $session->id, 'revoked');
+            $this->metrics->tokenRefresh('failure');
+            throw InvalidCredentialsException::make();
+        }
+
         $ttl = $this->config->getRefreshTokenTtl();
         $newRawToken = $this->generateToken();
         $newHash = hash('sha256', $newRawToken);

@@ -76,6 +76,30 @@ final class IdentityAdminSeeder extends Seeder
                 ]);
         }
 
+        // Admin access is gated by its own profile status, independently of the
+        // shared identity status. Provision this local master account explicitly
+        // so a legacy backfill cannot leave it pending_verification.
+        $adminAccountId = $identity->table('identity.admin_users')
+            ->where('identity_user_id', $userId)
+            ->value('id');
+        $adminAccount = [
+            'status' => 'active',
+            'provisioning_source' => 'local_development_seed',
+            'provisioned_by_identity_user_id' => null,
+            'updated_at' => $now,
+        ];
+        if ($adminAccountId === null) {
+            $identity->table('identity.admin_users')->insert($adminAccount + [
+                'id' => (string) Uuid::uuid7(),
+                'identity_user_id' => $userId,
+                'created_at' => $now,
+            ]);
+        } else {
+            $identity->table('identity.admin_users')
+                ->where('identity_user_id', $userId)
+                ->update($adminAccount);
+        }
+
         // Password credential (unique on user_id + credential_type).
         $credentialId = $identity->table('identity.credentials')
             ->where('user_id', $userId)

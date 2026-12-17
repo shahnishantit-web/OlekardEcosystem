@@ -15,12 +15,14 @@ class EventCheckoutScreen extends StatefulWidget {
     required this.selectedQuantities,
     required this.dio,
     required this.session,
+    this.selectedEventDayIds = const [],
   });
 
   final Map<String, dynamic> event;
   final Map<String, int> selectedQuantities;
   final Dio dio;
   final EventCheckoutSession session;
+  final List<String> selectedEventDayIds;
 
   static Future<void> showPaymentSheet({
     required BuildContext context,
@@ -28,6 +30,7 @@ class EventCheckoutScreen extends StatefulWidget {
     required Map<String, int> selectedQuantities,
     required Dio dio,
     required EventCheckoutSession session,
+    List<String> selectedEventDayIds = const [],
   }) =>
       showModalBottomSheet<void>(
         context: context,
@@ -41,6 +44,7 @@ class EventCheckoutScreen extends StatefulWidget {
             selectedQuantities: selectedQuantities,
             dio: dio,
             session: session,
+            selectedEventDayIds: selectedEventDayIds,
           ),
         ),
       );
@@ -269,7 +273,12 @@ class _EventCheckoutScreenState extends State<EventCheckoutScreen>
       for (final selection in widget.selectedQuantities.entries) {
         final hold = _responseData(await widget.dio.post<Object?>(
           '/v1/events/$eventId/inventory-holds',
-          data: {'category_id': selection.key, 'quantity': selection.value},
+          data: {
+            'category_id': selection.key,
+            'quantity': selection.value,
+            if (widget.selectedEventDayIds.isNotEmpty)
+              'event_day_ids': widget.selectedEventDayIds,
+          },
           options:
               Options(headers: {'Idempotency-Key': _holdKeys[selection.key]}),
         ));

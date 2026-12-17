@@ -9,6 +9,7 @@ use App\Modules\Payment\Application\Services\PaymentIdempotencyService;
 use App\Modules\Payment\Domain\Contracts\PaymentAttemptRepositoryInterface;
 use App\Modules\Payment\Domain\Contracts\PaymentIntentRepositoryInterface;
 use App\Modules\Payment\Domain\Exceptions\PaymentIntentNotFoundException;
+use App\Modules\Identity\Domain\Contracts\IdentityModuleContract;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
@@ -21,6 +22,7 @@ final class PaymentIntentController extends Controller
         private readonly PaymentIntentRepositoryInterface $intentRepository,
         private readonly PaymentAttemptRepositoryInterface $attemptRepository,
         private readonly PaymentIdempotencyService         $idempotency,
+        private readonly IdentityModuleContract            $identity,
     ) {
     }
 
@@ -108,10 +110,8 @@ final class PaymentIntentController extends Controller
         }
 
         // Scope: only payer can query their own intent (or admin)
-        $user = $request->user();
-        $permissions = $request->attributes->get('identity.permissions', []);
-        $hasAdminPermission = is_array($permissions)
-            && (in_array('payment:admin', $permissions, true) || in_array('payment.intents.admin', $permissions, true));
+        $hasAdminPermission = $this->identity->hasPermission($actorId, 'payment:admin')
+            || $this->identity->hasPermission($actorId, 'payment.intents.admin');
         if ($intent->payer_actor_id !== $actorId && ! $hasAdminPermission) {
             return response()->json(['error' => 'Access denied'], 403);
         }

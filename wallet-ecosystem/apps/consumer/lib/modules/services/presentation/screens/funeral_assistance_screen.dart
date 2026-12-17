@@ -17,6 +17,20 @@ import '../../../../shared/widgets/consumer_back_button.dart';
 import '../widgets/funeral_locality_prompt.dart';
 import '../../../wallet/presentation/wallet_providers.dart';
 
+String _funeralCaseStatusLine(Map<String, dynamic> row) {
+  final status = (row['status'] ?? 'unknown').toString().replaceAll('_', ' ');
+  final payout = row['payout_status'];
+  final payoutLabel = payout == 'settlement_pending'
+      ? ' · Settlement pending'
+      : payout == 'settlement_follow_up'
+          ? ' · Settlement needs follow-up'
+          : payout == 'settled'
+              ? ' · Settlement completed'
+              : '';
+  final reason = row['decision_reason'];
+  return '$status$payoutLabel${reason == null ? '' : ' · $reason'}';
+}
+
 class FuneralObligationItem {
   final String id;
   final String collectionId;
@@ -104,6 +118,448 @@ final funeralAddressProvider =
   retry: (retryCount, error) => null,
 );
 
+class FuneralPublicCase {
+  const FuneralPublicCase(
+      {required this.id,
+      required this.organisationId,
+      required this.communityName,
+      required this.summary,
+      required this.description,
+      required this.currency,
+      required this.confirmedMinor,
+      required this.targetMinor,
+      required this.deadline});
+  final String id,
+      organisationId,
+      communityName,
+      summary,
+      description,
+      currency;
+  final int confirmedMinor;
+  final int? targetMinor;
+  final DateTime? deadline;
+  factory FuneralPublicCase.fromJson(Map<String, dynamic> r) =>
+      FuneralPublicCase(
+          id: r['id']?.toString() ?? '',
+          organisationId: r['organisation_id']?.toString() ?? '',
+          communityName: r['community_name']?.toString() ?? 'Community',
+          summary: r['summary']?.toString() ?? 'Funeral Assistance',
+          description: r['public_description']?.toString() ?? '',
+          currency: r['currency_code']?.toString() ?? 'BWP',
+          confirmedMinor: (r['confirmed_amount_minor'] as num?)?.toInt() ?? 0,
+          targetMinor: (r['target_amount_minor'] as num?)?.toInt(),
+          deadline:
+              DateTime.tryParse(r['contribution_deadline']?.toString() ?? ''));
+}
+
+final funeralPublicCasesProvider =
+    FutureProvider.autoDispose<List<FuneralPublicCase>>((ref) async {
+  ref.listen(featureReadCacheRevalidatedProvider, (_, u) {
+    if (u.asData?.value == 'funeral' || u.asData?.value == 'profile')
+      ref.invalidateSelf();
+  });
+  final r = await ref
+      .watch(apiClientProvider)
+      .dio
+      .get<Object?>('/api/v1/community/funeral/cases');
+  final b = r.data;
+  final d = b is Map ? b['data'] : null;
+  return d is List
+      ? d
+          .whereType<Map>()
+          .map((x) => FuneralPublicCase.fromJson(Map<String, dynamic>.from(x)))
+          .toList(growable: false)
+      : const [];
+}, retry: (n, e) => null);
+final funeralLocationEligibilityProvider =
+    FutureProvider.autoDispose<Map<String, dynamic>>((ref) async {
+  final r = await ref
+      .watch(apiClientProvider)
+      .dio
+      .get<Object?>('/api/v1/community/funeral/my/location-eligibility');
+  final b = r.data;
+  final d = b is Map ? b['data'] : null;
+  return d is Map ? Map<String, dynamic>.from(d) : const {};
+}, retry: (n, e) => null);
+final funeralEligibleCommunitiesProvider =
+    FutureProvider.autoDispose<List<Map<String, dynamic>>>((ref) async {
+  final r = await ref
+      .watch(apiClientProvider)
+      .dio
+      .get<Object?>('/api/v1/community/funeral/my/eligible-communities');
+  final b = r.data;
+  final d = b is Map ? b['data'] : null;
+  return d is List
+      ? d
+          .whereType<Map>()
+          .map((x) => Map<String, dynamic>.from(x))
+          .toList(growable: false)
+      : const [];
+}, retry: (n, e) => null);
+final funeralMyCasesProvider =
+    FutureProvider.autoDispose<List<Map<String, dynamic>>>((ref) async {
+  ref.listen(featureReadCacheRevalidatedProvider, (_, u) {
+    if (u.asData?.value == 'funeral') ref.invalidateSelf();
+  });
+  final r = await ref
+      .watch(apiClientProvider)
+      .dio
+      .get<Object?>('/api/v1/community/funeral/my/cases');
+  final b = r.data;
+  final d = b is Map ? b['data'] : null;
+  return d is List
+      ? d
+          .whereType<Map>()
+          .map((x) => Map<String, dynamic>.from(x))
+          .toList(growable: false)
+      : const [];
+}, retry: (n, e) => null);
+final funeralCaseContributionsProvider =
+    FutureProvider.autoDispose<List<Map<String, dynamic>>>((ref) async {
+  final r = await ref
+      .watch(apiClientProvider)
+      .dio
+      .get<Object?>('/api/v1/community/funeral/my/case-contributions');
+  final b = r.data;
+  final d = b is Map ? b['data'] : null;
+  return d is List
+      ? d
+          .whereType<Map>()
+          .map((x) => Map<String, dynamic>.from(x))
+          .toList(growable: false)
+      : const [];
+}, retry: (n, e) => null);
+
+class FuneralPublicCaseCatalogue extends ConsumerWidget {
+  const FuneralPublicCaseCatalogue({super.key});
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final cases = ref.watch(funeralPublicCasesProvider);
+    final eligibility = ref.watch(funeralLocationEligibilityProvider);
+    final mine = ref.watch(funeralMyCasesProvider);
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text('Cases in your community',
+          style: Theme.of(context).textTheme.titleMedium),
+      eligibility.when(
+          data: (s) => s['location_verified'] == true
+              ? TextButton.icon(
+                  onPressed: () => _request(context, ref),
+                  icon: const Icon(Icons.add),
+                  label: const Text('Request Funeral Assistance'))
+              : Card(
+                  child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Text(s['message']?.toString() ??
+                          'Admin verification of your City/Town is required.'))),
+          loading: () => const LinearProgressIndicator(),
+          error: (_, __) => const SizedBox.shrink()),
+      cases.when(
+          data: (rows) => rows.isEmpty
+              ? const Text(
+                  'No open cases are available for your verified City/Town.')
+              : Column(
+                  children: rows
+                      .map((item) => Card(
+                          child: ListTile(
+                              title: Text(item.summary),
+                              subtitle: Text(
+                                  '${item.communityName} · ${item.currency} ${(item.confirmedMinor / 100).toStringAsFixed(2)} raised${item.targetMinor == null ? '' : ' / ${(item.targetMinor! / 100).toStringAsFixed(2)}'}'),
+                              onTap: () => _contribute(context, ref, item))))
+                      .toList()),
+          loading: () => const LinearProgressIndicator(),
+          error: (e, _) => Text('Could not load cases: $e')),
+      const SizedBox(height: 10),
+      Text('My requests', style: Theme.of(context).textTheme.titleMedium),
+      mine.when(
+          data: (rows) => rows.isEmpty
+              ? const Text('You have not submitted a request.')
+              : Column(
+                  children: rows
+                      .map((r) => ListTile(
+                          title: Text(
+                              r['summary']?.toString() ?? 'Funeral Assistance'),
+                          trailing: r['status'] == 'returned_for_changes'
+                              ? IconButton(
+                                  tooltip: 'Correct returned request',
+                                  icon: const Icon(Icons.edit_outlined),
+                                  onPressed: () =>
+                                      _correctReturnedCase(context, ref, r),
+                                )
+                              : null,
+                          subtitle: Text(
+                              _funeralCaseStatusLine(r))))
+                      .toList()),
+          loading: () => const LinearProgressIndicator(),
+          error: (_, __) => const Text('Could not load your requests.'))
+    ]);
+  }
+
+  Future<void> _request(BuildContext context, WidgetRef ref) async {
+    final communities =
+        await ref.read(funeralEligibleCommunitiesProvider.future);
+    if (communities.isEmpty) {
+      if (context.mounted)
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text(
+                'No active community is configured for your verified City/Town.')));
+      return;
+    }
+    final s = TextEditingController(),
+        d = TextEditingController(),
+        c = TextEditingController(),
+        e = TextEditingController();
+    String? id = communities.first['id']?.toString();
+    bool consent = false;
+    final data = await showDialog<Map<String, dynamic>>(
+        context: context,
+        builder: (context) => StatefulBuilder(
+            builder: (context, set) => AlertDialog(
+                    title: const Text('Request Funeral Assistance'),
+                    content: SingleChildScrollView(
+                        child:
+                            Column(mainAxisSize: MainAxisSize.min, children: [
+                      DropdownButtonFormField<String>(
+                          initialValue: id,
+                          items: communities
+                              .map((x) => DropdownMenuItem(
+                                  value: x['id'].toString(),
+                                  child: Text(x['display_name'].toString())))
+                              .toList(),
+                          onChanged: (v) => set(() => id = v)),
+                      TextField(
+                          controller: s,
+                          decoration:
+                              const InputDecoration(labelText: 'Case summary')),
+                      TextField(
+                          controller: d,
+                          maxLines: 3,
+                          decoration: const InputDecoration(
+                              labelText: 'Public details')),
+                      TextField(
+                          controller: c,
+                          decoration: const InputDecoration(
+                              labelText: 'Family contact')),
+                      TextField(
+                          controller: e,
+                          decoration: const InputDecoration(
+                              labelText: 'Evidence reference')),
+                      CheckboxListTile(
+                          value: consent,
+                          onChanged: (v) => set(() => consent = v ?? false),
+                          title:
+                              const Text('I consent to share the case summary'))
+                    ])),
+                    actions: [
+                      TextButton(
+                          onPressed: () => Navigator.pop(context),
+                          child: const Text('Cancel')),
+                      FilledButton(
+                          onPressed: consent &&
+                                  s.text.isNotEmpty &&
+                                  d.text.isNotEmpty &&
+                                  c.text.isNotEmpty &&
+                                  e.text.isNotEmpty
+                              ? () => Navigator.pop(context, {
+                                    'community_id': id,
+                                    'summary': s.text.trim(),
+                                    'public_description': d.text.trim(),
+                                    'family_contact': c.text.trim(),
+                                    'evidence_reference': e.text.trim(),
+                                    'consent': true,
+                                    'currency_code': 'BWP'
+                                  })
+                              : null,
+                          child: const Text('Submit'))
+                    ])));
+    s.dispose();
+    d.dispose();
+    c.dispose();
+    e.dispose();
+    if (data == null) return;
+    try {
+      await ref.read(apiClientProvider).dio.post(
+          '/api/v1/community/funeral/cases/customer',
+          data: data,
+          options: Options(headers: {'Idempotency-Key': const Uuid().v4()}));
+      ref.invalidate(funeralMyCasesProvider);
+      FeatureReadCache.instance.invalidateTag('funeral');
+    } catch (_) {
+      if (context.mounted)
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text(
+                'Could not submit your request. Verify your City/Town and required evidence.')));
+    }
+  }
+
+  Future<void> _correctReturnedCase(
+      BuildContext context, WidgetRef ref, Map<String, dynamic> row) async {
+    final summary =
+        TextEditingController(text: row['summary']?.toString() ?? '');
+    final description = TextEditingController(
+        text: row['public_description']?.toString() ?? '');
+    final evidence = TextEditingController(
+        text: row['evidence_reference']?.toString() ?? '');
+    final contact = TextEditingController();
+    bool consent = false;
+    final values = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+          builder: (context, setDialog) => AlertDialog(
+                title: const Text('Correct returned request'),
+                content: SingleChildScrollView(
+                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  TextField(
+                      controller: summary,
+                      decoration:
+                          const InputDecoration(labelText: 'Case summary')),
+                  TextField(
+                      controller: description,
+                      maxLines: 3,
+                      decoration:
+                          const InputDecoration(labelText: 'Public details')),
+                  TextField(
+                      controller: contact,
+                      decoration:
+                          const InputDecoration(labelText: 'Family contact')),
+                  TextField(
+                      controller: evidence,
+                      decoration: const InputDecoration(
+                          labelText: 'Evidence reference')),
+                  CheckboxListTile(
+                      value: consent,
+                      onChanged: (value) =>
+                          setDialog(() => consent = value ?? false),
+                      title: const Text('I consent to share the case summary')),
+                ])),
+                actions: [
+                  TextButton(
+                      onPressed: () => Navigator.pop(context),
+                      child: const Text('Cancel')),
+                  FilledButton(
+                      onPressed: consent &&
+                              summary.text.trim().isNotEmpty &&
+                              description.text.trim().isNotEmpty &&
+                              contact.text.trim().isNotEmpty &&
+                              evidence.text.trim().isNotEmpty
+                          ? () => Navigator.pop(context, {
+                                'summary': summary.text.trim(),
+                                'public_description': description.text.trim(),
+                                'family_contact': contact.text.trim(),
+                                'evidence_reference': evidence.text.trim(),
+                                'consent': true
+                              })
+                          : null,
+                      child: const Text('Resubmit')),
+                ],
+              )),
+    );
+    summary.dispose();
+    description.dispose();
+    evidence.dispose();
+    contact.dispose();
+    if (values == null || !context.mounted) {
+      return;
+    }
+    try {
+      await ref.read(apiClientProvider).dio.patch<Object?>(
+            '/api/v1/community/funeral/cases/${row['id']}/resubmit',
+            data: values,
+            options: Options(headers: {'Idempotency-Key': const Uuid().v4()}),
+          );
+      ref.invalidate(funeralMyCasesProvider);
+      FeatureReadCache.instance.invalidateTag('funeral');
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('Could not resubmit the corrected request.')));
+      }
+    }
+  }
+
+  Future<void> _contribute(
+      BuildContext context, WidgetRef ref, FuneralPublicCase item) async {
+    final amount = TextEditingController();
+    final minor = await showDialog<int>(
+        context: context,
+        builder: (context) => AlertDialog(
+                title: Text(item.summary),
+                content: TextField(
+                    controller: amount,
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    decoration: InputDecoration(
+                        labelText: 'Contribution amount (${item.currency})')),
+                actions: [
+                  TextButton(
+                      onPressed: () => Navigator.pop(context),
+                      child: const Text('Cancel')),
+                  FilledButton(
+                      onPressed: () => Navigator.pop(context,
+                          ((double.tryParse(amount.text) ?? 0) * 100).round()),
+                      child: const Text('Continue'))
+                ]));
+    amount.dispose();
+    if (minor == null || minor < 1 || !context.mounted) return;
+    try {
+      final dio = ref.read(apiClientProvider).dio;
+      final r = await dio.post<Object?>(
+          '/api/v1/community/funeral/cases/${item.id}/contributions',
+          data: {'amount_minor': minor},
+          options: Options(headers: {'Idempotency-Key': const Uuid().v4()}));
+      final row = (r.data as Map)['data'] as Map;
+      final payment = FuneralObligationItem(
+          id: row['id'].toString(),
+          collectionId: item.id,
+          organisationId: item.organisationId,
+          organisationName: 'OleKard Community',
+          communityName: item.communityName,
+          collectionPurpose: item.summary,
+          amountMinor: minor,
+          currencyCode: item.currency,
+          status: 'unpaid',
+          fulfilmentStatus: 'pending',
+          collectionStatus: 'active');
+      final paid = await showModalBottomSheet<bool>(
+          context: context,
+          isScrollControlled: true,
+          useSafeArea: true,
+          builder: (_) => FractionallySizedBox(
+              heightFactor: .94,
+              child: FuneralContributionPaymentSheet(
+                  item: payment,
+                  dio: dio,
+                  purposeType: 'funeral_case_contribution')));
+      if (paid == true) {
+        ref.invalidate(funeralPublicCasesProvider);
+        ref.invalidate(funeralCaseContributionsProvider);
+        FeatureReadCache.instance.invalidateTag('funeral');
+      }
+    } catch (_) {
+      if (context.mounted)
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('Could not start this contribution.')));
+    }
+  }
+}
+
+/* Legacy duplicate case widget removed from the active Consumer entry point.
+class FuneralPublicCase {
+  const FuneralPublicCase({required this.id,required this.organisationId,required this.communityId,required this.communityName,required this.summary,required this.description,required this.currency,required this.confirmedMinor,required this.targetMinor,required this.deadline});
+  final String id,organisationId,communityId,communityName,summary,description,currency;
+  final int confirmedMinor; final int? targetMinor; final DateTime? deadline;
+  factory FuneralPublicCase.fromJson(Map<String,dynamic> row)=>FuneralPublicCase(id:row['id']?.toString()??'',organisationId:row['organisation_id']?.toString()??'',communityId:row['community_id']?.toString()??'',communityName:row['community_name']?.toString()??'Community',summary:row['summary']?.toString()??'Funeral Assistance',description:row['public_description']?.toString()??'',currency:row['currency_code']?.toString()??'BWP',confirmedMinor:(row['confirmed_amount_minor'] as num?)?.toInt()??0,targetMinor:(row['target_amount_minor'] as num?)?.toInt(),deadline:DateTime.tryParse(row['contribution_deadline']?.toString()??''));
+}
+final funeralPublicCasesProvider=FutureProvider.autoDispose<List<FuneralPublicCase>>((ref)async{ref.listen(featureReadCacheRevalidatedProvider,(_,update){if(update.asData?.value=='funeral'||update.asData?.value=='profile')ref.invalidateSelf();});final response=await ref.watch(apiClientProvider).dio.get<Object?>('/api/v1/community/funeral/cases');final body=response.data;final data=body is Map?body['data']:null;return data is List?data.whereType<Map>().map((row)=>FuneralPublicCase.fromJson(Map<String,dynamic>.from(row))).toList(growable:false):const [];},retry:(retryCount,error)=>null);
+final funeralLocationEligibilityProvider=FutureProvider.autoDispose<Map<String,dynamic>>((ref)async{final response=await ref.watch(apiClientProvider).dio.get<Object?>('/api/v1/community/funeral/my/location-eligibility');final body=response.data;final data=body is Map?body['data']:null;return data is Map?Map<String,dynamic>.from(data):const {};},retry:(retryCount,error)=>null);
+final funeralCaseContributionsProvider=FutureProvider.autoDispose<List<Map<String,dynamic>>>((ref)async{final response=await ref.watch(apiClientProvider).dio.get<Object?>('/api/v1/community/funeral/my/case-contributions');final body=response.data;final data=body is Map?body['data']:null;return data is List?data.whereType<Map>().map((row)=>Map<String,dynamic>.from(row)).toList(growable:false):const [];},retry:(retryCount,error)=>null);
+
+class FuneralPublicCaseCatalogue extends ConsumerWidget {
+  const FuneralPublicCaseCatalogue({super.key});
+  @override Widget build(BuildContext context,WidgetRef ref){final cases=ref.watch(funeralPublicCasesProvider);final eligibility=ref.watch(funeralLocationEligibilityProvider);return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('Cases in your community',style:Theme.of(context).textTheme.titleMedium),const SizedBox(height:8),eligibility.when(data:(state)=>state['location_verified']==true?const SizedBox.shrink():Card(child:Padding(padding:const EdgeInsets.all(12),child:Text((state['message'] as String?)??'Your City/Town must be verified by Admin before cases can be shown.'))),loading:()=>const LinearProgressIndicator(),error:(_,__)=>const SizedBox.shrink()),cases.when(data:(rows)=>rows.isEmpty?const Padding(padding:EdgeInsets.symmetric(vertical:12),child:Text('There are no open Funeral Assistance cases for your verified City/Town.')):Column(children:rows.map((item)=>Card(child:ListTile(title:Text(item.summary),subtitle:Text('${item.communityName} · ${item.currency} ${(item.confirmedMinor/100).toStringAsFixed(2)} raised${item.targetMinor==null?'':' of ${(item.targetMinor!/100).toStringAsFixed(2)}'}${item.deadline==null?'':' · deadline ${DateFormat.yMMMd().format(item.deadline!.toLocal())}'}'),isThreeLine:true,onTap:()=>_showCase(context,ref,item))).toList()),loading:()=>const LinearProgressIndicator(),error:(e,__)=>Text('Could not load cases: $e'))]);}
+  Future<void> _showCase(BuildContext context,WidgetRef ref,FuneralPublicCase item)async{final amount=TextEditingController();final minor=await showDialog<int>(context:context,builder:(context)=>AlertDialog(title:Text(item.summary),content:Column(mainAxisSize:MainAxisSize.min,children:[Text(item.description),TextField(controller:amount,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:InputDecoration(labelText:'Contribution amount (${item.currency})'))]),actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(context,((double.tryParse(amount.text)??0)*100).round()),child:const Text('Continue'))]));amount.dispose();if(minor==null||minor<1||!context.mounted)return;try{final dio=ref.read(apiClientProvider).dio;final response=await dio.post<Object?>('/api/v1/community/funeral/cases/${item.id}/contributions',data:{'amount_minor':minor},options:Options(headers:{'Idempotency-Key':const Uuid().v4()}));final raw=(response.data as Map)['data'] as Map;final payItem=FuneralObligationItem(id:raw['id'].toString(),collectionId:item.id,organisationId:item.organisationId,organisationName:'OleKard Community',communityName:item.communityName,collectionPurpose:item.summary,amountMinor:minor,currencyCode:item.currency,status:'unpaid',fulfilmentStatus:'pending',collectionStatus:'active');final paid=await showModalBottomSheet<bool>(context:context,isScrollControlled:true,useSafeArea:true,builder:(_)=>FractionallySizedBox(heightFactor:.94,child:FuneralContributionPaymentSheet(item:payItem,dio:dio,purposeType:'funeral_case_contribution')));if(paid==true){ref.invalidate(funeralPublicCasesProvider);ref.invalidate(funeralCaseContributionsProvider);FeatureReadCache.instance.invalidateTag('funeral');}}catch(error){if(context.mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(error is DioException?'Could not start contribution.':error.toString())));}}
+}
+
+*/
 class FuneralContributionItem {
   const FuneralContributionItem({
     required this.paymentIntentId,
@@ -175,7 +631,7 @@ final funeralContributionsProvider =
     page++;
   } while (page <= lastPage);
 
-  return rows.map((row) {
+  final legacyRows = rows.map((row) {
     final obligationId = (row['purposeReference'] ??
             row['purpose_reference'] ??
             row['purpose_ref'] ??
@@ -223,6 +679,35 @@ final funeralContributionsProvider =
           paymentIntentId.isNotEmpty,
     );
   }).toList(growable: false);
+  try {
+    final response = await dio
+        .get<Object?>('/api/v1/community/funeral/my/case-contributions');
+    final body = response.data;
+    final data = body is Map ? body['data'] : null;
+    if (data is List) {
+      for (final raw in data.whereType<Map>()) {
+        final row = Map<String, dynamic>.from(raw);
+        final intent = (row['payment_intent_id'] ?? '').toString();
+        final status = (row['status'] ?? 'pending').toString().toLowerCase();
+        legacyRows.add(FuneralContributionItem(
+            paymentIntentId:
+                intent.isEmpty ? (row['id'] ?? '').toString() : intent,
+            obligationId: (row['id'] ?? '').toString(),
+            collectionId: (row['case_id'] ?? '').toString(),
+            title: (row['summary'] ?? 'Funeral Assistance contribution')
+                .toString(),
+            communityName: (row['community_name'] ?? '').toString(),
+            amountMinor: (row['amount_minor'] as num?)?.toInt() ?? 0,
+            currencyCode: (row['currency_code'] ?? 'BWP').toString(),
+            status: status,
+            paymentDate:
+                DateTime.tryParse((row['created_at'] ?? '').toString()) ??
+                    DateTime.fromMillisecondsSinceEpoch(0),
+            receiptAvailable: status == 'confirmed' && intent.isNotEmpty));
+      }
+    }
+  } catch (_) {}
+  return legacyRows;
 });
 
 enum _SupportFilter { all, due, paid, completed }
@@ -366,6 +851,8 @@ class _FuneralAssistanceScreenState
                               context.push('/services/funeral/contributions'),
                         ),
                         const SizedBox(height: 14),
+                        FuneralPublicCaseCatalogue(key: _casesSectionKey),
+                        const SizedBox(height: 14),
                         _SupportSummaryBanner(
                           dueCount: due.length,
                           dueByCurrency: dueByCurrency,
@@ -400,8 +887,7 @@ class _FuneralAssistanceScreenState
                             filtered: obligations.isNotEmpty,
                           )
                         else ...[
-                          Text('Open cases',
-                              key: _casesSectionKey,
+                          Text('Existing household contributions',
                               style: theme.textTheme.titleMedium),
                           const SizedBox(height: 10),
                           for (final item in filtered)
@@ -1258,11 +1744,13 @@ class FuneralContributionPaymentSheet extends StatefulWidget {
   const FuneralContributionPaymentSheet({
     required this.item,
     required this.dio,
+    this.purposeType = 'funeral_contribution',
     super.key,
   });
 
   final FuneralObligationItem item;
   final Dio dio;
+  final String purposeType;
 
   @override
   State<FuneralContributionPaymentSheet> createState() =>
@@ -1347,7 +1835,7 @@ class _FuneralContributionPaymentSheetState
       final response = await widget.dio.get<Object?>(
         '/api/v1/payment/options',
         queryParameters: {
-          'purpose_type': 'funeral_contribution',
+          'purpose_type': widget.purposeType,
           'purpose_reference': widget.item.id,
           'module_key': 'funeral_contribution',
           'currency': widget.item.currencyCode,
@@ -1424,7 +1912,7 @@ class _FuneralContributionPaymentSheetState
         final intentResponse = await widget.dio.post<Object?>(
           '/api/v1/payment/intents',
           data: {
-            'purpose_type': 'funeral_contribution',
+            'purpose_type': widget.purposeType,
             'purpose_reference': widget.item.id,
             'organisation_id': widget.item.organisationId,
             'currency_code': widget.item.currencyCode,
@@ -1508,13 +1996,15 @@ class _FuneralContributionPaymentSheetState
       var obligationRecorded = false;
       if (statusName == 'succeeded') {
         final obligationsResponse = await widget.dio.get<Object?>(
-          '/api/v1/community/funeral/my/obligations',
-        );
+            widget.purposeType == 'funeral_case_contribution'
+                ? '/api/v1/community/funeral/my/case-contributions'
+                : '/api/v1/community/funeral/my/obligations');
         final body = obligationsResponse.data;
         final rows = body is Map ? body['data'] : null;
         if (rows is List) {
           obligationRecorded = rows.whereType<Map>().any((row) =>
-              row['id'] == widget.item.id &&
+              (row['id'] == widget.item.id ||
+                  row['payment_intent_id'] == intentId) &&
               (row['fulfilment_status'] == 'fulfilled' ||
                   row['status'] == 'confirmed'));
         }

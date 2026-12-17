@@ -28,6 +28,8 @@ abstract class TestCase extends BaseTestCase
         'notification',
         'funding',
         'transfer',
+        'payment',
+        'community_services',
     ];
 
     protected function setUp(): void
@@ -218,6 +220,18 @@ abstract class TestCase extends BaseTestCase
             'created_at'      => now(),
             'updated_at'      => now(),
         ]);
+
+        if (in_array($actorType, ['ADMIN', 'CUSTOMER'], true)) {
+            $accountTable = $actorType === 'ADMIN' ? 'identity.admin_users' : 'identity.customer_users';
+            DB::connection('identity')->table($accountTable)->insert([
+                'id' => (string) Uuid::uuid7(),
+                'identity_user_id' => $userId,
+                'status' => 'active',
+                'provisioning_source' => 'test',
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        }
 
         // Set headers so FakeIdentityAuthMiddleware populates the identity context.
         $this->withHeaders([

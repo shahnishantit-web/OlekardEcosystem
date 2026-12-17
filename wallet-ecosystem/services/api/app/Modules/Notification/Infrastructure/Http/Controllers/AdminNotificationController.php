@@ -8,6 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Modules\Notification\Application\Services\AdminNotificationService;
 use App\Modules\Notification\Application\Services\NotificationRuleService;
 use App\Modules\Notification\Application\Services\MailpitInboxService;
+use App\Modules\Identity\Domain\Contracts\IdentityModuleContract;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\JsonResponse;
@@ -16,7 +17,10 @@ use Ramsey\Uuid\Uuid;
 
 final class AdminNotificationController extends Controller
 {
-    public function __construct(private readonly AdminNotificationService $service) {}
+    public function __construct(
+        private readonly AdminNotificationService $service,
+        private readonly IdentityModuleContract $identity,
+    ) {}
 
     public function templates(): JsonResponse
     {
@@ -47,9 +51,12 @@ final class AdminNotificationController extends Controller
     public function log(Request $request): JsonResponse
     {
         $input = $request->validate(['channel' => 'sometimes|in:email,sms,push,in_app,system', 'status' => 'sometimes|in:sent,failed,bounced,queued,delivered,permanently_failed', 'from' => 'sometimes|date_format:Y-m-d', 'to' => ['sometimes', 'date_format:Y-m-d', ...($request->filled('from') ? ['after_or_equal:from'] : [])], 'page' => 'sometimes|integer|min:1|max:100000']);
-        $permissions = (array) $request->attributes->get('identity.permissions', []);
-        $canViewMessageContent = in_array('admin.read', $permissions, true)
-            || in_array('adminapp.*', $permissions, true);
+        $actorId = (string) $request->attributes->get('identity.user_id', '');
+        $canViewMessageContent = $actorId !== '' && (
+            $this->identity->hasPermission($actorId, 'admin.read')
+            || $this->identity->hasPermission($actorId, 'adminapp.*')
+            || $this->identity->hasPermission($actorId, '*')
+        );
 
         return response()->json($this->service->log($input, $canViewMessageContent));
     }

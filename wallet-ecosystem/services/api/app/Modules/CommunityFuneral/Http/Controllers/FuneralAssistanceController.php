@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Modules\CommunityFuneral\Http\Controllers;
 
 use App\Modules\CommunityFuneral\Application\FuneralAssistanceService;
+use App\Modules\CommunityFuneral\Application\FuneralCaseService;
 use App\Modules\CommunityFuneral\Application\FuneralFeatureReadiness;
 use App\Modules\CommunityFuneral\Http\Requests\AddRepresentativeRequest;
 use App\Modules\CommunityFuneral\Http\Requests\AddStaffRequest;
@@ -30,6 +31,7 @@ final class FuneralAssistanceController
 {
     public function __construct(
         private readonly FuneralAssistanceService $service,
+        private readonly FuneralCaseService $cases,
         private readonly FuneralFeatureReadiness $readiness,
     ) {}
 
@@ -70,7 +72,7 @@ final class FuneralAssistanceController
             ->orderByDesc('community.created_at')
             ->get([
                 'community.id', 'community.organisation_id', 'community.display_name', 'community.status',
-                'community.policy_version', 'community.created_by', 'community.created_at',
+                'community.city_id', 'community.policy_version', 'community.created_by', 'community.created_at',
             ]);
         $organisationNames = DB::connection('identity')->table('identity.organisations')
             ->whereIn('id', $rows->pluck('organisation_id'))->pluck('display_name', 'id');
@@ -172,6 +174,7 @@ final class FuneralAssistanceController
             'community' => [
                 'id' => (string) $community->id, 'organisation_id' => (string) $community->organisation_id,
                 'organisation_name' => (string) $community->organisation_name, 'display_name' => (string) $community->display_name,
+                'city_id' => $community->city_id ?? null,
                 'status' => (string) $community->status, 'policy_version' => (string) $community->policy_version,
                 'created_by' => (string) $community->created_by,
             ],
@@ -206,8 +209,171 @@ final class FuneralAssistanceController
     public function createCommunity(CreateCommunityRequest $request): JsonResponse
     {
         $data = $request->validated();
-        $community = $this->service->createCommunity($data['organisation_id'], $data['display_name'], $this->actor($request));
+        $community = $this->service->createCommunity($data['organisation_id'], $data['display_name'], $this->actor($request), $data['city_id']);
         return response()->json(['success' => true, 'data' => (new FuneralCommunityResource($community))->resolve()], 201);
+    }
+
+    public function publicCases(Request $request): JsonResponse { return response()->json(['success'=>true,'data'=>$this->cases->publicCases($this->actor($request))]); }
+    public function publicCase(Request $request,string $caseId): JsonResponse { return response()->json(['success'=>true,'data'=>$this->cases->publicCase($caseId,$this->actor($request))]); }
+    public function myCases(Request $request): JsonResponse { return response()->json(['success'=>true,'data'=>$this->cases->myCases($this->actor($request))]); }
+    public function operatorCases(Request $request):JsonResponse { return response()->json(['success'=>true,'data'=>$this->cases->operatorCases($this->actor($request))]); }
+    public function myLocationEligibility(Request $request):JsonResponse { return response()->json(['success'=>true,'data'=>$this->cases->locationEligibility($this->actor($request))]); }
+    public function eligibleCommunities(Request $request):JsonResponse { return response()->json(['success'=>true,'data'=>$this->cases->eligibleCommunities($this->actor($request))]); }
+    public function myCaseContributions(Request $request):JsonResponse { return response()->json(['success'=>true,'data'=>$this->cases->myContributions($this->actor($request))]); }
+    public function communityCases(Request $request,string $communityId): JsonResponse { return response()->json(['success'=>true,'data'=>$this->cases->communityCases($communityId,$this->actor($request))]); }
+
+    public function caseCustomerCandidates(Request $request, string $communityId): JsonResponse
+    {
+        $query = trim((string) $request->validate(['q' => ['required', 'string', 'min:2', 'max:120']])['q']);
+        $community = DB::connection('community_services')->table('community_services.funeral_communities')
+            ->where('id', $communityId)->where('status', 'active')->first(['id', 'city_id', 'organisation_id']);
+        abort_if($community === null, 404);
+        return response()->json(['success' => true, 'data' => $this->eligibleCustomerCandidates((string) $community->city_id, (string) $community->organisation_id, $query)]);
+    }
+
+    public function agentCaseCustomerCandidates(Request $request, string $communityId): JsonResponse
+    {
+        $query = trim((string) $request->validate(['q' => ['required', 'string', 'min:2', 'max:120']])['q']);
+        $assigned = DB::connection('community_services')->table('community_services.funeral_community_staff')
+            ->where('community_id', $communityId)->where('actor_id', $this->actor($request))->where('status', 'active')->exists();
+        abort_unless($assigned, 403, 'Agent is not assigned to this community.');
+        $community = DB::connection('community_services')->table('community_services.funeral_communities')
+            ->where('id', $communityId)->where('status', 'active')->first(['id', 'city_id', 'organisation_id']);
+        abort_if($community === null, 404);
+        return response()->json(['success' => true, 'data' => $this->eligibleCustomerCandidates((string) $community->city_id, (string) $community->organisation_id, $query)]);
+    }
+
+    /** @return list<array{id:string,display_name:string,phone_masked:string}> */
+    private function eligibleCustomerCandidates(string $cityId, string $organisationId, string $query): array
+    {
+        $identity = DB::connection('identity');
+        $eligibleIds = $identity->table('identity.user_addresses as address')
+            ->join('identity.organisation_memberships as membership', 'membership.user_id', '=', 'address.user_id')
+            ->join('identity.organisations as organisation', 'organisation.id', '=', 'membership.organisation_id')
+            ->where('membership.organisation_id', $organisationId)->where('membership.status', 'active')
+            ->where('organisation.status', 'active')->where('address.city_id', $cityId)
+            ->whereNotNull('address.verified_at')->pluck('address.user_id');
+        if ($eligibleIds->isEmpty()) return [];
+        $profileIds = DB::connection('profile')->table('profile.user_profiles')
+            ->where(function ($profile) use ($query): void {
+                $profile->where('first_name', 'ilike', "%{$query}%")
+                    ->orWhere('last_name', 'ilike', "%{$query}%")
+                    ->orWhereRaw("concat_ws(' ', first_name, last_name) ilike ?", ["%{$query}%"]);
+            })->pluck('user_id');
+        $customers = $identity->table('identity.customer_users as account')
+            ->join('identity.users as user', 'user.id', '=', 'account.identity_user_id')
+            ->whereIn('user.id', $eligibleIds)->where('account.status', 'active')
+            ->where('user.status', 'active')->where('user.actor_type', 'CUSTOMER')
+            ->where(function ($filter) use ($query, $profileIds): void {
+                $filter->where('user.email', 'ilike', "%{$query}%")
+                    ->orWhere('user.mobile_number', 'ilike', "%{$query}%")
+                    ->orWhereIn('user.id', $profileIds);
+            })->orderBy('user.created_at')->limit(50)->get(['user.id', 'user.mobile_number']);
+        $profiles = DB::connection('profile')->table('profile.user_profiles')->whereIn('user_id', $customers->pluck('id'))
+            ->get(['user_id', 'first_name', 'last_name'])->keyBy('user_id');
+        $data = $customers->map(function ($customer) use ($profiles): array {
+            $profile = $profiles->get($customer->id);
+            return [
+                'id' => (string) $customer->id,
+                'display_name' => trim((string) ($profile->first_name ?? '').' '.(string) ($profile->last_name ?? '')) ?: 'Customer',
+                'phone_masked' => \App\Modules\Platform\Infrastructure\Security\PiiMasker::maskPhone((string) $customer->mobile_number),
+            ];
+        })->all();
+        return $data;
+    }
+
+    public function createCase(Request $request): JsonResponse
+    {
+        $data=$request->validate(['community_id'=>['required','uuid'],'applicant_id'=>['nullable','uuid'],'beneficiary_id'=>['nullable','uuid'],
+            'summary'=>['required','string','max:240'],'public_description'=>['required','string','max:5000'],'evidence_reference'=>['required','string','max:500'],
+            'family_contact'=>['required','string','max:1000'],'consent'=>['required','accepted'],'target_amount_minor'=>['nullable','integer','min:1'],
+            'currency_code'=>['required','string','size:3'],'contribution_deadline'=>['nullable','date','after:now'],'separate_review'=>['sometimes','boolean']]);
+        $row=$this->cases->create($data['community_id'],$this->actor($request),$data['applicant_id']??null,$data['beneficiary_id']??null,
+            $data['summary'],$data['public_description'],$data['evidence_reference'],$data['family_contact'],(bool)$data['consent'],
+            isset($data['target_amount_minor'])?(int)$data['target_amount_minor']:null,strtoupper($data['currency_code']),$data['contribution_deadline']??null,(bool)($data['separate_review']??false));
+        return response()->json(['success'=>true,'data'=>$row],201);
+    }
+
+    public function resubmitCase(Request $request,string $caseId):JsonResponse
+    {
+        $data=$request->validate(['summary'=>['required','string','max:240'],'public_description'=>['required','string','max:5000'],'evidence_reference'=>['required','string','max:500'],'family_contact'=>['required','string','max:1000'],'consent'=>['required','accepted'],'target_amount_minor'=>['nullable','integer','min:1'],'contribution_deadline'=>['nullable','date','after:now']]);
+        return response()->json(['success'=>true,'data'=>$this->cases->resubmit($caseId,$this->actor($request),$data)]);
+    }
+
+    public function decideCase(Request $request,string $caseId,string $action): JsonResponse
+    {
+        $data=$request->validate(['reason'=>['nullable','string','min:3','max:1000']]);
+        return response()->json(['success'=>true,'data'=>$this->cases->decide($caseId,$this->actor($request),$action,$data['reason']??null)]);
+    }
+
+    public function contributeToCase(Request $request,string $caseId):JsonResponse
+    {
+        $data=$request->validate(['amount_minor'=>['required','integer','min:1']]);
+        $key=(string)($request->header('Idempotency-Key')??'');
+        abort_unless($key!=='',422,'Idempotency-Key header is required.');
+        return response()->json(['success'=>true,'data'=>$this->cases->reserveContribution($caseId,$this->actor($request),(int)$data['amount_minor'],$key)],201);
+    }
+
+    public function completeCase(Request $request,string $caseId):JsonResponse
+    {
+        $data=$request->validate(['settlement_reference'=>['required','string','min:3','max:200'],'evidence_reference'=>['required','string','min:5','max:500']]);
+        return response()->json(['success'=>true,'data'=>$this->cases->verifySettlementAndComplete($caseId,$this->actor($request),$data['settlement_reference'],$data['evidence_reference'])]);
+    }
+
+    public function approveCasePayoutRecipient(Request $request,string $caseId):JsonResponse
+    {
+        $data=$request->validate(['recipient_actor_id'=>['required','uuid'],'authority_basis'=>['required','string','min:5','max:2000'],'destination_type'=>['required','in:wallet,bank_transfer'],'beneficiary_id'=>['required_if:destination_type,bank_transfer','nullable','uuid']]);
+        return response()->json(['success'=>true,'data'=>$this->cases->approvePayoutRecipient($caseId,$this->actor($request),$data['recipient_actor_id'],$data['authority_basis'],$data['destination_type'],$data['beneficiary_id']??null)]);
+    }
+
+    public function reconcileCasePayout(Request $request,string $caseId):JsonResponse
+    {
+        return response()->json(['success'=>true,'data'=>$this->cases->reconcileCasePayout($caseId,$this->actor($request))]);
+    }
+
+    public function prepareCasePayout(Request $request,string $caseId):JsonResponse
+    {
+        $key=(string)($request->header('Idempotency-Key')??''); abort_unless($key!=='',422,'Idempotency-Key header is required.');
+        return response()->json(['success'=>true,'data'=>$this->cases->prepareCasePayout($caseId,$this->actor($request),$key)],201);
+    }
+
+    public function approveCasePayout(Request $request,string $caseId):JsonResponse
+    {
+        return response()->json(['success'=>true,'data'=>$this->cases->approveCasePayout($caseId,$this->actor($request))]);
+    }
+
+    public function requestPayoutHoldResolution(Request $request,string $caseId):JsonResponse
+    {
+        $data=$request->validate(['amount_minor'=>['required','integer','min:1'],'evidence_reference'=>['required','string','min:5','max:500']]);
+        $key=(string)($request->header('Idempotency-Key')??'');abort_unless($key!=='',422,'Idempotency-Key header is required.');
+        return response()->json(['success'=>true,'data'=>$this->cases->requestPayoutHoldResolution($caseId,$this->actor($request),(int)$data['amount_minor'],$data['evidence_reference'],$key)],201);
+    }
+
+    public function approvePayoutHoldResolution(Request $request,string $caseId):JsonResponse
+    {
+        return response()->json(['success'=>true,'data'=>$this->cases->approvePayoutHoldResolution($caseId,$this->actor($request))]);
+    }
+
+    public function verifyCustomerAddress(Request $request,string $userId):JsonResponse
+    {
+        $data=$request->validate([
+            'verification_method'=>['required','in:admin_review'],
+            'evidence_reference'=>['required','string','min:5','max:255'],
+        ]);
+        $actorId = $this->actor($request);
+        $updated=DB::connection('identity')->table('identity.user_addresses')->where('user_id',$userId)->update([
+            'verified_at'=>now(),'verified_by'=>$actorId,'verification_method'=>$data['verification_method'],
+            'verification_evidence_reference'=>trim($data['evidence_reference']),'updated_at'=>now(),
+        ]);
+        abort_if(!$updated,404,'Customer address was not found.');
+        $enrolled = app(\App\Modules\Identity\Application\Services\GeographicMembershipService::class)->enrollActiveRulesForUser($userId);
+        app(\App\Modules\Platform\Domain\Contracts\AuditServiceInterface::class)->record(new \App\Modules\Platform\Domain\ValueObjects\AuditEventData(
+            action: 'customer.address.verified', actorType: 'ADMIN', resourceType: 'identity.user_address',
+            correlationId: (string) $request->attributes->get('identity.correlation_id', \Illuminate\Support\Str::uuid()),
+            outcome: 'success', actorId: $actorId, resourceId: $userId,
+            afterState: ['verification_method'=>$data['verification_method'],'evidence_reference'=>trim($data['evidence_reference']),'enrolled_memberships'=>$enrolled],
+        ));
+        return response()->json(['success'=>true,'data'=>['user_id'=>$userId,'verified'=>true,'enrolled_memberships'=>$enrolled]]);
     }
 
     public function addStaff(AddStaffRequest $request, string $communityId): JsonResponse
@@ -441,7 +607,7 @@ final class FuneralAssistanceController
             ->where('community.id', $communityId)
             ->first([
                 'community.id', 'community.organisation_id', 'community.display_name', 'community.status',
-                'community.policy_version', 'community.created_by',
+                'community.city_id', 'community.policy_version', 'community.created_by',
             ]);
         abort_if($community === null, 404);
         $isOwner = $community->created_by === $actorId;

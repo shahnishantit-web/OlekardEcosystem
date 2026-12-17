@@ -22,6 +22,7 @@ final class FuneralCollectionReviewTest extends IntegrationTestCase
         config(['community_funeral.http_enabled' => true, 'queue.default' => 'sync']);
         $this->app->instance(OrganisationMembershipVerifier::class, new class implements OrganisationMembershipVerifier {
             public function assertActiveMembership(string $actorId, string $organisationId): void {}
+            public function assertActiveStaffAffiliation(string $actorId, string $organisationId): void {}
         });
     }
 

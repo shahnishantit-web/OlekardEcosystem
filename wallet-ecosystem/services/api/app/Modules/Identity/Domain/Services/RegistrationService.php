@@ -7,6 +7,7 @@ namespace App\Modules\Identity\Domain\Services;
 use App\Modules\Identity\Application\Commands\RegisterUserCommand;
 use App\Modules\Identity\Application\Commands\ResendOtpCommand;
 use App\Modules\Identity\Application\Commands\VerifyOtpCommand;
+use App\Modules\Identity\Application\Services\PhoneNumberNormalizer;
 use App\Modules\Identity\Domain\Contracts\OtpChallengeRepositoryInterface;
 use App\Modules\Identity\Domain\Contracts\UserRepositoryInterface;
 use App\Modules\Identity\Domain\Repositories\RoleRepositoryInterface;
@@ -33,6 +34,7 @@ final class RegistrationService
         private readonly EventPublisherInterface $events,
         private readonly AuditServiceInterface $audit,
         private readonly RoleRepositoryInterface $roles,
+        private readonly PhoneNumberNormalizer $phoneNumbers,
     ) {}
 
     /**
@@ -41,16 +43,23 @@ final class RegistrationService
      */
     public function initiateRegistration(RegisterUserCommand $cmd): OtpChallenge
     {
-        return DB::connection('platform')->transaction(function () use ($cmd): OtpChallenge {
+        $mobileNumber = $cmd->mobileNumber !== null ? $this->phoneNumbers->normalize($cmd->mobileNumber) : null;
+        $email = $cmd->email !== null ? mb_strtolower(trim($cmd->email)) : null;
+
+        return DB::connection('platform')->transaction(function () use ($cmd, $mobileNumber, $email): OtpChallenge {
             // Uniqueness check inside the transaction prevents TOCTOU race conditions (BR-014).
-            if ($cmd->mobileNumber !== null && $this->users->findByMobile($cmd->mobileNumber) !== null) {
-                throw IdentifierAlreadyRegisteredException::make();
+            if ($mobileNumber !== null) {
+                $normalizationConflict = DB::connection('identity')->table('identity.mobile_number_conflicts')
+                    ->where('normalized_number', $mobileNumber)->exists();
+                if ($normalizationConflict || $this->users->findByMobile($mobileNumber) !== null) {
+                    throw IdentifierAlreadyRegisteredException::make();
+                }
             }
-            if ($cmd->email !== null && $this->users->findByEmail($cmd->email) !== null) {
+            if ($email !== null && $this->users->findByEmail($email) !== null) {
                 throw IdentifierAlreadyRegisteredException::make();
             }
 
-            $identifier = $cmd->mobileNumber ?? $cmd->email;
+            $identifier = $mobileNumber ?? $email;
 
             // Unapproved Agent applicants receive a restricted role. The full
             // operational `agent` role is granted only by AgentLifecycleService
@@ -59,8 +68,8 @@ final class RegistrationService
             $defaultRole = $this->roles->findBySlug($defaultRoleSlug);
 
             $user = $this->users->create([
-                'mobile_number'   => $cmd->mobileNumber,
-                'email'           => $cmd->email,
+                'mobile_number'   => $mobileNumber,
+                'email'           => $email,
                 'status'          => 'pending_verification',
                 'actor_type'      => $cmd->actorType,
                 'default_role_id' => $defaultRole?->id,

@@ -32,7 +32,7 @@ final class GeographicMembershipRulesTest extends IdentityTestCase
         $contract = Mockery::mock(IdentityModuleContract::class);
         $contract->shouldReceive('hasPermission')->andReturnUsing(
             fn (string $actorId, string $permission): bool => $actorId === $this->adminId
-                && in_array($permission, ['configuration.policy.update', 'organisation.registry.read', 'organisation.registry.request'], true),
+                && in_array($permission, ['configuration.policy.update', 'organisation.registry.read', 'organisation.registry.request', 'organisation.registry.review'], true),
         );
         $this->service = new GeographicMembershipService($contract);
         $this->ids = $this->importLocations();
@@ -113,19 +113,57 @@ final class GeographicMembershipRulesTest extends IdentityTestCase
         $this->assertDatabaseHas('identity.organisation_memberships', ['organisation_id' => $this->organisationId, 'user_id' => $future, 'membership_source' => 'geographic_city'], 'identity');
     }
 
-    public function test_changed_customer_city_preserves_membership_and_opens_review_case(): void
+    public function test_changed_customer_city_suspends_access_until_new_verified_rule_matches(): void
     {
         $customer = $this->createUser('CUSTOMER');
         $this->saveAddress($customer, $this->ids['city']);
         $this->service->configureRule($this->organisationId, $this->ids['country'], $this->ids['state'], $this->ids['district'], $this->ids['city'], $this->adminId);
-        $this->saveAddress($customer, $this->ids['other_city']);
+        $this->saveAddress($customer, $this->ids['other_city'], false);
 
         $this->assertDatabaseHas('identity.organisation_memberships', [
-            'organisation_id' => $this->organisationId, 'user_id' => $customer, 'status' => 'active',
+            'organisation_id' => $this->organisationId, 'user_id' => $customer, 'status' => 'suspended',
         ], 'identity');
         $this->assertDatabaseHas('identity.organisation_membership_rule_reviews', [
             'organisation_id' => $this->organisationId, 'user_id' => $customer,
             'previous_city_id' => $this->ids['city'], 'current_city_id' => $this->ids['other_city'], 'status' => 'open',
+        ], 'identity');
+
+        DB::connection('identity')->table('identity.user_addresses')->where('user_id', $customer)->update([
+            'verified_at' => now(), 'verified_by' => $this->adminId, 'verification_method' => 'test_review',
+        ]);
+        $this->service->enrollActiveRulesForUser($customer);
+        $this->assertDatabaseHas('identity.organisation_memberships', [
+            'organisation_id' => $this->organisationId, 'user_id' => $customer, 'status' => 'suspended',
+        ], 'identity');
+
+        $this->service->configureRule($this->organisationId, $this->ids['country'], $this->ids['state'], $this->ids['other_district'], $this->ids['other_city'], $this->adminId);
+        $this->assertDatabaseHas('identity.organisation_memberships', [
+            'organisation_id' => $this->organisationId, 'user_id' => $customer, 'status' => 'active',
+            'membership_source' => 'geographic_city',
+        ], 'identity');
+    }
+
+    public function test_deactivating_city_rule_suspends_current_members_and_requires_review_record(): void
+    {
+        $customer = $this->createUser('CUSTOMER');
+        $this->saveAddress($customer, $this->ids['city']);
+        $this->service->configureRule($this->organisationId, $this->ids['country'], $this->ids['state'], $this->ids['district'], $this->ids['city'], $this->adminId);
+
+        $result = $this->service->deactivateRule($this->organisationId, $this->adminId, 'Service rules are being reviewed');
+        $this->assertSame(1, $result['suspended_memberships_count']);
+        $this->assertDatabaseHas('identity.organisation_memberships', [
+            'organisation_id' => $this->organisationId, 'user_id' => $customer, 'status' => 'suspended',
+        ], 'identity');
+        $review = DB::connection('identity')->table('identity.organisation_membership_rule_reviews')
+            ->where('organisation_id', $this->organisationId)->where('user_id', $customer)->where('status', 'open')->first();
+        $this->assertNotNull($review);
+        $this->assertSame('city_rule_deactivated', $review->reason);
+
+        $resolved = $this->service->resolveRuleReview((string) $review->id, $this->adminId, 'Verified current access and rule closure');
+        $this->assertSame('resolved', $resolved['status']);
+        $this->assertDatabaseHas('identity.organisation_membership_rule_reviews', [
+            'id' => $review->id, 'status' => 'resolved', 'resolved_by' => $this->adminId,
+            'resolution_comment' => 'Verified current access and rule closure',
         ], 'identity');
     }
 
@@ -171,7 +209,7 @@ final class GeographicMembershipRulesTest extends IdentityTestCase
         return $id;
     }
 
-    private function saveAddress(string $userId, string $cityId): void
+    private function saveAddress(string $userId, string $cityId, bool $verified = true): void
     {
         $hierarchy = $cityId === $this->ids['city'] ? $this->ids : [
             'country' => $this->ids['country'], 'state' => $this->ids['state'],
@@ -181,5 +219,10 @@ final class GeographicMembershipRulesTest extends IdentityTestCase
             'line_1' => '1 Test Street', 'country_id' => $hierarchy['country'],
             'state_province_id' => $hierarchy['state'], 'district_id' => $hierarchy['district'], 'city_id' => $cityId,
         ], 'customer_self_service', $userId);
+        if ($verified) {
+            DB::connection('identity')->table('identity.user_addresses')->where('user_id', $userId)->update([
+                'verified_at' => now(), 'verified_by' => $this->adminId, 'verification_method' => 'test_review',
+            ]);
+        }
     }
 }

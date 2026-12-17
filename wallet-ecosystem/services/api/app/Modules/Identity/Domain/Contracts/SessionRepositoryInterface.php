@@ -19,14 +19,14 @@ interface SessionRepositoryInterface
 
     public function updateStatus(string $id, string $status): void;
 
-    public function revokeAllForUser(string $userId): void;
+    public function revokeAllForUser(string $userId, ?string $actorType = null): void;
 
     public function revokeFamily(string $familyId): void;
 
     public function updateLastActivity(string $id): void;
 
     /** @return Session[] */
-    public function listActiveForUser(string $userId): array;
+    public function listActiveForUser(string $userId, ?string $actorType = null): array;
 
     /** @return Session[] */
     public function listActiveForDevice(string $deviceId): array;

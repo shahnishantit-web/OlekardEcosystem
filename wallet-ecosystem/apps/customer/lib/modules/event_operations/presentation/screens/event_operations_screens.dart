@@ -231,6 +231,7 @@ class _EventOperationsHomeScreenState
   List<Map<String, dynamic>> _organisations = [];
   List<Map<String, dynamic>> _events = [];
   Map<String, dynamic> _claims = {};
+  Set<String> _permissions = {};
   Map<String, dynamic>? _selectedEvent;
   String? _organisationId;
   String? _error;
@@ -238,10 +239,6 @@ class _EventOperationsHomeScreenState
   bool _loading = true;
   bool _busy = false;
 
-  Set<String> get _permissions =>
-      ((_claims['permissions'] as List<dynamic>?) ?? const [])
-          .map((value) => value.toString())
-          .toSet();
   bool _can(String permission) => _permissions.contains(permission);
   String _organisationName(Map<String, dynamic> row) =>
       (row['display_name'] ?? row['name'] ?? 'Organisation').toString();
@@ -595,6 +592,7 @@ class _EventOperationsHomeScreenState
     try {
       final service = ref.read(eventOperationsServiceProvider);
       final claims = await service.currentClaims();
+      final permissions = await service.currentPermissions();
       final organisations = await service.organisations();
       final stillValid =
           organisations.any((row) => row['id']?.toString() == _organisationId);
@@ -609,6 +607,7 @@ class _EventOperationsHomeScreenState
       if (!mounted) return;
       setState(() {
         _claims = claims;
+        _permissions = permissions.toSet();
         _organisations = organisations;
         _organisationId = selectedId;
         _events = events;

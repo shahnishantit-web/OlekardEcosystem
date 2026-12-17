@@ -62,7 +62,7 @@ interface IdentityModuleContract
      * Resolves via role-permission model. Returns false on unknown actor, missing role,
      * or missing permission. MUST NOT throw.
      */
-    public function hasPermission(string $actorId, string $permission): bool;
+    public function hasPermission(string $actorId, string $permission, ?string $actorContext = null): bool;
 
     // -------------------------------------------------------------------------
     // E09 extensions — Wallet-to-Wallet Transfer (Recipient Lookup)

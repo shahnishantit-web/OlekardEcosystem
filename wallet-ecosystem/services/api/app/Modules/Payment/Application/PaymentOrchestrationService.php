@@ -1230,7 +1230,7 @@ final class PaymentOrchestrationService implements PaymentOutcomeProcessor
     {
         return app()->environment('local')
             && config('payment.mock_bank.local_funeral_ledger_enabled') === true
-            && $intent->purpose_type === 'funeral_contribution'
+            && in_array($intent->purpose_type, ['funeral_contribution', 'funeral_case_contribution'], true)
             && $attempt->provider_code === 'mock_bank'
             && $attempt->status === PaymentAttemptStatus::Succeeded
             && $attempt->captured_amount_minor === $intent->amount_minor
@@ -1261,10 +1261,18 @@ final class PaymentOrchestrationService implements PaymentOutcomeProcessor
             Uuid::NAMESPACE_URL,
             'olekard.local/mock-bank/provider-clearing/'.$account->id.'/'.$currency,
         );
-        $creditAccountRef = (string) Uuid::uuid5(
-            Uuid::NAMESPACE_URL,
-            'olekard.local/mock-bank/funeral-contribution-suspense/'.$intent->organisation_id.'/'.$currency,
-        );
+        // Case contributions have their own custody account. This prevents a
+        // case payout from drawing on legacy household collections or another case.
+        $caseId = $intent->purpose_type === 'funeral_case_contribution'
+            ? DB::connection('community_services')->table('community_services.funeral_case_contributions')->where('id',$intent->purpose_reference)->value('case_id')
+            : null;
+        if ($intent->purpose_type === 'funeral_case_contribution' && ! is_string($caseId)) {
+            throw new \DomainException('A case contribution must resolve to its Funeral Assistance case before ledger capture.');
+        }
+        $suspenseReference = $intent->purpose_type === 'funeral_case_contribution'
+            ? 'olekard.local/mock-bank/funeral-case-suspense/'.$caseId.'/'.$currency
+            : 'olekard.local/mock-bank/funeral-contribution-suspense/'.$intent->organisation_id.'/'.$currency;
+        $creditAccountRef = (string) Uuid::uuid5(Uuid::NAMESPACE_URL, $suspenseReference);
 
         $this->ledger->registerAccount(
             $debitAccountRef, 'asset', $currency, $account->id, 'system_float',
@@ -1376,7 +1384,7 @@ final class PaymentOrchestrationService implements PaymentOutcomeProcessor
         $repository = $this->providerRepository ?? app(PaymentProviderRepositoryInterface::class);
         $moduleKey = match ($intent->purpose_type) {
             \App\Modules\Payment\Domain\PaymentContextIdentifiers::PURPOSE_PAID_EVENT_TICKET => \App\Modules\Payment\Domain\PaymentContextIdentifiers::MODULE_EVENTS,
-            'funeral_contribution' => 'funeral_contribution',
+            'funeral_contribution', 'funeral_case_contribution' => 'funeral_contribution',
             default => (string) $intent->purpose_type,
         };
         $query = new OptionsQuery(

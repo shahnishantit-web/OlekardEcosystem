@@ -33,6 +33,10 @@ final class RequireActorTypeMiddleware
             ], 403, ['X-Correlation-ID' => $correlationId]);
         }
 
+        if (strtoupper($actorType) === 'ADMIN') {
+            return app(RequireAdminAccountContextMiddleware::class)->handle($request, $next);
+        }
+
         return $next($request);
     }
 }

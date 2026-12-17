@@ -12,6 +12,7 @@ interface ProvidersProps {
   initialToken?: string;
   initialUser?: ActorDTO | null;
   initialSessionId?: string;
+  initialMfaEnrollmentRequired?: boolean;
 }
 
 export function Providers({
@@ -19,6 +20,7 @@ export function Providers({
   initialToken,
   initialUser,
   initialSessionId,
+  initialMfaEnrollmentRequired,
 }: ProvidersProps) {
   const [queryClient] = useState(
     () =>
@@ -39,6 +41,7 @@ export function Providers({
           {...(initialToken     ? { initialAccessToken: initialToken     } : {})}
           {...(initialUser      ? { initialUser:         initialUser      } : {})}
           {...(initialSessionId ? { initialSessionId:    initialSessionId } : {})}
+          {...(initialMfaEnrollmentRequired ? { initialMfaEnrollmentRequired: true } : {})}
         >
           {children}
           <ApiErrorNotifications />

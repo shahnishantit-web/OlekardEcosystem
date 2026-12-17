@@ -4,17 +4,23 @@ declare(strict_types=1);
 
 namespace App\Modules\Events\Application;
 
+use App\Modules\Events\Domain\Permissions\EventPermissions;
 use App\Modules\Identity\Domain\Contracts\IdentityModuleContract;
+use App\Modules\Events\Domain\Contracts\EventOrganisationMembershipAuthority;
 use Illuminate\Support\Facades\DB;
 
 /** Combines Identity's coarse permission with an exact, live Events-owned assignment. */
 final class ScopedEventAuthorization
 {
-    public function __construct(private readonly IdentityModuleContract $identity) {}
+    public function __construct(
+        private readonly IdentityModuleContract $identity,
+        private readonly EventOrganisationMembershipAuthority $membership,
+    ) {}
 
     public function assertOrganisation(string $actorId, string $organisationId, string $permission): void
     {
         $this->assertPermission($actorId, $permission);
+        $this->membership->assertActiveStaffAffiliation($actorId, $organisationId);
         $assigned = DB::connection('community_services')->table('community_services.event_authority_assignments')
             ->where('scope_type', 'organisation')->where('scope_id', $organisationId)
             ->where('organisation_id', $organisationId)->where('actor_id', $actorId)
@@ -30,16 +36,25 @@ final class ScopedEventAuthorization
             ->where('id', $eventId)->where('organisation_id', $organisationId)->first(['created_by']);
         abort_if($event === null, 404, 'Event was not found in the requested organisation.');
         $this->assertCreatorBoundary($actorId, (string) $event->created_by);
-        if ((string) $event->created_by === $actorId) {
-            // Ownership supplies visibility and record access. The action's
-            // global permission above and its lifecycle checks remain required.
+        $this->membership->assertActiveStaffAffiliation($actorId, $organisationId);
+        // A creator can continue to read and edit their own event under the
+        // organisation assignment. Other staff can receive either event-wide
+        // or organisation-wide team-role assignments.
+        if ((string) $event->created_by === $actorId
+            && $this->isCreatorScopedActor($actorId)
+            && in_array($permission, [EventPermissions::READ, EventPermissions::UPDATE, EventPermissions::ATTENDANCE_READ], true)) {
             return;
         }
         $assigned = $db->table('community_services.event_authority_assignments')
-            ->where('scope_type', 'event')->where('scope_id', $eventId)
-            ->where('event_id', $eventId)->where('organisation_id', $organisationId)
-            ->where('actor_id', $actorId)->where('permission_slug', $permission)
-            ->whereNull('revoked_at')->exists();
+            ->where('organisation_id', $organisationId)->where('actor_id', $actorId)
+            ->where('permission_slug', $permission)->whereNull('revoked_at')
+            ->where(static function ($scope) use ($eventId, $organisationId): void {
+                $scope->where(static function ($eventScope) use ($eventId): void {
+                    $eventScope->where('scope_type', 'event')->where('scope_id', $eventId)->where('event_id', $eventId);
+                })->orWhere(static function ($organisationScope) use ($organisationId): void {
+                    $organisationScope->where('scope_type', 'organisation')->where('scope_id', $organisationId)->whereNull('event_id');
+                });
+            })->exists();
         abort_unless($assigned, 403, 'An active assignment to this event is required.');
     }
 
@@ -51,17 +66,31 @@ final class ScopedEventAuthorization
         if ($db->transactionLevel() < 1) {
             throw new \LogicException('Event assignment locking must share the protected write transaction.');
         }
+        $this->membership->assertActiveStaffAffiliation($actorId, $organisationId);
         $event = $db->table('community_services.event_drafts')
             ->where('id', $eventId)->where('organisation_id', $organisationId)->first(['created_by']);
         abort_if($event === null, 404, 'Event was not found.');
         $this->assertCreatorBoundary($actorId, (string) $event->created_by);
-        if ((string) $event->created_by === $actorId) {
+        // Creators can update their own event using their organisation-scoped
+        // update assignment. Lock it in this transaction so revocation cannot
+        // race a sponsor or other event update.
+        if ((string) $event->created_by === $actorId
+            && $this->isCreatorScopedActor($actorId)
+            && $permission === EventPermissions::UPDATE) {
+            $this->lockOrganisationAssignment($actorId, $organisationId, $permission);
+
             return;
         }
         $assignment = $db->table('community_services.event_authority_assignments')
-            ->where('scope_type', 'event')->where('scope_id', $eventId)->where('event_id', $eventId)
             ->where('organisation_id', $organisationId)->where('actor_id', $actorId)
-            ->where('permission_slug', $permission)->whereNull('revoked_at')->lockForUpdate()->first();
+            ->where('permission_slug', $permission)->whereNull('revoked_at')
+            ->where(static function ($scope) use ($eventId, $organisationId): void {
+                $scope->where(static function ($eventScope) use ($eventId): void {
+                    $eventScope->where('scope_type', 'event')->where('scope_id', $eventId)->where('event_id', $eventId);
+                })->orWhere(static function ($organisationScope) use ($organisationId): void {
+                    $organisationScope->where('scope_type', 'organisation')->where('scope_id', $organisationId)->whereNull('event_id');
+                });
+            })->lockForUpdate()->first();
         abort_unless($assignment !== null, 403, 'An active assignment to this event is required.');
     }
 
@@ -73,6 +102,7 @@ final class ScopedEventAuthorization
         if ($db->transactionLevel() < 1) {
             throw new \LogicException('Organisation assignment locking must share the protected write transaction.');
         }
+        $this->membership->assertActiveStaffAffiliation($actorId, $organisationId);
         $assignment = $db->table('community_services.event_authority_assignments')
             ->where('scope_type', 'organisation')->where('scope_id', $organisationId)
             ->where('organisation_id', $organisationId)->where('actor_id', $actorId)
@@ -90,6 +120,7 @@ final class ScopedEventAuthorization
         $eventExists = $db->table('community_services.event_drafts')
             ->where('id', $eventId)->where('organisation_id', $organisationId)->exists();
         abort_unless($eventExists, 404, 'Event was not found in the requested organisation.');
+        $this->membership->assertActiveStaffAffiliation($actorId, $organisationId);
         if ($db->transactionLevel() < 1) {
             throw new \LogicException('Gate validation authorization must share the admission transaction.');
         }
@@ -118,6 +149,24 @@ final class ScopedEventAuthorization
     public function assertPermission(string $actorId, string $permission): void
     {
         abort_unless($this->identity->hasPermission($actorId, $permission), 403, 'Events permission is required.');
+        $identityUser = DB::connection('identity')->table('identity.users')
+            ->where('id', $actorId)->where('status', 'active')->first(['actor_type']);
+        abort_unless($identityUser !== null, 403, 'An active identity is required for this Events operation.');
+        if ((string) $identityUser->actor_type === 'ADMIN') {
+            $adminAccountActive = DB::connection('identity')->table('identity.users as identity_user')
+                ->join('identity.admin_users as account', 'account.identity_user_id', '=', 'identity_user.id')
+                ->where('identity_user.id', $actorId)->where('identity_user.actor_type', 'ADMIN')->where('identity_user.status', 'active')
+                ->where('account.status', 'active')->exists();
+            abort_unless($adminAccountActive, 403, 'An active Admin account is required for this Events operation.');
+            return;
+        }
+        abort_unless(
+            (string) $identityUser->actor_type === 'AGENT'
+                && in_array($permission, [EventPermissions::GATE_VALIDATE, EventPermissions::ATTENDANCE_READ], true)
+                && DB::connection('platform')->table('agent.agents')->where('user_id', $actorId)->where('status', 'active')->exists(),
+            403,
+            'An approved active Agent account is required for this Events operation.',
+        );
     }
 
     private function assertCreatorBoundary(string $actorId, string $creatorId): void

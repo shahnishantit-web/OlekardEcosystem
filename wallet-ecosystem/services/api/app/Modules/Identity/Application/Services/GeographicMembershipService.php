@@ -39,7 +39,7 @@ final class GeographicMembershipService
         $parent = $db->table('identity.geographic_locations')->where('id', $parentId)->where('active', true)->first(['level']);
         if ($parent === null) return [];
         $childLevels = match ($parent->level) {
-            'country' => ['state_province'],
+            'country' => $this->hasStateChildren($parentId) ? ['state_province'] : ['district'],
             'state_province' => ['district'],
             'district' => ['city'],
             default => [],
@@ -184,6 +184,7 @@ final class GeographicMembershipService
             ->where('address.user_id', $userId)
             ->first(['address.line_1', 'address.line_2', 'address.postal_code', 'address.country_id',
                 'address.state_province_id', 'address.district_id', 'address.city_id',
+                'address.verified_at', 'address.verified_by', 'address.verification_method', 'address.verification_evidence_reference',
                 DB::raw('COALESCE(country.display_name, legacy_country.display_name) as country_name'),
                 DB::raw('COALESCE(state.display_name, legacy_state.display_name) as state_province_name'),
                 DB::raw('COALESCE(district.display_name, legacy_district.display_name) as district_name'),
@@ -264,11 +265,11 @@ final class GeographicMembershipService
     }
 
     /** @return array{country:object,state:object,district:object,city:object} */
-    public function assertHierarchy(string $countryId, string $stateId, string $districtId, string $cityId): array
+    public function assertHierarchy(string $countryId, ?string $stateId, string $districtId, string $cityId): array
     {
         $country = $this->location($countryId, 'country');
-        $state = $this->location($stateId, 'state_province', $countryId);
-        $district = $this->location($districtId, 'district', $stateId);
+        $state = $stateId !== null && $stateId !== '' ? $this->location($stateId, 'state_province', $countryId) : null;
+        $district = $this->location($districtId, 'district', $state?->id ?? $countryId);
         $city = $this->location($cityId, 'city', $districtId);
         return compact('country', 'state', 'district', 'city');
     }
@@ -277,7 +278,7 @@ final class GeographicMembershipService
     public function upsertAddress(string $userId, array $address, string $source, ?string $actorId): array
     {
         $hierarchy = $this->assertHierarchy(
-            (string) $address['country_id'], (string) $address['state_province_id'],
+            (string) $address['country_id'], isset($address['state_province_id']) ? (string) $address['state_province_id'] : null,
             (string) $address['district_id'], (string) $address['city_id'],
         );
         $db = $this->db();
@@ -294,6 +295,10 @@ final class GeographicMembershipService
                 'city_id' => $hierarchy['city']->id,
                 'source' => $source,
                 'captured_by' => $actorId,
+                'verified_at' => null,
+                'verified_by' => null,
+                'verification_method' => null,
+                'verification_evidence_reference' => null,
                 'updated_at' => now(),
             ];
             $comparedFields = ['line_1', 'line_2', 'postal_code', 'country_id', 'state_province_id', 'district_id', 'city_id'];
@@ -339,17 +344,40 @@ final class GeographicMembershipService
         return $this->db()->table('identity.organisation_membership_rule_reviews as review')
             ->join('identity.organisations as organisation', 'organisation.id', '=', 'review.organisation_id')
             ->join('identity.users as user', 'user.id', '=', 'review.user_id')
+            ->leftJoin('identity.organisation_memberships as membership', 'membership.id', '=', 'review.membership_id')
             ->join('identity.geographic_locations as previous_city', 'previous_city.id', '=', 'review.previous_city_id')
             ->leftJoin('identity.geographic_locations as current_city', 'current_city.id', '=', 'review.current_city_id')
             ->where('review.status', 'open')->orderBy('review.created_at')
             ->get(['review.id', 'review.organisation_id', 'review.membership_id', 'review.reason', 'review.created_at',
                 'organisation.display_name as organisation_name', 'user.email as customer_email',
+                'membership.status as membership_status',
                 'previous_city.display_name as previous_city', 'current_city.display_name as current_city'])
             ->map(fn ($row) => (array) $row)->all();
     }
 
+    public function resolveRuleReview(string $reviewId, string $actorId, string $comment): array
+    {
+        $this->requireAdmin($actorId, 'organisation.registry.review');
+        return $this->db()->transaction(function () use ($reviewId, $actorId, $comment): array {
+            $review = $this->db()->table('identity.organisation_membership_rule_reviews')
+                ->where('id', $reviewId)->lockForUpdate()->first();
+            abort_if($review === null, 404, 'City membership reconciliation was not found.');
+            abort_if($review->status !== 'open', 409, 'City membership reconciliation is already resolved.');
+            $this->db()->table('identity.organisation_membership_rule_reviews')->where('id', $reviewId)->update([
+                'status' => 'resolved', 'resolved_at' => now(), 'resolved_by' => $actorId,
+                'resolution_comment' => trim($comment),
+            ]);
+            $this->authorityEvent($reviewId, 'resolved', $actorId,
+                'open', 'resolved', 'membership_rule_review', [
+                    'review_id' => $reviewId, 'organisation_id' => (string) $review->organisation_id,
+                    'user_id' => (string) $review->user_id, 'resolution_comment' => trim($comment),
+                ]);
+            return ['id' => $reviewId, 'status' => 'resolved'];
+        });
+    }
+
     /** @return array<string,mixed> */
-    public function preview(string $organisationId, string $countryId, string $stateId, string $districtId, string $cityId, string $actorId): array
+    public function preview(string $organisationId, string $countryId, ?string $stateId, string $districtId, string $cityId, string $actorId): array
     {
         $this->requireAdmin($actorId, 'organisation.registry.request');
         $org = $this->db()->table('identity.organisations')->where('id', $organisationId)->first();
@@ -367,7 +395,7 @@ final class GeographicMembershipService
     }
 
     /** @return array<string,mixed> */
-    public function configureRule(string $organisationId, string $countryId, string $stateId, string $districtId, string $cityId, string $actorId): array
+    public function configureRule(string $organisationId, string $countryId, ?string $stateId, string $districtId, string $cityId, string $actorId): array
     {
         $this->requireAdmin($actorId, 'organisation.registry.request');
         $db = $this->db();
@@ -406,11 +434,43 @@ final class GeographicMembershipService
         });
     }
 
+    /** Deactivation stops automatic enrollment; existing memberships and history remain intact. */
+    public function deactivateRule(string $organisationId, string $actorId, string $reason): array
+    {
+        $this->requireAdmin($actorId, 'organisation.registry.request');
+        return $this->db()->transaction(function () use ($organisationId, $actorId, $reason): array {
+            $rule = $this->db()->table('identity.organisation_membership_rules')->where('organisation_id', $organisationId)->lockForUpdate()->first();
+            abort_if($rule === null, 404, 'No city membership rule exists for this organisation.');
+            if ($rule->status === 'inactive') return ['id' => $rule->id, 'status' => 'inactive', 'existing_memberships_preserved' => true];
+            $this->db()->table('identity.organisation_membership_rules')->where('id', $rule->id)->update([
+                'status' => 'inactive', 'updated_by' => $actorId, 'updated_at' => now(),
+            ]);
+            $memberships = $this->db()->table('identity.organisation_memberships')
+                ->where('organisation_id', $organisationId)->where('membership_source', 'geographic_city')
+                ->where('source_reference', $rule->id)->where('status', 'active')->lockForUpdate()->get(['id', 'user_id']);
+            foreach ($memberships as $membership) {
+                $this->db()->table('identity.organisation_memberships')->where('id', $membership->id)
+                    ->update(['status' => 'suspended', 'updated_at' => now()]);
+                $this->authorityEvent((string) $membership->id, 'city_eligibility_suspended', $actorId,
+                    'active', 'suspended', 'membership', ['rule_id' => (string) $rule->id, 'reason' => 'city_rule_deactivated']);
+                $this->createReviewCase($organisationId, (string) $membership->user_id, (string) $membership->id,
+                    (string) $rule->city_id, null, 'city_rule_deactivated', $actorId);
+            }
+            $this->authorityEvent((string) $rule->id, 'deactivated', $actorId, (string) $rule->status, 'inactive', 'membership_rule', [
+                'organisation_id' => $organisationId, 'reason' => $reason,
+                'existing_memberships_suspended' => $memberships->count(), 'history_preserved' => true,
+            ]);
+            return ['id' => (string) $rule->id, 'status' => 'inactive', 'suspended_memberships_count' => $memberships->count(), 'history_preserved' => true];
+        });
+    }
+
     /** Apply active rules on Customer address capture; non-customer actor types are always excluded. */
     private function enrollForUser(string $userId, array $hierarchy): int
     {
         $user = $this->db()->table('identity.users')->where('id', $userId)->where('actor_type', 'CUSTOMER')->where('status', 'active')->first();
         if ($user === null) return 0;
+        $address = $this->db()->table('identity.user_addresses')->where('user_id', $userId)->whereNotNull('verified_at')->first(['city_id']);
+        if ($address === null || (string) $address->city_id !== (string) $hierarchy['city']->id) return 0;
         $rules = $this->db()->table('identity.organisation_membership_rules as rule')
             ->join('identity.organisations as organisation', 'organisation.id', '=', 'rule.organisation_id')
             ->where('rule.status', 'active')->where('organisation.status', 'active')
@@ -432,7 +492,17 @@ final class GeographicMembershipService
         $customer = $db->table('identity.users')->where('id', $userId)->where('actor_type', 'CUSTOMER')->where('status', 'active')->exists();
         if (! $customer) return false;
         $existing = $db->table('identity.organisation_memberships')->where('organisation_id', $orgId)->where('user_id', $userId)->lockForUpdate()->first();
-        if ($existing !== null) return false;
+        if ($existing !== null) {
+            if ($existing->membership_source !== 'geographic_city') return false;
+            if ($existing->status === 'active' && (string) $existing->source_reference === $ruleId) return false;
+            $db->table('identity.organisation_memberships')->where('id', $existing->id)->update([
+                'status' => 'active', 'source_reference' => $ruleId, 'evidence_reference' => 'geographic-rule:'.$ruleId,
+                'requested_by' => $actorId, 'reviewed_by' => null, 'updated_at' => now(),
+            ]);
+            $this->authorityEvent((string) $existing->id, 'geographic_reconciled', $actorId,
+                (string) $existing->status, 'active', 'membership', ['rule_id' => $ruleId, 'user_id' => $userId]);
+            return true;
+        }
         $id = (string) Uuid::uuid7();
         $inserted = $db->table('identity.organisation_memberships')->insertOrIgnore([
                 'id' => $id, 'organisation_id' => $orgId, 'user_id' => $userId, 'status' => 'active',
@@ -449,21 +519,27 @@ final class GeographicMembershipService
     {
         return $this->db()->table('identity.users as users')
             ->join('identity.user_addresses as address', 'address.user_id', '=', 'users.id')
-            ->where('users.actor_type', 'CUSTOMER')->where('users.status', 'active')
+            ->where('users.actor_type', 'CUSTOMER')->where('users.status', 'active')->whereNotNull('address.verified_at')
             ->where('address.country_id', $hierarchy['country']->id)
             ->where('address.district_id', $hierarchy['district']->id)->where('address.city_id', $hierarchy['city']->id);
     }
 
     private function reviewMembershipsAfterAddressChange(string $userId, ?string $previousCityId, string $currentCityId, ?string $actorId): void
     {
-        if ($previousCityId === null || $previousCityId === $currentCityId) return;
         $db = $this->db();
         $memberships = $db->table('identity.organisation_memberships as membership')
             ->join('identity.organisation_membership_rules as rule', 'rule.id', '=', 'membership.source_reference')
             ->where('membership.user_id', $userId)->where('membership.membership_source', 'geographic_city')
-            ->where('membership.status', 'active')->where('rule.city_id', '<>', $currentCityId)
-            ->get(['membership.id', 'membership.organisation_id']);
-        foreach ($memberships as $membership) $this->createReviewCase((string) $membership->organisation_id, $userId, (string) $membership->id, $previousCityId, $currentCityId, 'customer_address_changed', $actorId ?? $userId);
+            ->where('membership.status', 'active')->get(['membership.id', 'membership.organisation_id', 'rule.city_id as source_city_id']);
+        foreach ($memberships as $membership) {
+            $db->table('identity.organisation_memberships')->where('id', $membership->id)
+                ->update(['status' => 'suspended', 'updated_at' => now()]);
+            $this->authorityEvent((string) $membership->id, 'city_eligibility_suspended', $actorId ?? $userId,
+                'active', 'suspended', 'membership', ['reason' => 'customer_address_changed']);
+            $this->createReviewCase((string) $membership->organisation_id, $userId, (string) $membership->id,
+                $previousCityId ?? (string) $membership->source_city_id,
+                $currentCityId, 'customer_address_changed', $actorId ?? $userId);
+        }
     }
 
     private function openRuleChangeReviews(string $organisationId, string $previousCity, string $newCity, string $actorId): void
@@ -471,7 +547,14 @@ final class GeographicMembershipService
         $memberships = $this->db()->table('identity.organisation_memberships')
             ->where('organisation_id', $organisationId)->where('membership_source', 'geographic_city')
             ->where('status', 'active')->get(['id', 'user_id']);
-        foreach ($memberships as $membership) $this->createReviewCase($organisationId, (string) $membership->user_id, (string) $membership->id, $previousCity, $newCity, 'organisation_city_rule_changed', $actorId);
+        foreach ($memberships as $membership) {
+            $this->db()->table('identity.organisation_memberships')->where('id', $membership->id)
+                ->update(['status' => 'suspended', 'updated_at' => now()]);
+            $this->authorityEvent((string) $membership->id, 'city_eligibility_suspended', $actorId,
+                'active', 'suspended', 'membership', ['reason' => 'organisation_city_rule_changed']);
+            $this->createReviewCase($organisationId, (string) $membership->user_id, (string) $membership->id,
+                $previousCity, $newCity, 'organisation_city_rule_changed', $actorId);
+        }
     }
 
     private function createReviewCase(string $orgId, string $userId, string $membershipId, string $previousCity, ?string $currentCity, string $reason, string $actorId): void
@@ -481,20 +564,25 @@ final class GeographicMembershipService
             ->where('user_id', $userId)->where('previous_city_id', $previousCity)->where('reason', $reason)
             ->where('status', 'open')->lockForUpdate()->first();
         if ($existing === null) {
+            $reviewId = (string) Uuid::uuid7();
             $db->table('identity.organisation_membership_rule_reviews')->insert([
-                'id' => (string) Uuid::uuid7(), 'organisation_id' => $orgId, 'user_id' => $userId,
+                'id' => $reviewId, 'organisation_id' => $orgId, 'user_id' => $userId,
                 'membership_id' => $membershipId, 'previous_city_id' => $previousCity, 'current_city_id' => $currentCity,
                 'reason' => $reason, 'status' => 'open', 'created_at' => now(),
             ]);
+            $this->authorityEvent($reviewId, 'opened', $actorId, null, 'open', 'membership_rule_review', [
+                'organisation_id' => $orgId, 'user_id' => $userId, 'membership_id' => $membershipId,
+                'previous_city_id' => $previousCity, 'current_city_id' => $currentCity, 'reason' => $reason,
+            ]);
         } elseif ($existing->current_city_id !== $currentCity) {
             $db->table('identity.organisation_membership_rule_reviews')->where('id', $existing->id)->update(['current_city_id' => $currentCity]);
+            $this->authorityEvent((string) $existing->id, 'updated', $actorId, 'open', 'open', 'membership_rule_review', [
+                'organisation_id' => $orgId, 'user_id' => $userId, 'current_city_id' => $currentCity,
+                'reason' => $reason,
+            ]);
         } else {
             return;
         }
-        $this->authorityEvent($membershipId, 'city_review_opened', $actorId, 'active', 'open', 'membership', [
-            'organisation_id' => $orgId, 'user_id' => $userId, 'previous_city_id' => $previousCity,
-            'current_city_id' => $currentCity, 'reason' => $reason,
-        ]);
     }
 
     private function location(string $id, string $level, ?string $parentId = null): object
@@ -524,6 +612,13 @@ final class GeographicMembershipService
             'city' => 'identity.geographic_cities',
             default => throw ValidationException::withMessages(['level' => 'Unsupported location level.']),
         };
+    }
+
+    private function hasStateChildren(string $countryId): bool
+    {
+        $db = $this->db();
+        return $db->table('identity.geographic_states')->where('parent_id', $countryId)->where('active', true)->exists()
+            || $db->table('identity.geographic_locations')->where('parent_id', $countryId)->where('level', 'state_province')->where('active', true)->exists();
     }
 
     private function syncTypedLocation(string $locationId): void

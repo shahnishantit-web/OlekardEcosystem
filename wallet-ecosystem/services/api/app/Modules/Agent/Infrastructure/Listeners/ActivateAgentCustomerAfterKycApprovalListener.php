@@ -25,6 +25,13 @@ final class ActivateAgentCustomerAfterKycApprovalListener
             ->where('status', 'pending_kyc')
             ->update(['status' => 'active', 'updated_at' => now()]);
 
+        if ($userUpdated > 0) {
+            DB::connection('identity')->table('identity.customer_users')
+                ->where('identity_user_id', $userId)
+                ->where('status', 'pending_kyc')
+                ->update(['status' => 'active', 'updated_at' => now()]);
+        }
+
         // KYC may have collected the canonical address before this account was
         // eligible. Activate city-rule memberships only after the customer is active.
         if ($userUpdated > 0 || DB::connection('identity')->table('identity.users')->where('id', $userId)->where('actor_type', 'CUSTOMER')->where('status', 'active')->exists()) {

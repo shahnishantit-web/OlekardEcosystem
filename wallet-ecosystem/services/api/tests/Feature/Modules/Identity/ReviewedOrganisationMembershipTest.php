@@ -15,7 +15,7 @@ use Tests\Support\IdentityTestCase;
 
 final class ReviewedOrganisationMembershipTest extends IdentityTestCase
 {
-    protected $connectionsToTransact = ['identity'];
+    protected $connectionsToTransact = ['identity', 'community_services'];
 
     private string $maker;
     private string $reviewer;
@@ -90,6 +90,70 @@ final class ReviewedOrganisationMembershipTest extends IdentityTestCase
         $this->service->reviewMembership($second['id'], 'active', $this->reviewer);
         $this->service->assertActiveMembership($this->target, $org['id']);
         $this->addToAssertionCount(1);
+    }
+
+    public function test_city_membership_is_not_staff_affiliation_and_staff_affiliation_is_independent(): void
+    {
+        $org = $this->service->requestOrganisation('staff-registry-'.Uuid::uuid7(), 'Staff access community', 'org-evidence', $this->maker);
+        $this->service->reviewOrganisation($org['id'], 'pending_approval', $this->reviewer);
+        $this->service->approveOrganisation($org['id'], 'active', null, $this->approver);
+
+        DB::connection('identity')->table('identity.organisation_memberships')->insert([
+            'id' => (string) Uuid::uuid7(), 'organisation_id' => $org['id'], 'user_id' => $this->target,
+            'status' => 'active', 'evidence_reference' => 'city-rule', 'requested_by' => $this->maker,
+            'membership_source' => 'geographic_city', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $this->service->assertActiveMembership($this->target, $org['id']);
+        $this->assertHttp(403, fn () => $this->service->assertActiveStaffAffiliation($this->target, $org['id']));
+
+        $affiliation = $this->service->requestStaffAffiliation($org['id'], $this->target, 'board-resolution-42', $this->maker);
+        $this->assertSame('active', $affiliation['status']);
+        $this->service->assertActiveStaffAffiliation($this->target, $org['id']);
+        $communityId = (string) Uuid::uuid7();
+        DB::connection('community_services')->table('community_services.funeral_communities')->insert([
+            'id' => $communityId, 'organisation_id' => $org['id'], 'display_name' => 'Staff revoke test '.$communityId,
+            'status' => 'active', 'created_by' => $this->maker, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::connection('community_services')->table('community_services.funeral_community_staff')->insert([
+            'id' => (string) Uuid::uuid7(), 'community_id' => $communityId, 'actor_id' => $this->target,
+            'role' => 'manager', 'status' => 'active', 'granted_by' => $this->maker, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::connection('community_services')->table('community_services.event_authority_assignments')->insert([
+            'id' => (string) Uuid::uuid7(), 'scope_type' => 'organisation', 'scope_id' => $org['id'],
+            'organisation_id' => $org['id'], 'actor_id' => $this->target, 'permission_slug' => 'events.event.create',
+            'granted_by_actor_id' => $this->maker, 'granted_at' => now(), 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $this->assertDatabaseHas('identity.organisation_memberships', [
+            'organisation_id' => $org['id'], 'user_id' => $this->target, 'membership_source' => 'geographic_city',
+        ], 'identity');
+        $this->service->revokeStaffAffiliation($affiliation['id'], $this->reviewer);
+        $this->assertHttp(403, fn () => $this->service->assertActiveStaffAffiliation($this->target, $org['id']));
+        $this->assertDatabaseHas('identity.organisation_authority_events', [
+            'subject_type' => 'staff_affiliation', 'subject_id' => $affiliation['id'], 'action' => 'revoked',
+        ], 'identity');
+        $this->assertDatabaseHas('community_services.event_authority_assignments', [
+            'organisation_id' => $org['id'], 'actor_id' => $this->target, 'permission_slug' => 'events.event.create',
+        ], 'community_services');
+        $this->assertNotNull(DB::connection('community_services')->table('community_services.event_authority_assignments')
+            ->where('organisation_id', $org['id'])->where('actor_id', $this->target)->value('revoked_at'));
+        $this->assertDatabaseHas('community_services.funeral_community_staff', [
+            'community_id' => $communityId, 'actor_id' => $this->target, 'status' => 'revoked',
+        ], 'community_services');
+        $renewed = $this->service->requestStaffAffiliation($org['id'], $this->target, 'new-board-resolution-43', $this->maker);
+        $this->assertSame('active', $renewed['status']);
+        $this->service->assertActiveStaffAffiliation($this->target, $org['id']);
+        $this->assertNotNull(DB::connection('community_services')->table('community_services.event_authority_assignments')
+            ->where('organisation_id', $org['id'])->where('actor_id', $this->target)->value('revoked_at'));
+    }
+
+    public function test_identical_pending_organisation_submission_returns_existing_request(): void
+    {
+        $reference = 'retry-registry-'.Uuid::uuid7();
+        $first = $this->service->requestOrganisation($reference, 'Retry organisation', 'same-evidence', $this->maker);
+        $retry = $this->service->requestOrganisation($reference, 'Retry organisation', 'same-evidence', $this->maker);
+        $this->assertSame($first['id'], $retry['id']);
+        $this->assertTrue($retry['reused']);
+        $this->assertHttp(409, fn () => $this->service->requestOrganisation($reference, 'Different name', 'same-evidence', $this->maker));
     }
 
     private function assertDenied(string $orgId): void

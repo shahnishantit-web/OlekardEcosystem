@@ -34,7 +34,8 @@ final class UserController
 
     public function index(Request $request): JsonResponse
     {
-        $query = DB::connection('identity')->table('identity.users')->where('actor_type', 'CUSTOMER');
+        $query = DB::connection('identity')->table('identity.users')->where('actor_type', 'CUSTOMER')
+            ->whereIn('id', DB::connection('identity')->table('identity.customer_users')->select('identity_user_id'));
 
         if ($search = $request->query('q')) {
             $profileIds = DB::connection('profile')->table('profile.user_profiles')
@@ -85,6 +86,7 @@ final class UserController
         $user = DB::connection('identity')->table('identity.users')
             ->where('id', $userId)
             ->where('actor_type', 'CUSTOMER')
+            ->whereIn('id', DB::connection('identity')->table('identity.customer_users')->select('identity_user_id'))
             ->first();
 
         if ($user === null) {
@@ -126,13 +128,14 @@ final class UserController
             'address.line_2' => ['nullable', 'string', 'max:255'],
             'address.postal_code' => ['nullable', 'string', 'max:32'],
             'address.country_id' => ['required', 'uuid'],
-            'address.state_province_id' => ['required', 'uuid'],
+            'address.state_province_id' => ['nullable', 'uuid'],
             'address.district_id' => ['required', 'uuid'],
             'address.city_id' => ['required', 'uuid'],
         ]);
 
         $customerExists = DB::connection('identity')->table('identity.users')
-            ->where('id', $userId)->where('actor_type', 'CUSTOMER')->exists();
+            ->where('id', $userId)->where('actor_type', 'CUSTOMER')
+            ->whereIn('id', DB::connection('identity')->table('identity.customer_users')->select('identity_user_id'))->exists();
         abort_unless($customerExists, 404, 'Customer not found.');
 
         $adminId = (string) $request->attributes->get('identity.user_id', '');
@@ -141,7 +144,7 @@ final class UserController
 
         // Validate the full location hierarchy before changing either part of the profile.
         $this->geographicMemberships->assertHierarchy(
-            $data['address']['country_id'], $data['address']['state_province_id'],
+            $data['address']['country_id'], $data['address']['state_province_id'] ?? null,
             $data['address']['district_id'], $data['address']['city_id'],
         );
 
@@ -220,6 +223,7 @@ final class UserController
         $user = DB::connection('identity')->table('identity.users')
             ->where('id', $userId)
             ->where('actor_type', 'CUSTOMER')
+            ->whereIn('id', DB::connection('identity')->table('identity.customer_users')->select('identity_user_id'))
             ->first(['id', 'status']);
 
         if ($user === null) {

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Modules\Identity\Infrastructure\Http\Controllers;
 
 use App\Modules\Identity\Application\Commands\LoginWithPinCommand;
+use App\Modules\Identity\Application\Services\PhoneNumberNormalizer;
 use App\Modules\Agent\Application\Services\AgentProfilePayloadBuilder;
 use App\Modules\Identity\Domain\Exceptions\AccountLockedException;
 use App\Modules\Identity\Domain\Exceptions\DeviceBlockedException;
@@ -35,6 +36,7 @@ final class AgentAuthController extends Controller
         private readonly IpHasher              $ipHasher,
         private readonly AgentProfilePayloadBuilder $profiles,
         private readonly RegistrationService $registration,
+        private readonly PhoneNumberNormalizer $phoneNumbers,
     ) {}
 
     /**
@@ -50,8 +52,14 @@ final class AgentAuthController extends Controller
         $idempotencyKey = $request->header('X-Idempotency-Key', '');
         $ipHash         = $this->ipHasher->hash($request->ip() ?? '0.0.0.0');
 
-        $phone   = (string) $request->input('phone', '');
+        $phoneInput = (string) $request->input('phone', '');
         $pin = (string) $request->input('pin', $request->input('pin_hash', ''));
+
+        try {
+            $phone = $this->phoneNumbers->normalize($phoneInput);
+        } catch (\Illuminate\Validation\ValidationException) {
+            return $this->errorResponse('VALIDATION', 'Enter a valid international phone number.', 422, $correlationId);
+        }
 
         if ($phone === '' || preg_match('/\A[0-9]+\z/', $pin) !== 1) {
             return $this->errorResponse('VALIDATION', 'phone and a numeric PIN are required.', 422, $correlationId);
@@ -59,14 +67,16 @@ final class AgentAuthController extends Controller
 
         $rawFingerprint = self::RAW_FINGERPRINT_PREFIX . $phone;
 
-        $identityUser = DB::connection('identity')->table('identity.users')->where('mobile_number', $phone)->first(['id', 'actor_type']);
-        if ($identityUser === null || $identityUser->actor_type !== 'AGENT') {
+        $identityUser = DB::connection('identity')->table('identity.users')->where(static function ($query) use ($phone): void {
+            $query->where('mobile_number', $phone)->orWhere('mobile_number_normalized', $phone);
+        })->first(['id', 'status']);
+        if ($identityUser === null || $identityUser->status !== 'active') {
             return $this->errorResponse('IDENTITY_002', 'Invalid phone or PIN.', 401, $correlationId);
         }
-        $isAgent = DB::connection('platform')->table('agent.agents')->where('user_id', $identityUser->id)->exists();
-        $hasApplication = DB::connection('platform')->table('agent.agent_applications')->where('user_id', $identityUser->id)->where('status', '!=', 'rejected')->exists();
-        if (! $isAgent && ! $hasApplication) {
-            return $this->errorResponse('AGENT_NOT_APPROVED', 'No Agent application is available for this account.', 403, $correlationId);
+        $isActiveAgent = DB::connection('platform')->table('agent.agents')
+            ->where('user_id', $identityUser->id)->where('status', 'active')->exists();
+        if (! $isActiveAgent) {
+            return $this->errorResponse('AGENT_NOT_APPROVED', 'Agent access is available after approval and activation.', 403, $correlationId);
         }
 
         try {
@@ -79,6 +89,7 @@ final class AgentAuthController extends Controller
                 rawDeviceFingerprint: $rawFingerprint,
                 deviceName:           'Agent App',
                 platform:             'mobile',
+                actorContext:         'AGENT',
             ));
 
             $agentPayload = $this->profiles->build($session->userId, $phone);
@@ -116,8 +127,10 @@ final class AgentAuthController extends Controller
     public function initiateOnboarding(Request $request): JsonResponse
     {
         $correlationId = $request->header('X-Correlation-ID', (string) Str::uuid());
-        $phone = trim((string) $request->input('phone', ''));
-        if (preg_match('/^\\+[1-9][0-9]{7,14}$/', $phone) !== 1) {
+        $phoneInput = trim((string) $request->input('phone', ''));
+        try {
+            $phone = $this->phoneNumbers->normalize($phoneInput);
+        } catch (\Illuminate\Validation\ValidationException) {
             return $this->errorResponse('VALIDATION_ERROR', 'Enter a valid international phone number.', 422, $correlationId);
         }
         try {

@@ -66,6 +66,26 @@ function loginAndGetJwt(string $mobile, string $pin, string $deviceId): array
 
 describe('Token issuance â€” JWT structure', function (): void {
 
+    it('returns permissions through the authenticated session endpoint instead of embedding them in the JWT', function (): void {
+        loginAndGetJwt('+26771001000', '000111', 'dev-ti-permissions');
+
+        $login = test()->postJson('/v1/auth/login', [
+            'identifier' => '+26771001000',
+            'credential_type' => 'pin',
+            'credential' => '000111',
+            'device_fingerprint' => 'dev-ti-permissions',
+        ]);
+
+        $login->assertStatus(200);
+        $token = $login->json('data.access_token');
+        $payload = jwtDecode(explode('.', $token)[1]);
+        expect($payload)->not->toHaveKey('permissions');
+
+        test()->getJson('/v1/auth/permissions', ['Authorization' => 'Bearer ' . $token])
+            ->assertOk()
+            ->assertJsonStructure(['success', 'data' => ['permissions'], 'error', 'correlation_id', 'meta']);
+    });
+
     it('issues a JWT with alg=ES256 in the header (AC-024)', function (): void {
         loginAndGetJwt('+26771001001', '111222', 'dev-ti-001');
 

@@ -176,7 +176,7 @@ export function UserManagementPage() {
         }
       />
 
-      {authenticatedClient && hasPermission('admin.write') && <CustomerOnboardingPanel client={authenticatedClient} onStarted={() => void fetchUsers(1)} />}
+      {authenticatedClient && hasPermission('adminapp.users.write') && <CustomerOnboardingPanel client={authenticatedClient} onStarted={() => void fetchUsers(1)} />}
 
       <Card className="mb-6 p-4">
         <form onSubmit={handleSearch} className="flex flex-wrap gap-3 items-end">

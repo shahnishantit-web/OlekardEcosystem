@@ -6,10 +6,12 @@ namespace App\Modules\Identity\Infrastructure\Http\Controllers;
 
 use App\Modules\Identity\Domain\Exceptions\InvalidCredentialsException;
 use App\Modules\Identity\Domain\Services\SessionService;
+use App\Modules\Identity\Domain\Services\PermissionResolverService;
 use App\Modules\Identity\Infrastructure\Security\IpHasher;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 /**
@@ -22,7 +24,54 @@ final class SessionController extends Controller
     public function __construct(
         private readonly SessionService $sessions,
         private readonly IpHasher $ipHasher,
+        private readonly PermissionResolverService $permissions,
     ) {}
+
+    /**
+     * GET /v1/auth/permissions
+     * Return the current permission list once per authenticated client session.
+     * This list is for client-side UI only; API authorization resolves permissions server-side.
+     */
+    public function permissions(Request $request): JsonResponse
+    {
+        $correlationId = $request->header('X-Correlation-ID', (string) Str::uuid());
+        $userId = (string) $request->attributes->get('identity.user_id', '');
+
+        return response()->json([
+            'success' => true,
+            'data' => ['permissions' => $this->permissions->resolveAllForActor(
+                $userId,
+                strtoupper((string) $request->attributes->get('identity.actor_type', 'CUSTOMER')),
+            )],
+            'error' => null,
+            'correlation_id' => $correlationId,
+            'meta' => null,
+        ], 200, [
+            'X-Correlation-ID' => $correlationId,
+            'Cache-Control' => 'no-store, private',
+        ]);
+    }
+
+    /** Validated by the Admin account middleware on every call; used by Next.js route protection. */
+    public function adminContext(Request $request): JsonResponse
+    {
+        $userId = (string) $request->attributes->get('identity.user_id', '');
+        $account = \Illuminate\Support\Facades\DB::connection('identity')->table('identity.admin_users')
+            ->where('identity_user_id', $userId)->where('status', 'active')->first(['id', 'status']);
+        abort_if($account === null, 403, 'An active Admin account is required.');
+
+        return response()->json(['success' => true, 'data' => [
+            'account_id' => (string) $account->id,
+            'identity_user_id' => $userId,
+            'session_id' => (string) $request->attributes->get('identity.session_id', ''),
+            'actor_type' => 'ADMIN',
+            'account_status' => 'active',
+            'profile' => [
+                'id' => $userId,
+                'email' => (string) DB::connection('identity')->table('identity.users')->where('id', $userId)->value('email'),
+            ],
+        ], 'error' => null])->header('Cache-Control', 'no-store, private');
+    }
 
     /**
      * GET /v1/auth/sessions
@@ -33,7 +82,8 @@ final class SessionController extends Controller
         $correlationId = $request->header('X-Correlation-ID', (string) Str::uuid());
         $userId        = (string) $request->attributes->get('identity.user_id');
 
-        $sessions = $this->sessions->listActiveSessions($userId);
+        $actorType = (string) $request->attributes->get('identity.actor_type', 'CUSTOMER');
+        $sessions = $this->sessions->listActiveSessions($userId, $actorType);
 
         return response()->json([
             'success' => true,
@@ -123,6 +173,9 @@ final class SessionController extends Controller
 
         // Ownership check — session must belong to the authenticated user
         if ($session->user_id !== $userId) {
+            return $this->errorResponse('IDENTITY_012', 'Session not found.', 404, $correlationId);
+        }
+        if (strtoupper((string) $session->actor_type) !== strtoupper($actorType)) {
             return $this->errorResponse('IDENTITY_012', 'Session not found.', 404, $correlationId);
         }
 

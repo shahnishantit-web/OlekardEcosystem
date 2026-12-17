@@ -174,3 +174,24 @@ Role lookup follow-up: Identity already contains the system `admin` role with di
 The fresh guarded current-source checks pass: Events 88/667, CORS 3/52, Identity MFA 10/70, unit contracts 11/29 and separate-session cancellation/registration/admission races; full Chromium 2/2 with persisted `3|3|1|1|3|5|0|0|0|0|0|0`; native Customer/Agent UI tests pass with same-run persisted `2|2|1|1|1|0|0|0|0|0|0|0`, including zero Wallet captures. Focused Admin tests pass 2 suites/6 tests, TypeScript exits 0, and focused lint has no warnings. Full run identifiers and warnings are in `evidence.md`.
 
 Disposition correction: T014 is **APPROVED DEFERRED** for the P26 release scope under project-owner-approved P26-SC-014. Earlier dated text in this matrix and `tasks.md` saying another package-level Governance scope approval was still required is historical and superseded; no such package-level workflow was found. The Constitution Principle 15 release acceptance/security gates remain distinct and production is not authorized. T016/T024 do not have actual reviewer appointment, conflict/independence records, findings or signed outcomes. Overall P26 remains **PARTIAL**.
+
+## 2026-12-14 requirement checks
+
+| Requirement | Result | Evidence / remaining gate |
+|---|---|---|
+| Events-only organisation onboarding and affiliation | IN IMPLEMENTATION | New Events-owned tables/services/API/Admin flow must pass isolated DB checks; no shared Identity org writes are permitted. |
+| Existing event references survive cutover | PENDING VERIFICATION | Backfill retains IDs; verify existing draft, assignment, sponsor and report joins after migration. |
+| Customer and Consumer are parallel variants | OWNER DECISION RECORDED | Both remain supported until client approves retirement; test separately. |
+| Invitation requires registered/authenticated matching Customer | EXISTING CONTRACT; REGRESSION REQUIRED | Auth and recipient binding appear in current routes/services; verify all denial and replay paths. |
+| Gate admission online-only | OWNER DECISION RECORDED; REGRESSION REQUIRED | No offline admission. Verify fail-closed UI and API behavior during network failure. |
+
+## 2026-12-14 implementation checkpoint
+
+| Requirement | Result | Evidence / remaining gate |
+|---|---|---|
+| Events-owned organisation lifecycle and immediate staff affiliation | PASS (isolated) | 3 API tests/20 assertions, with idempotent legacy backfill and Identity isolation |
+| Keep existing event references | PASS (isolated migration replay) | Legacy UUIDs retained; review generated conflict log before production migration |
+| Admin organisation management | PASS (focused) | 1 Jest test, TypeScript and ESLint passed |
+| Customer and Consumer remain supported variants | PASS (widget tests) | 15 event tests each; client retirement approval still pending |
+| Authenticated invite and online-only admission | PASS (focused) | 10 API tests/114 assertions and 4 Agent widget tests |
+| Full suite / live Android | PARTIAL / NOT VERIFIED | 7 broad-suite fixture/state failures; no OleKard app installed on connected device |

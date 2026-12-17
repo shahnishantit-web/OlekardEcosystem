@@ -75,6 +75,7 @@ export const NAV_SECTIONS: NavSection[] = [
         'adminapp.kyc.review', 'adminapp.agents.manage', 'adminapp.wallets.read',
         'adminapp.transactions.read', 'events.event.create', 'events.event.read',
         'events.event.review', 'events.event.publish', 'organisation.registry.read',
+        'events.organisation.read', 'events.organisation.request', 'events.organisation.review', 'events.organisation.approve',
         'organisation.registry.request', 'organisation.registry.review',
         'organisation.registry.approve', 'community.funeral.manage',
         'community.funeral.review', 'community.funeral.report',
@@ -99,6 +100,7 @@ export const NAV_SECTIONS: NavSection[] = [
       {
         kind: 'group', label: 'Agents', icon: UserCheck, items: [
           { href: '/agents', label: 'Agent Management', icon: UserCheck, requiredPermission: 'adminapp.agents.manage' },
+          { href: '/agents/approvals', label: 'Agent Approval Queue', icon: ClipboardCheck, requiredPermission: 'adminapp.agents.approve' },
           { href: '/float', label: 'Agent Float', icon: Banknote, requiredPermission: 'adminapp.float.manage' },
         ],
       },
@@ -162,11 +164,12 @@ export const NAV_SECTIONS: NavSection[] = [
       },
       {
         kind: 'group', label: 'Events', icon: Calendar, items: [
-          { href: '/community/events', label: 'Event Authoring & Review', icon: Calendar, requiredPermissions: ['events.event.create', 'events.event.read', 'events.event.review', 'events.event.publish'] },
+          { href: '/community/event-organisations', label: 'Event Organisation Onboarding & Staff', icon: Building2, requiredPermissions: ['events.organisation.read', 'events.organisation.request', 'events.organisation.review', 'events.organisation.approve', 'events.organisation.staff.manage'] },
+          { href: '/community/events', label: 'Event Authoring & Review', icon: Calendar, requiredPermissions: ['events.organisation.staff.manage', 'events.event.create', 'events.event.read', 'events.event.update', 'events.event.submit', 'events.event.review', 'events.price.approve', 'events.currency.assign', 'events.event.publish', 'events.sales.pause', 'events.sales.resume', 'events.event.cancel.request', 'events.event.cancel.approve', 'events.complimentary.approve', 'events.gate.assignment.manage', 'events.gate.validate', 'events.attendance.read', 'events.ticket.refund.request', 'events.ticket.refund.exception.review', 'events.payout.request', 'events.payout.approve', 'events.assignment.grant', 'events.assignment.revoke'] },
           { href: '/community/sponsor-reports', label: 'Sponsor Event Reports', icon: BarChart2, requiredPermissions: ['events.attendance.read', 'events.event.read'] },
         ],
       },
-      { href: '/community/funeral-assistance', label: 'Funeral Assistance', icon: Users, requiredPermissions: ['community.funeral.manage', 'community.funeral.review', 'community.funeral.household.read', 'community.funeral.report'] },
+      { href: '/community/funeral-assistance', label: 'Funeral Assistance', icon: Users, requiredPermissions: ['community.funeral.manage', 'community.funeral.review', 'community.funeral.household.read', 'community.funeral.report', 'community.funeral.payout.request', 'community.funeral.payout.approve'] },
       { href: '/support/cases', label: 'Support Cases', icon: Inbox, requiredPermission: 'support.investigate' },
     ],
   },
@@ -209,6 +212,7 @@ export const NAV_SECTIONS: NavSection[] = [
       },
       {
         kind: 'group', label: 'Access & Governance', icon: KeyRound, items: [
+          { href: '/admin-users', label: 'Admin Users', icon: Users, requiredPermission: 'admin.user.read' },
           { href: '/roles', label: 'Roles', icon: KeyRound, requiredPermission: 'adminapp.roles.manage' },
           { href: '/audit', label: 'Audit Events', icon: FileText, requiredPermissions: ['adminapp.audit.read', 'audit.read'] },
           { href: '/configuration', label: 'Configuration', icon: Settings, requiredPermissions: ['configuration.policy.view', 'configuration.policy.update', 'configuration.approve'] },

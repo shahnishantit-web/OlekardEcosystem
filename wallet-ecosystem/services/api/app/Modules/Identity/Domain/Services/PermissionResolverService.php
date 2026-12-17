@@ -12,6 +12,7 @@ use App\Modules\Platform\Domain\Contracts\ConfigurationServiceInterface;
 use App\Modules\Platform\Domain\Contracts\MetricsCollectorInterface;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Redis;
+use Throwable;
 
 /**
  * Resolves the full permission set for an actor, with Redis-backed caching.
@@ -37,21 +38,43 @@ final class PermissionResolverService
      * Writes to Redis cache unless TTL=0 (no-cache mode).
      * Returns empty array for unknown actor without throwing.
      */
-    public function resolveAllForActor(string $actorId): array
+    public function resolveAllForActor(string $actorId, ?string $actorContext = null): array
     {
+        $actorContext = $actorContext !== null ? strtoupper($actorContext) : null;
         $ttl = $this->getCacheTtl();
 
         if ($ttl > 0) {
-            $cached = $this->readFromCache($actorId);
+            try {
+                $cached = $this->readFromCache($actorId, $actorContext);
+            } catch (Throwable $exception) {
+                if (! IdentityRedisAvailability::isUnavailable($exception)) {
+                    throw $exception;
+                }
+
+                logger()->warning('Identity Redis unavailable; resolving permissions from database.', [
+                    'operation' => 'permission_cache_read',
+                ]);
+                $cached = null;
+            }
             if ($cached !== null) {
                 return $cached;
             }
         }
 
-        $slugs = $this->loadFromDatabase($actorId);
+        $slugs = $this->loadFromDatabase($actorId, $actorContext);
 
         if ($ttl > 0) {
-            $this->writeToCache($actorId, $slugs, $ttl);
+            try {
+                $this->writeToCache($actorId, $actorContext, $slugs, $ttl);
+            } catch (Throwable $exception) {
+                if (! IdentityRedisAvailability::isUnavailable($exception)) {
+                    throw $exception;
+                }
+
+                logger()->warning('Identity Redis unavailable; permission result was returned without caching.', [
+                    'operation' => 'permission_cache_write',
+                ]);
+            }
         }
 
         return $slugs;
@@ -62,12 +85,12 @@ final class PermissionResolverService
      * Uses the cache if TTL > 0, otherwise queries the DB.
      * Returns false (never throws) for unknown actors or missing permissions.
      */
-    public function hasPermission(string $actorId, string $permission): bool
+    public function hasPermission(string $actorId, string $permission, ?string $actorContext = null): bool
     {
-        $permissions = $this->resolveAllForActor($actorId);
+        $permissions = $this->resolveAllForActor($actorId, $actorContext);
         $granted     = in_array($permission, $permissions, true);
 
-        $actorType = $this->resolveActorType($actorId);
+        $actorType = strtoupper($actorContext ?? $this->resolveActorType($actorId));
 
         if ($granted) {
             $this->metrics->increment('identity.authorization.permission_granted', [
@@ -90,24 +113,43 @@ final class PermissionResolverService
      */
     public function invalidateCache(string $actorId): void
     {
-        Redis::connection(IdentityRedisKeys::REDIS_CONNECTION)
-            ->del(IdentityRedisKeys::actorPermissions($actorId));
+        try {
+            $redis = Redis::connection(IdentityRedisKeys::REDIS_CONNECTION);
+            foreach ([
+                IdentityRedisKeys::actorPermissions($actorId),
+                $this->contextCacheKey($actorId, 'ADMIN'),
+                $this->contextCacheKey($actorId, 'CUSTOMER'),
+                $this->contextCacheKey($actorId, 'AGENT'),
+            ] as $key) {
+                $redis->del($key);
+            }
+        } catch (Throwable $exception) {
+            if (! IdentityRedisAvailability::isUnavailable($exception)) {
+                throw $exception;
+            }
+
+            logger()->warning('Identity Redis unavailable; permission cache invalidation was skipped.', [
+                'operation' => 'permission_cache_invalidation',
+            ]);
+        }
     }
 
-    private function loadFromDatabase(string $actorId): array
+    private function loadFromDatabase(string $actorId, ?string $actorContext): array
     {
         $user = DB::connection('identity')
             ->table('identity.users')
             ->where('id', $actorId)
-            ->first(['default_role_id']);
+            ->first(['default_role_id', 'actor_type']);
 
         if ($user === null) {
             return [];
         }
 
-        $roleIds = array_filter([$user->default_role_id ?? null]);
+        $roleIds = $actorContext === null || strtoupper((string) $user->actor_type) === $actorContext
+            ? array_filter([$user->default_role_id ?? null])
+            : [];
 
-        $additionalRoleIds = $this->userRoles->getActorRoleIds($actorId);
+        $additionalRoleIds = $this->userRoles->getActorRoleIds($actorId, $actorContext);
 
         $allRoleIds = array_unique(array_merge($roleIds, $additionalRoleIds));
 
@@ -118,10 +160,10 @@ final class PermissionResolverService
         return $this->rolePermissions->getPermissionSlugsForRoles($allRoleIds);
     }
 
-    private function readFromCache(string $actorId): ?array
+    private function readFromCache(string $actorId, ?string $actorContext): ?array
     {
         $raw = Redis::connection(IdentityRedisKeys::REDIS_CONNECTION)
-            ->get(IdentityRedisKeys::actorPermissions($actorId));
+            ->get($actorContext === null ? IdentityRedisKeys::actorPermissions($actorId) : $this->contextCacheKey($actorId, $actorContext));
 
         if ($raw === null || $raw === false) {
             return null;
@@ -132,10 +174,10 @@ final class PermissionResolverService
         return is_array($decoded) ? $decoded : null;
     }
 
-    private function writeToCache(string $actorId, array $slugs, int $ttl): void
+    private function writeToCache(string $actorId, ?string $actorContext, array $slugs, int $ttl): void
     {
         Redis::connection(IdentityRedisKeys::REDIS_CONNECTION)->setex(
-            IdentityRedisKeys::actorPermissions($actorId),
+            $actorContext === null ? IdentityRedisKeys::actorPermissions($actorId) : $this->contextCacheKey($actorId, $actorContext),
             $ttl,
             json_encode($slugs),
         );
@@ -144,6 +186,11 @@ final class PermissionResolverService
     private function getCacheTtl(): int
     {
         return (int) $this->config->getOrDefault('auth.permission_cache_ttl', 300);
+    }
+
+    private function contextCacheKey(string $actorId, string $actorContext): string
+    {
+        return IdentityRedisKeys::actorPermissions($actorId).':context:'.strtolower($actorContext);
     }
 
     private function resolveActorType(string $actorId): string

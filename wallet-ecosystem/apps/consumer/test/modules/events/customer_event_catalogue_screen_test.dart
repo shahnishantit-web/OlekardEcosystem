@@ -47,6 +47,7 @@ Map<String, dynamic> _event({
       'event_category': category,
       'starts_at': '2027-04-18T14:30:00+02:00',
       'ends_at': '2027-04-18T18:00:00+02:00',
+      'expires_at': '2027-04-19T00:00:00+02:00',
       'sales_start_at': '2027-01-01T00:00:00+02:00',
       'sales_end_at': '2027-04-18T18:00:00+02:00',
       'booking_status': 'open',

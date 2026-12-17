@@ -27,14 +27,28 @@ class AgentShell extends StatelessWidget {
       selectedIcon: Icon(Icons.person),
       label: 'Account',
     ),
+    NavigationDestination(
+      icon: Icon(Icons.volunteer_activism_outlined),
+      selectedIcon: Icon(Icons.volunteer_activism),
+      label: 'Funeral',
+    ),
   ];
 
   static int _indexForLocation(String loc) {
-    if (loc.startsWith('/customers')) { return 1; }
-    if (loc.startsWith('/transactions')) { return 2; }
+    if (loc.startsWith('/customers')) {
+      return 1;
+    }
+    if (loc.startsWith('/transactions')) {
+      return 2;
+    }
     if (loc.startsWith('/profile') ||
         loc.startsWith('/change-pin') ||
-        loc.startsWith('/security')) { return 3; }
+        loc.startsWith('/security')) {
+      return 3;
+    }
+    if (loc.startsWith('/funeral-assistance')) {
+      return 4;
+    }
     return 0; // /dashboard
   }
 
@@ -48,6 +62,8 @@ class AgentShell extends StatelessWidget {
         context.go('/transactions');
       case 3:
         context.go('/profile');
+      case 4:
+        context.go('/funeral-assistance');
     }
   }
 
@@ -65,7 +81,8 @@ class AgentShell extends StatelessWidget {
       bottomNavigationBar: NavigationBar(
         selectedIndex: _indexForLocation(loc),
         onDestinationSelected: (i) => _onTap(context, i),
-        animationDuration: reduceMotion ? Duration.zero : const Duration(milliseconds: 200),
+        animationDuration:
+            reduceMotion ? Duration.zero : const Duration(milliseconds: 200),
         destinations: _destinations,
       ),
     );

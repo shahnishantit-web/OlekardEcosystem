@@ -35,11 +35,11 @@ final class EloquentSessionRepository implements SessionRepositoryInterface
         Session::where('id', $id)->update(['status' => $status]);
     }
 
-    public function revokeAllForUser(string $userId): void
+    public function revokeAllForUser(string $userId, ?string $actorType = null): void
     {
-        Session::where('user_id', $userId)
-            ->whereNotIn('status', ['revoked', 'logged_out', 'expired'])
-            ->update(['status' => 'revoked']);
+        $query = Session::where('user_id', $userId)->whereNotIn('status', ['revoked', 'logged_out', 'expired']);
+        if ($actorType !== null) $query->where('actor_type', strtoupper($actorType));
+        $query->update(['status' => 'revoked']);
     }
 
     public function revokeFamily(string $familyId): void
@@ -54,13 +54,11 @@ final class EloquentSessionRepository implements SessionRepositoryInterface
         Session::where('id', $id)->update(['last_activity_at' => now()]);
     }
 
-    public function listActiveForUser(string $userId): array
+    public function listActiveForUser(string $userId, ?string $actorType = null): array
     {
-        return Session::where('user_id', $userId)
-            ->where('status', 'active')
-            ->orderByDesc('last_activity_at')
-            ->get()
-            ->all();
+        $query = Session::where('user_id', $userId)->where('status', 'active');
+        if ($actorType !== null) $query->where('actor_type', strtoupper($actorType));
+        return $query->orderByDesc('last_activity_at')->get()->all();
     }
 
     public function listActiveForDevice(string $deviceId): array

@@ -4,7 +4,6 @@ import { Dialog } from '@/components/ui/Dialog';
 
 import { Suspense, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
 import { PageContainer } from '@/components/layout/PageContainer';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Card } from '@/components/ui/Card';
@@ -13,28 +12,23 @@ import { Button } from '@/components/ui/Button';
 import { Loading } from '@/components/ui/Loading';
 import { ErrorState } from '@/components/ui/ErrorState';
 import { useAuth } from '@/lib/auth/context';
-import {
-  AdminAppClient,
-  ALL_PERMISSION_SLUGS,
-  SYSTEM_ROLE_NAMES,
-} from '@/lib/api/admin-app-client';
-import type { AdminRole } from '@/lib/api/admin-app-client';
+import { AdminAppClient } from '@/lib/api/admin-app-client';
+import type { AdminPermission, AdminRole } from '@/lib/api/admin-app-client';
 import { generateIdempotencyKey } from '@/lib/utils/idempotency';
-
-function isSystemRole(name: string): boolean {
-  return (SYSTEM_ROLE_NAMES as readonly string[]).includes(name);
-}
 
 function PermissionMatrix({
   selected,
   onChange,
+  permissions,
 }: {
   selected: Set<string>;
   onChange: (slug: string, checked: boolean) => void;
+  permissions: AdminPermission[];
 }) {
-  const groups = ALL_PERMISSION_SLUGS.reduce<Record<string, typeof ALL_PERMISSION_SLUGS>>(
-    (acc, p) => {
-      (acc[p.group] ??= []).push(p);
+  const groups = permissions.reduce<Record<string, AdminPermission[]>>(
+    (acc, permission) => {
+      const group = permission.module || 'Other';
+      (acc[group] ??= []).push(permission);
       return acc;
     },
     {},
@@ -46,15 +40,15 @@ function PermissionMatrix({
         <fieldset key={group}>
           <legend className="text-xs font-semibold uppercase text-text-secondary mb-1">{group}</legend>
           <div className="flex flex-col gap-1">
-            {perms.map(p => (
-              <label key={p.slug} className="flex items-center gap-2 cursor-pointer text-sm text-text-primary">
+            {perms.map(permission => (
+              <label key={permission.id} className="flex items-center gap-2 cursor-pointer text-sm text-text-primary">
                 <input
                   type="checkbox"
-                  checked={selected.has(p.slug)}
-                  onChange={e => onChange(p.slug, e.target.checked)}
+                  checked={selected.has(permission.slug)}
+                  onChange={e => onChange(permission.slug, e.target.checked)}
                   className="h-4 w-4"
                 />
-                {p.label}
+                {permission.display_name} <span className="text-xs text-text-secondary">({permission.slug})</span>
               </label>
             ))}
           </div>
@@ -72,10 +66,11 @@ interface CreateRoleDialog {
 
 function RoleManagementInner() {
   const { authenticatedClient } = useAuth();
-  const searchParams = useSearchParams();
-  const page = parseInt(searchParams.get('page') ?? '1', 10);
 
   const [roles, setRoles]         = useState<AdminRole[]>([]);
+  const [permissions, setPermissions] = useState<AdminPermission[]>([]);
+  const [permissionsLoading, setPermissionsLoading] = useState(false);
+  const [permissionsError, setPermissionsError] = useState<string | null>(null);
   const [loading, setLoading]     = useState(false);
   const [error, setError]         = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
@@ -92,8 +87,8 @@ function RoleManagementInner() {
     setError(null);
     try {
       const client = new AdminAppClient(authenticatedClient);
-      const res = await client.listRoles({ page: String(page), per_page: '50' });
-      setRoles(Array.isArray(res.data) ? res.data.map(role => ({
+      const allRoles = await client.listAllRoles();
+      setRoles(Array.isArray(allRoles) ? allRoles.map(role => ({
         ...role,
         permission_slugs: Array.isArray(role.permission_slugs) ? role.permission_slugs : [],
       })) : []);
@@ -102,9 +97,25 @@ function RoleManagementInner() {
     } finally {
       setLoading(false);
     }
-  }, [authenticatedClient, page]);
+  }, [authenticatedClient]);
 
   useEffect(() => { void fetchRoles(); }, [fetchRoles]);
+
+  const fetchPermissions = useCallback(async () => {
+    if (!authenticatedClient) return;
+    setPermissionsLoading(true);
+    setPermissionsError(null);
+    try {
+      const client = new AdminAppClient(authenticatedClient);
+      setPermissions(await client.listAllPermissions());
+    } catch {
+      setPermissionsError('Could not load permissions. This screen requires the admin.permission.read permission to show the current permission catalogue.');
+    } finally {
+      setPermissionsLoading(false);
+    }
+  }, [authenticatedClient]);
+
+  useEffect(() => { void fetchPermissions(); }, [fetchPermissions]);
 
   const openCreateDialog = () => {
     setSuccessMsg(null);
@@ -185,7 +196,7 @@ function RoleManagementInner() {
                   </tr>
                 )}
                 {roles.map(role => {
-                  const type = isSystemRole(role.role_name) ? 'system' : 'custom';
+                  const type = (role.is_system_role ?? false) ? 'system' : 'custom';
                   return (
                     <tr key={role.role_id} className="border-t border-ok-border hover:bg-ok-hover-bg">
                       <td className="py-3 px-4 text-sm font-medium text-text-primary">
@@ -241,7 +252,9 @@ function RoleManagementInner() {
 
             <div className="mb-4">
               <p className="text-sm font-medium text-text-secondary mb-2">Permissions</p>
-              <PermissionMatrix selected={dialog.selectedSlugs} onChange={togglePerm} />
+              {permissionsLoading && <Loading label="Loading permissions…" />}
+              {permissionsError && <p role="alert" className="mb-2 text-sm text-error">{permissionsError}</p>}
+              {!permissionsLoading && !permissionsError && <PermissionMatrix selected={dialog.selectedSlugs} onChange={togglePerm} permissions={permissions} />}
             </div>
 
             <div className="flex justify-end gap-3">
@@ -251,7 +264,7 @@ function RoleManagementInner() {
               <Button
                 variant="primary"
                 onClick={() => void handleCreate()}
-                disabled={!dialog.name.trim() || actionLoading}
+                disabled={!dialog.name.trim() || actionLoading || permissionsLoading || Boolean(permissionsError)}
                 loading={actionLoading}
                 aria-label="Confirm create role"
               >

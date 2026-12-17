@@ -38,7 +38,7 @@ final class PaymentOptionsController extends Controller
         // Derive module scope from the server-owned payment purpose; do not trust client module_key.
         $moduleKey = match ($purposeType) {
             PaymentContextIdentifiers::PURPOSE_PAID_EVENT_TICKET => PaymentContextIdentifiers::MODULE_EVENTS,
-            'funeral_contribution' => 'funeral_contribution',
+            'funeral_contribution', 'funeral_case_contribution' => 'funeral_contribution',
             default => (string) $purposeType,
         };
 

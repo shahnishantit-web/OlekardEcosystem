@@ -28,8 +28,10 @@ class EventOperationsService {
   final Dio _dio;
   final SecureStorageService _storage = const SecureStorageService();
   static const _uuid = Uuid();
+  List<String>? _cachedPermissions;
 
   Future<Map<String, dynamic>> signIn(String email, String password) async {
+    _cachedPermissions = null;
     await _storage.deleteEventOpsAccessToken();
     try {
       final response = await _dio.post<Map<String, dynamic>>(
@@ -98,19 +100,30 @@ class EventOperationsService {
         'Use an event-management admin account to sign in here.',
       );
     }
-    final permissions = (claims['permissions'] as List<dynamic>? ?? const [])
-        .map((permission) => permission.toString())
-        .toList(growable: false);
-    if (!permissions.any((permission) => permission.startsWith('events.'))) {
-      throw const EventOperationsException(
-        'This account has no event-management permissions.',
-      );
-    }
     await _storage.writeEventOpsAccessToken(token);
     if (refreshToken != null && refreshToken.isNotEmpty) {
       await _storage.writeEventOpsRefreshToken(refreshToken);
     }
+    final permissions = await currentPermissions();
+    if (!permissions.any((permission) => permission.startsWith('events.'))) {
+      await _storage.deleteEventOpsAccessToken();
+      _cachedPermissions = null;
+      throw const EventOperationsException(
+        'This account has no event-management permissions.',
+      );
+    }
     return {'claims': claims, 'permissions': permissions};
+  }
+
+  Future<List<String>> currentPermissions() async {
+    final cached = _cachedPermissions;
+    if (cached != null) return cached;
+    final response = await _get('/v1/auth/permissions');
+    final values = response['permissions'];
+    _cachedPermissions = values is List
+        ? values.map((value) => value.toString()).toList(growable: false)
+        : const <String>[];
+    return _cachedPermissions!;
   }
 
   Future<Map<String, dynamic>> currentClaims() async {
@@ -127,6 +140,7 @@ class EventOperationsService {
     } catch (_) {
       // Always clear the local session even if the API is unreachable.
     } finally {
+      _cachedPermissions = null;
       await _storage.deleteEventOpsAccessToken();
     }
   }

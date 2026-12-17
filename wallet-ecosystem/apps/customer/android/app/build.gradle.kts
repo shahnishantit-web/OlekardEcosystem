@@ -6,7 +6,7 @@ plugins {
 }
 
 android {
-    namespace = "com.example.wallet_customer"
+    namespace = "com.olekard.customer"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -17,8 +17,7 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.example.wallet_customer"
+        applicationId = "com.olekard.customer"
         manifestPlaceholders["paymentReturnScheme"] =
             project.findProperty("paymentReturnScheme")?.toString() ?: "walletcustomer"
         // You can update the following values to match your application needs.

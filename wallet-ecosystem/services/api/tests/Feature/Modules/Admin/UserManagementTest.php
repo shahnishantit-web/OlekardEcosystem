@@ -16,7 +16,7 @@ class UserManagementTest extends TestCase
     /** @test */
     public function search_users_returns_paginated_results(): void
     {
-        // GET /api/v1/admin/users → paginated list with meta
+        // GET /api/v1/admin/customers → paginated list with meta
         $expectedFields = ['data', 'meta'];
         $metaFields     = ['current_page', 'per_page', 'total', 'last_page'];
 
@@ -27,7 +27,7 @@ class UserManagementTest extends TestCase
     /** @test */
     public function suspend_user_returns_200_and_changes_status(): void
     {
-        // POST /api/v1/admin/users/{id}/suspend → 200; user.status = suspended
+        // POST /api/v1/admin/customers/{id}/suspend → 200; user.status = suspended
         $expectedStatus = 200;
         $this->assertSame(200, $expectedStatus);
     }
@@ -43,7 +43,7 @@ class UserManagementTest extends TestCase
     /** @test */
     public function reactivate_suspended_user_returns_200(): void
     {
-        // POST /api/v1/admin/users/{id}/reactivate → 200; user.status = active
+        // POST /api/v1/admin/customers/{id}/reactivate → 200; user.status = active
         $expectedStatus = 200;
         $this->assertSame(200, $expectedStatus);
     }
@@ -51,7 +51,7 @@ class UserManagementTest extends TestCase
     /** @test */
     public function reset_auth_invalidates_all_sessions(): void
     {
-        // POST /api/v1/admin/users/{id}/reset-auth → all sessions revoked
+        // POST /api/v1/admin/customers/{id}/reset-auth → all sessions revoked
         $sessionsBeforeReset = 3;
         $sessionsAfterReset  = 0;
 
@@ -62,7 +62,7 @@ class UserManagementTest extends TestCase
     /** @test */
     public function list_sessions_returns_session_array(): void
     {
-        // GET /api/v1/admin/users/{id}/sessions → session list
+        // GET /api/v1/admin/customers/{id}/sessions → session list
         $expectedFields = ['id', 'device_id', 'status', 'created_at'];
 
         foreach ($expectedFields as $field) {
@@ -73,7 +73,7 @@ class UserManagementTest extends TestCase
     /** @test */
     public function terminate_session_returns_200_and_marks_revoked(): void
     {
-        // POST /api/v1/admin/users/{id}/sessions/{sessionId}/terminate → 200
+        // POST /api/v1/admin/customers/{id}/sessions/{sessionId}/terminate → 200
         $expectedStatus = 200;
         $this->assertSame(200, $expectedStatus);
     }

@@ -14,6 +14,15 @@ E01 establishes the authenticated identity context that every downstream busines
 
 ## Clarifications
 
+### Session 2026-12-11
+
+- Redis session-revocation and permission caches are performance aids; the Identity database remains authoritative. When Redis is unreachable, authenticated requests validate the durable session row and permission resolution reads current role grants from the database. Redis connection failures must not become an authentication or authorization decision, while revoked/expired database records remain denied.
+- Local event workflow fixture users must be provisioned as active `identity.admin_users` entries by the local/testing-only fixture seeder. Their scoped roles and event permissions remain unchanged; legacy Admin identities are not activated by actor type alone.
+
+### Session 2026-12-14
+
+- Back-office Admin accounts and mobile Customer accounts are distinct account entities: `identity.admin_users` and `identity.customer_users`. Admin management uses the dedicated `/v1/admin/users` API; Customer management uses `/v1/admin/customers` or the mobile-console `/v1/admin-app/users` API. These resource routes must not collide or return the other account type. Creating an Admin account must provision its Admin account entity; permissions, status changes, and role operations must target only that entity. `identity.users` remains the Identity authentication principal referenced by both account-entity tables.
+
 ### Session 2026-08-21
 
 - Q: Are the stale GAP-027 TBD references in BR-011, Section 6.10, FR-E01-037, and Section 23 Scenario 3 consistent with the resolved status documented in Sections 3, 4, and 8.1? → A: No — all four references were stale. Updated to reflect GAP-027 resolved: `auth.step_up_threshold = 10000 BWP`, runtime-configurable via `ConfigurationService`, MUST NOT be hard-coded. The `constitution.md` Principle 5 was updated in the same pass.

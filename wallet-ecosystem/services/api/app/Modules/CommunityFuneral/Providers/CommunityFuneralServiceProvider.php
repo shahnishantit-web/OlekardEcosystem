@@ -6,6 +6,8 @@ namespace App\Modules\CommunityFuneral\Providers;
 
 use App\Modules\CommunityFuneral\Application\FuneralAssistanceService;
 use App\Modules\CommunityFuneral\Application\FuneralObligationResolver;
+use App\Modules\CommunityFuneral\Application\FuneralCaseService;
+use App\Modules\CommunityFuneral\Application\FuneralCaseContributionResolver;
 use App\Modules\CommunityFuneral\Application\FuneralPaymentConfirmedListener;
 use App\Modules\CommunityFuneral\Domain\Contracts\OrganisationMembershipVerifier;
 use App\Modules\CommunityFuneral\Infrastructure\IdentityOrganisationMembershipVerifier;
@@ -24,6 +26,8 @@ final class CommunityFuneralServiceProvider extends ServiceProvider
         $this->app->bind(FuneralCollectionRepositoryInterface::class, FuneralCollectionRepository::class);
         $this->app->singleton(FuneralAssistanceService::class);
         $this->app->singleton(FuneralObligationResolver::class);
+        $this->app->singleton(FuneralCaseService::class);
+        $this->app->singleton(FuneralCaseContributionResolver::class);
     }
 
     public function boot(): void
@@ -35,6 +39,8 @@ final class CommunityFuneralServiceProvider extends ServiceProvider
         }
         $this->app->make(BusinessPurposeResolverRegistry::class)
             ->register('funeral_contribution', FuneralObligationResolver::class);
+        $this->app->make(BusinessPurposeResolverRegistry::class)
+            ->register('funeral_case_contribution', FuneralCaseContributionResolver::class);
         Event::listen('payment.confirmed', FuneralPaymentConfirmedListener::class);
     }
 }

@@ -6,6 +6,12 @@
 
 ## Constitution Check
 
+### Local Admin session reliability clarification (2026-12-11)
+
+Redis remains an optional fast-path for revocation and permission caching. On Redis transport failure, session validity is decided by `identity.sessions` and permission slugs are resolved from current database role grants. Local event workflow fixture seeding provisions the matching `identity.admin_users` records as active; this exception does not change the legacy backfill's pending-verification policy.
+
+Admin account CRUD and role operations are scoped to `identity.admin_users` and `/v1/admin/users`. Customer lifecycle APIs use `/v1/admin/customers` or `/v1/admin-app/users`; route registration must not shadow the Admin account endpoints. Provisioning writes the Admin account entity before the account becomes eligible for back-office authentication.
+
 - [x] Approved Laravel/Next.js/Flutter stack respected — no stack changes; no ADRs required
 - [x] No TBD value invented — biometric SDK (TBD-004), concurrent-user volume, service-token lifetime, unspecified security policy values remain TBD; step-up threshold default (10000 BWP) was explicitly authorized in the approved spec and is seeded as a runtime-configurable configuration value, not hard-coded
 - [x] Authorization remains server-side — E01 provides actor context; E04 evaluates permissions

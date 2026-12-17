@@ -3,52 +3,6 @@ import { verifyMaintenanceToken } from '@/lib/system/maintenance-token';
 import { NextRequest, NextResponse } from 'next/server';
 import { readTokenCookie } from '@/lib/auth/token-cookies';
 const AUTH_ROUTES = /^\/(auth|login|forgot-password|reset-password|verify-email|account-locked|account-disabled|api\/auth)/;
-// Permission-slug gates for AdminApp routes.
-// The JWT payload contains a `permissions` claim (array of slugs) — decoded here
-// without signature verification (the backend enforces the real authorization on
-// every API call; this gate is a UX layer that prevents rendering forbidden pages).
-const ADMINAPP_PERMISSION_MAP: Record<string, string> = {
-    '/platform/security-config': 'security.config.read|configuration.policy.view',
-    '/security/events': 'security.events.read',
-    '/multi-currency/currencies': 'multi_currency.manage_currencies',
-    '/multi-currency/fx-rates': 'multi_currency.configure_rate',
-    '/support/cases': 'support.investigate',
-    '/integrations': 'integrations.manage',
-    '/notifications/templates': 'notifications.templates.read',
-    '/notifications/log': 'notifications.log.read',
-    '/notifications/mailpit': 'notifications.mailpit.read',
-    '/notifications/rules': 'notifications.rules.read',
-    '/kyc': 'adminapp.kyc.review',
-    '/agents': 'adminapp.agents.manage',
-    '/float': 'adminapp.float.manage',
-    '/financial-dashboard': 'adminapp.dashboard.financial',
-    '/risk-dashboard': 'adminapp.dashboard.risk',
-    '/qa': 'qa.execute',
-    '/security/dashboard': 'security.alerts.read',
-    '/security/alerts': 'security.alerts.read',
-    '/security/overview': 'security.findings.read',
-    '/security/findings': 'security.findings.read',
-    '/operations/dead-letter': 'operations.dead_letter.manage',
-};
-function getPermissionsFromToken(token: string | undefined): string[] {
-    if (token === undefined || token === '')
-        return [];
-    try {
-        const part = token.split('.')[1];
-        if (part === undefined || part === '')
-            return [];
-        const b64 = part.replace(/-/g, '+').replace(/_/g, '/');
-        const payload: unknown = JSON.parse(atob(b64));
-        if (payload !== null && typeof payload === 'object' && 'permissions' in payload) {
-            const p = (payload as Record<string, unknown>).permissions;
-            return Array.isArray(p) ? (p as string[]) : [];
-        }
-        return [];
-    }
-    catch {
-        return [];
-    }
-}
 export async function middleware(request: NextRequest): Promise<NextResponse> {
     const token = readTokenCookie(request.cookies);
     const pathname = request.nextUrl.pathname;
@@ -81,19 +35,45 @@ export async function middleware(request: NextRequest): Promise<NextResponse> {
         loginUrl.searchParams.set('callbackUrl', pathname);
         return NextResponse.redirect(loginUrl);
     }
+    if (token !== undefined && token !== '' && !isAuthRoute) {
+        const apiBase = process.env['NEXT_PUBLIC_API_URL']?.replace(/\/$/, '');
+        let contextValid = false;
+        if (apiBase !== undefined && apiBase !== '') {
+            const controller = new AbortController();
+            // Local/POC database-backed identity checks can exceed 3 seconds during cold starts.
+            const timeout = setTimeout(() => controller.abort(), 10000);
+            try {
+                const context = await fetch(`${apiBase}/v1/admin/auth/context`, {
+                    headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+                    cache: 'no-store', signal: controller.signal,
+                });
+                contextValid = context.ok;
+            } catch {
+                contextValid = false;
+            } finally {
+                clearTimeout(timeout);
+            }
+        }
+        if (!contextValid) {
+            if (pathname.startsWith('/api/')) {
+                const denied = NextResponse.json({ success: false, error: { code: 'ADMIN_ACCOUNT_REQUIRED', message: 'An active Admin account and session are required.' } }, { status: 403, headers: { 'Cache-Control': 'no-store' } });
+                denied.cookies.delete('admin_token');
+                return denied;
+            }
+            const loginUrl = new URL('/login', request.url);
+            loginUrl.searchParams.set('callbackUrl', pathname);
+            loginUrl.searchParams.set('reason', 'admin-session-required');
+            const denied = NextResponse.redirect(loginUrl);
+            denied.cookies.delete('admin_token');
+            denied.cookies.delete('admin_user');
+            denied.cookies.delete('admin_sid');
+            return denied;
+        }
+    }
     // MFA enrollment gate: admin logged in but must complete MFA enrollment before accessing the app.
     const mfaSetup = request.cookies.get('admin_mfa_setup')?.value;
     if (token !== undefined && token !== '' && mfaSetup === 'required' && pathname !== '/mfa-enrollment' && !isAuthRoute) {
         return NextResponse.redirect(new URL('/mfa-enrollment', request.url));
-    }
-    // Check AdminApp route permission gates
-    // (pathname already declared above)
-    const requiredPermission = Object.entries(ADMINAPP_PERMISSION_MAP).find(([route]) => pathname === route || pathname.startsWith(route + '/'))?.[1];
-    if (requiredPermission !== undefined && requiredPermission !== '') {
-        const permissions = getPermissionsFromToken(token);
-        if (!requiredPermission.split('|').some(permission => permissions.includes(permission)) && !permissions.includes('adminapp.*')) {
-            return NextResponse.redirect(new URL('/403', request.url));
-        }
     }
     return NextResponse.next();
 }

@@ -10,6 +10,7 @@ use App\Modules\Identity\Domain\Contracts\UserRepositoryInterface;
 use App\Modules\Identity\Domain\Exceptions\InvalidCredentialsException;
 use App\Modules\Identity\Domain\Services\ConfigurationSecurityService;
 use App\Modules\Identity\Domain\Services\MfaService;
+use App\Modules\Identity\Domain\Services\PermissionResolverService;
 use App\Modules\Identity\Infrastructure\Models\Session;
 use App\Modules\Identity\Infrastructure\Security\IpHasher;
 use App\Modules\Platform\Domain\Contracts\AuditServiceInterface;
@@ -18,6 +19,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Str;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Thin controller for MFA enrollment, verification, and management.
@@ -32,6 +34,7 @@ final class MfaController extends Controller
         private readonly ConfigurationSecurityService $config,
         private readonly AuditServiceInterface $audit,
         private readonly IpHasher $ipHasher,
+        private readonly PermissionResolverService $permissions,
     ) {}
 
     /**
@@ -199,6 +202,19 @@ final class MfaController extends Controller
             return $this->errorResponse('IDENTITY_002', 'User not found.', 401, $correlationId);
         }
 
+        $eligible = match (strtoupper($actorType)) {
+            'ADMIN' => $user->status === 'active' && DB::connection('identity')->table('identity.admin_users')
+                ->where('identity_user_id', $userId)->where('status', 'active')->exists(),
+            'AGENT' => $user->status === 'active' && DB::connection('platform')->table('agent.agents')
+                ->where('user_id', $userId)->where('status', 'active')->exists(),
+            'CUSTOMER' => $user->status === 'active' && DB::connection('identity')->table('identity.customer_users')
+                ->where('identity_user_id', $userId)->where('status', 'active')->exists(),
+            default => false,
+        };
+        if (! $eligible) {
+            return $this->errorResponse('ACCOUNT_CONTEXT_UNAVAILABLE', 'This account context is no longer available.', 403, $correlationId);
+        }
+
         $tokenPair = $this->tokenService->issueTokenPair(
             user: $user,
             deviceId: $deviceId,
@@ -209,15 +225,24 @@ final class MfaController extends Controller
 
         Session::whereKey($tokenPair->sessionId)->where('user_id', $user->id)->update(['mfa_verified_at' => now()]);
 
+        $data = [
+            'access_token' => $tokenPair->accessToken,
+            'refresh_token' => $tokenPair->refreshToken,
+            'token_type' => $tokenPair->tokenType,
+            'expires_in' => $tokenPair->expiresIn,
+            'session_id' => $tokenPair->sessionId,
+        ];
+        if (strtoupper($actorType) === 'ADMIN') {
+            $account = DB::connection('identity')->table('identity.admin_users')
+                ->where('identity_user_id', $userId)->first(['id']);
+            $email = (string) ($user->email ?? '');
+            $data['admin'] = ['id' => $userId, 'account_id' => (string) $account->id, 'email' => $email, 'name' => $email];
+            $data['permissions'] = $this->permissions->resolveAllForActor($userId, 'ADMIN');
+        }
+
         return response()->json([
             'success' => true,
-            'data' => [
-                'access_token' => $tokenPair->accessToken,
-                'refresh_token' => $tokenPair->refreshToken,
-                'token_type' => $tokenPair->tokenType,
-                'expires_in' => $tokenPair->expiresIn,
-                'session_id' => $tokenPair->sessionId,
-            ],
+            'data' => $data,
         ], 200, ['X-Correlation-ID' => $correlationId]);
     }
 

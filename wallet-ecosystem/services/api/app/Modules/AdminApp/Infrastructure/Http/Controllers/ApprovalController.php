@@ -22,12 +22,16 @@ final class ApprovalController
     public function approve(Request $request, string $approvalId): JsonResponse
     {
         $correlationId = $request->header('X-Correlation-ID', (string) Uuid::uuid4());
-        $checkerId     = (string) $request->user()?->id;
+        $checkerId     = (string) $request->attributes->get('identity.user_id', '');
 
         $pendingAction = $this->pendingActions->findById($approvalId);
 
         if ($pendingAction === null) {
             return ErrorResource::make('ADMINAPP_APPROVAL_001', 'Pending action not found.', $correlationId, 404);
+        }
+
+        if (! $this->canResolve($pendingAction->action_type, $checkerId)) {
+            return ErrorResource::make('ADMINAPP_APPROVAL_005', 'An active Admin account with the action-specific approval permission is required.', $correlationId, 403);
         }
 
         if (!$pendingAction->isPendingApproval()) {
@@ -60,13 +64,17 @@ final class ApprovalController
     public function reject(Request $request, string $approvalId): JsonResponse
     {
         $correlationId = $request->header('X-Correlation-ID', (string) Uuid::uuid4());
-        $checkerId     = (string) $request->user()?->id;
+        $checkerId     = (string) $request->attributes->get('identity.user_id', '');
         $reason        = $request->input('reason', '');
 
         $pendingAction = $this->pendingActions->findById($approvalId);
 
         if ($pendingAction === null) {
             return ErrorResource::make('ADMINAPP_APPROVAL_001', 'Pending action not found.', $correlationId, 404);
+        }
+
+        if (! $this->canResolve($pendingAction->action_type, $checkerId)) {
+            return ErrorResource::make('ADMINAPP_APPROVAL_005', 'An active Admin account with the action-specific approval permission is required.', $correlationId, 403);
         }
 
         if (!$pendingAction->isPendingApproval()) {
@@ -90,5 +98,20 @@ final class ApprovalController
                 'resolved_at' => now()->toIso8601ZuluString(),
             ],
         ]);
+    }
+
+    private function canResolve(string $actionType, string $actorId): bool
+    {
+        $permission = match ($actionType) {
+            'adminapp.agent.approve' => 'adminapp.agents.approve',
+            'adminapp.kyc.approve' => 'adminapp.kyc.approve',
+            'adminapp.kyc.reject' => 'adminapp.kyc.reject',
+            'adminapp.wallet.freeze' => 'adminapp.wallets.freeze',
+            'adminapp.wallet.unfreeze' => 'adminapp.wallets.unfreeze',
+            'adminapp.transaction.reverse' => 'adminapp.transactions.reverse',
+            default => null,
+        };
+        return $permission !== null
+            && app(\App\Modules\Identity\Domain\Contracts\IdentityModuleContract::class)->hasPermission($actorId, $permission);
     }
 }

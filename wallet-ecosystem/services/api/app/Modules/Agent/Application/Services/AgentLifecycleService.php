@@ -19,8 +19,10 @@ use App\Modules\Agent\Domain\Exceptions\MakerCheckerViolationException;
 use App\Modules\Agent\Infrastructure\Models\AgentApplicationModel;
 use App\Modules\Agent\Infrastructure\Models\AgentModel;
 use App\Modules\Platform\Domain\Contracts\ConfigurationServiceInterface;
+use App\Modules\Platform\Domain\Contracts\AuditServiceInterface;
 use App\Modules\Platform\Domain\Contracts\EventPublisherInterface;
 use App\Modules\Platform\Domain\Contracts\IdempotencyServiceInterface;
+use App\Modules\Platform\Domain\ValueObjects\AuditEventData;
 use Illuminate\Support\Facades\DB;
 use Ramsey\Uuid\Uuid;
 
@@ -31,6 +33,7 @@ final class AgentLifecycleService
         private readonly EventPublisherInterface      $events,
         private readonly ConfigurationServiceInterface $config,
         private readonly AgentRoleAssignmentService   $roleAssignment,
+        private readonly AuditServiceInterface $audit,
     ) {}
 
     public function approve(
@@ -136,6 +139,21 @@ final class AgentLifecycleService
                     ]);
 
                     $this->roleAssignment->assignAgentRole($application->user_id, $adminActorId);
+
+                    $hasCustomerProfile = DB::connection('identity')->table('identity.customer_users')
+                        ->where('identity_user_id', $application->user_id)->exists();
+                    if ($hasCustomerProfile) {
+                        $this->audit->record(new AuditEventData(
+                            action: 'identity.agent-profile.linked',
+                            actorType: 'ADMIN',
+                            resourceType: 'identity.user',
+                            correlationId: $correlationId,
+                            outcome: 'success',
+                            actorId: $adminActorId,
+                            resourceId: $application->user_id,
+                            afterState: ['agent_id' => $agentId, 'application_id' => $applicationId],
+                        ));
+                    }
 
                     $this->events->publish(new AgentApprovedEvent(
                         agentId:       $agentId,
@@ -276,6 +294,14 @@ final class AgentLifecycleService
                             'suspended_at'     => $now,
                             'updated_at'       => $now,
                         ]);
+
+                    // A linked Customer profile may continue using its own
+                    // context. Revoke only Agent sessions for this identity.
+                    DB::connection('identity')->table('identity.sessions')
+                        ->where('user_id', $agent->user_id)
+                        ->where('actor_type', 'AGENT')
+                        ->where('status', 'active')
+                        ->update(['status' => 'revoked', 'updated_at' => $now]);
 
                     DB::connection('platform')->table('agent.agent_status_history')->insert([
                         'id'              => (string) Uuid::uuid7(),

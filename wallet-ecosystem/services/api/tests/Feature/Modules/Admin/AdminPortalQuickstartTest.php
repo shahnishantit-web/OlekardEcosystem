@@ -88,7 +88,7 @@ final class AdminPortalQuickstartTest extends TestCase
         $admin      = $this->createAuthenticatedAdmin(['admin.write']);
 
         $response = $this->actingAs($admin)
-            ->postJson("/v1/admin/users/{$customerId}/suspend", [
+            ->postJson("/v1/admin/customers/{$customerId}/suspend", [
                 'reason' => 'Quickstart validation: suspend for SC-2 test',
             ]);
 
@@ -107,7 +107,7 @@ final class AdminPortalQuickstartTest extends TestCase
         ]);
         $admin = $this->createAuthenticatedAdmin(['admin.read']);
 
-        $list = $this->actingAs($admin)->getJson('/v1/admin/users?q=Yara');
+        $list = $this->actingAs($admin)->getJson('/v1/admin/customers?q=Yara');
         $list->assertOk()
             ->assertJsonPath('data.0.id', $userId)
             ->assertJsonPath('data.0.profile.first_name', 'Yara')
@@ -126,7 +126,7 @@ final class AdminPortalQuickstartTest extends TestCase
         $admin      = $this->createAuthenticatedAdmin(['admin.write']);
 
         $response = $this->actingAs($admin)
-            ->postJson("/v1/admin/users/{$customerId}/suspend", [
+            ->postJson("/v1/admin/customers/{$customerId}/suspend", [
                 'reason' => 'Quickstart validation: duplicate suspend for SC-2 test',
             ]);
 
@@ -139,7 +139,7 @@ final class AdminPortalQuickstartTest extends TestCase
         $admin = $this->createAuthenticatedAdmin(['admin.write']);
 
         $response = $this->actingAs($admin)
-            ->postJson('/v1/admin/users/' . Uuid::uuid7()->toString() . '/suspend', [
+            ->postJson('/v1/admin/customers/' . Uuid::uuid7()->toString() . '/suspend', [
                 'reason' => 'Should not find this user',
             ]);
 
@@ -155,7 +155,7 @@ final class AdminPortalQuickstartTest extends TestCase
         $admin      = $this->createAuthenticatedAdmin(['admin.write']);
 
         $response = $this->actingAs($admin)
-            ->postJson("/v1/admin/users/{$customerId}/reactivate", [
+            ->postJson("/v1/admin/customers/{$customerId}/reactivate", [
                 'reason' => 'Quickstart validation: reactivate for SC-3 test',
             ]);
 
@@ -431,6 +431,14 @@ final class AdminPortalQuickstartTest extends TestCase
             'actor_type'    => 'CUSTOMER',
             'created_at'    => now(),
             'updated_at'    => now(),
+        ]);
+        DB::connection('identity')->table('identity.customer_users')->insert([
+            'id' => (string) Uuid::uuid7(),
+            'identity_user_id' => $userId,
+            'status' => $status,
+            'provisioning_source' => 'test',
+            'created_at' => now(),
+            'updated_at' => now(),
         ]);
 
         return $userId;

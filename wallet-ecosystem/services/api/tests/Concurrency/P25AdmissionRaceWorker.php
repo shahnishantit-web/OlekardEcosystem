@@ -37,6 +37,7 @@ $stepUp->shouldReceive('verifyStepUpForActor')->andReturn(true);
 $app->instance(ActorStepUpVerifierContract::class, $stepUp);
 $membership = Mockery::mock(OrganisationMembershipAuthority::class);
 $membership->shouldReceive('assertActiveMembership')->andReturnNull();
+$membership->shouldReceive('assertActiveStaffAffiliation')->andReturnNull();
 $app->instance(OrganisationMembershipAuthority::class, $membership);
 $audit = Mockery::mock(AuditServiceInterface::class);
 $audit->shouldReceive('record')->andReturnNull();

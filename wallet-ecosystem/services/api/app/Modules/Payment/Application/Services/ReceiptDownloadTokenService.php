@@ -9,7 +9,7 @@ use Illuminate\Support\Carbon;
 use Ramsey\Uuid\Uuid;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
-final class ReceiptDownloadTokenService
+class ReceiptDownloadTokenService
 {
     public function __construct(
         private readonly ReceiptService $receiptService,

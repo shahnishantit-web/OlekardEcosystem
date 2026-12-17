@@ -6,14 +6,21 @@ namespace App\Modules\Identity\Infrastructure\Repositories;
 
 use App\Modules\Identity\Domain\Contracts\UserRepositoryInterface;
 use App\Modules\Identity\Domain\Exceptions\IdentityContactUpdateException;
+use App\Modules\Identity\Application\Services\PhoneNumberNormalizer;
 use App\Modules\Identity\Infrastructure\Models\User;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Facades\DB;
 
 final class EloquentUserRepository implements UserRepositoryInterface
 {
+    public function __construct(private readonly PhoneNumberNormalizer $phoneNumbers) {}
+
     public function findByMobile(string $mobileNumber): ?User
     {
-        return User::where('mobile_number', $mobileNumber)->first();
+        return User::where(static function ($query) use ($mobileNumber): void {
+            $query->where('mobile_number', $mobileNumber)
+                ->orWhere('mobile_number_normalized', $mobileNumber);
+        })->first();
     }
 
     public function findByEmail(string $email): ?User
@@ -28,12 +35,23 @@ final class EloquentUserRepository implements UserRepositoryInterface
 
     public function create(array $attributes): User
     {
-        return User::create($attributes);
+        if (isset($attributes['mobile_number']) && $attributes['mobile_number'] !== null) {
+            $attributes['mobile_number'] = $this->phoneNumbers->normalize((string) $attributes['mobile_number']);
+            $attributes['mobile_number_normalized'] = $attributes['mobile_number'];
+        }
+        return DB::connection('identity')->transaction(static fn (): User => User::create($attributes));
     }
 
     public function updateStatus(string $id, string $status, array $extra = []): void
     {
-        User::where('id', $id)->update(array_merge(['status' => $status], $extra));
+        DB::connection('identity')->transaction(static function () use ($id, $status, $extra): void {
+            $user = User::where('id', $id)->lockForUpdate()->first();
+            if ($user === null) {
+                return;
+            }
+            $user->fill(array_merge(['status' => $status], $extra));
+            $user->save();
+        });
     }
 
     public function incrementFailedAttempts(string $id): void
@@ -74,7 +92,12 @@ final class EloquentUserRepository implements UserRepositoryInterface
         }
 
         if ($mobile !== null) {
-            $fields['mobile_number'] = $mobile;
+            $fields['mobile_number'] = $this->phoneNumbers->normalize($mobile);
+            $fields['mobile_number_normalized'] = $fields['mobile_number'];
+            if (DB::connection('identity')->table('identity.mobile_number_conflicts')
+                ->where('normalized_number', $fields['mobile_number'])->exists()) {
+                throw new IdentityContactUpdateException('Contact update failed: the supplied mobile number requires identity conflict review.');
+            }
         }
 
         if ($fields === []) {

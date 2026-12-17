@@ -74,6 +74,12 @@ final class CustomerOnboardingFlowTest extends IdentityTestCase
             'first_name' => 'Synthetic',
             'last_name' => 'Customer',
         ], 'profile');
+        $this->assertDatabaseHas('identity.customer_users', [
+            'identity_user_id' => $userId,
+            'status' => 'active',
+            'provisioning_source' => 'identity_auth_flow',
+        ], 'identity');
+        $this->assertDatabaseMissing('identity.admin_users', ['identity_user_id' => $userId], 'identity');
     }
 
     public function test_admin_started_application_resumes_in_customer_app_and_prefills_only_after_otp(): void
@@ -87,12 +93,12 @@ final class CustomerOnboardingFlowTest extends IdentityTestCase
             'created_at' => now(), 'updated_at' => now(),
         ]);
         DB::connection('identity')->table('identity.permissions')->insertOrIgnore([
-            'id' => (string) Uuid::uuid7(), 'slug' => 'admin.write',
-            'display_name' => 'Admin write', 'module' => 'admin',
+            'id' => (string) Uuid::uuid7(), 'slug' => 'adminapp.users.write',
+            'display_name' => 'Admin user write', 'module' => 'adminapp',
             'is_system_permission' => false, 'created_at' => now(), 'updated_at' => now(),
         ]);
         $permissionId = DB::connection('identity')->table('identity.permissions')
-            ->where('slug', 'admin.write')->value('id');
+            ->where('slug', 'adminapp.users.write')->value('id');
         DB::connection('identity')->table('identity.role_permissions')->insert([
             'id' => (string) Uuid::uuid7(), 'role_id' => $roleId,
             'permission_id' => $permissionId, 'created_at' => now(),
@@ -102,11 +108,15 @@ final class CustomerOnboardingFlowTest extends IdentityTestCase
             'mobile_number' => '+9'.random_int(100000000, 999999999), 'status' => 'active',
             'actor_type' => 'ADMIN', 'default_role_id' => $roleId, 'created_at' => now(), 'updated_at' => now(),
         ]);
+        DB::connection('identity')->table('identity.admin_users')->insert([
+            'id' => (string) Uuid::uuid7(), 'identity_user_id' => $adminId, 'status' => 'active',
+            'provisioning_source' => 'test_fixture', 'created_at' => now(), 'updated_at' => now(),
+        ]);
         $this->app['router']->aliasMiddleware('identity.auth', \Tests\Support\FakeIdentityAuthMiddleware::class);
         $this->withHeaders([
             'X-Test-User-Id' => $adminId,
             'X-Test-Actor-Type' => 'ADMIN',
-            'X-Test-Permissions' => 'admin.write',
+            'X-Test-Permissions' => 'adminapp.users.write',
         ])->withHeader('Idempotency-Key', (string) Uuid::uuid7())
             ->postJson('/v1/admin/customers/onboarding', [
                 'phone' => $phone,
@@ -123,6 +133,19 @@ final class CustomerOnboardingFlowTest extends IdentityTestCase
         $this->assertNotNull($user);
         $this->assertSame('admin', $user->onboarding_channel);
         $this->assertSame($adminId, $user->onboarding_initiated_by);
+        $organisationId = (string) Uuid::uuid7();
+        DB::connection('identity')->table('identity.organisations')->insert([
+            'id' => $organisationId, 'registry_reference' => 'staff-invite-'.$organisationId,
+            'display_name' => 'Staff registration invitation test', 'status' => 'active',
+            'evidence_reference' => 'organisation-evidence', 'requested_by' => $adminId,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $affiliationId = (string) Uuid::uuid7();
+        DB::connection('identity')->table('identity.organisation_staff_affiliations')->insert([
+            'id' => $affiliationId, 'organisation_id' => $organisationId, 'user_id' => $user->id,
+            'status' => 'pending_registration', 'evidence_reference' => 'staff-evidence',
+            'requested_by' => $adminId, 'created_at' => now(), 'updated_at' => now(),
+        ]);
 
         $this->withHeader('Idempotency-Key', (string) Uuid::uuid7())
             ->postJson('/v1/admin/customers/onboarding', [
@@ -150,6 +173,17 @@ final class CustomerOnboardingFlowTest extends IdentityTestCase
 
         $this->assertSame(1, DB::connection('identity')->table('identity.users')->where('mobile_number', $phone)->count());
         $this->assertSame('active', DB::connection('identity')->table('identity.users')->where('id', $user->id)->value('status'));
+        $this->assertDatabaseHas('identity.customer_users', [
+            'identity_user_id' => $user->id, 'status' => 'active', 'provisioning_source' => 'admin_assisted',
+        ], 'identity');
+        $this->assertDatabaseMissing('identity.admin_users', ['identity_user_id' => $user->id], 'identity');
+        $this->assertSame('pending_review', DB::connection('identity')->table('identity.organisation_staff_affiliations')
+            ->where('id', $affiliationId)->value('status'));
+        $this->assertDatabaseHas('identity.organisation_authority_events', [
+            'subject_type' => 'staff_affiliation', 'subject_id' => $affiliationId,
+            'action' => 'registration_completed', 'actor_id' => $user->id,
+            'previous_status' => 'pending_registration', 'new_status' => 'pending_review',
+        ], 'identity');
     }
 
     public function test_existing_account_is_not_disclosed_until_phone_verification(): void

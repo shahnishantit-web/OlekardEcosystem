@@ -81,7 +81,7 @@ final class IdentityLocationController
             'address.line_2' => ['nullable', 'string', 'max:255'],
             'address.postal_code' => ['nullable', 'string', 'max:32'],
             'address.country_id' => ['required', 'uuid'], 'address.district_id' => ['required', 'uuid'],
-            'address.state_province_id' => ['required', 'uuid'], 'address.city_id' => ['required', 'uuid'],
+            'address.state_province_id' => ['nullable', 'uuid'], 'address.city_id' => ['required', 'uuid'],
         ]);
         $actorId = (string) $request->attributes->get('identity.user_id', '');
         return response()->json(['data' => $this->locations->upsertAddress($actorId, $data['address'], 'customer_self_service', $actorId)]);
@@ -90,7 +90,16 @@ final class IdentityLocationController
     public function myAddress(Request $request): JsonResponse
     {
         $actorId = (string) $request->attributes->get('identity.user_id', '');
-        return response()->json(['data' => $this->locations->addressForUser($actorId)]);
+        $address = $this->locations->addressForUser($actorId);
+        if ($address !== null) {
+            $locationVerified = $address['verified_at'] !== null;
+            $address = array_intersect_key($address, array_flip([
+                'id', 'line_1', 'line_2', 'postal_code', 'country_id', 'state_province_id', 'district_id', 'city_id',
+                'country_name', 'state_province_name', 'district_name', 'city_name',
+            ]));
+            $address['location_verified'] = $locationVerified;
+        }
+        return response()->json(['data' => $address]);
     }
 
     public function import(Request $request): JsonResponse

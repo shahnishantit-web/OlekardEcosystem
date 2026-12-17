@@ -8,4 +8,6 @@ namespace App\Modules\CommunityFuneral\Domain\Contracts;
 interface OrganisationMembershipVerifier
 {
     public function assertActiveMembership(string $actorId, string $organisationId): void;
+
+    public function assertActiveStaffAffiliation(string $actorId, string $organisationId): void;
 }

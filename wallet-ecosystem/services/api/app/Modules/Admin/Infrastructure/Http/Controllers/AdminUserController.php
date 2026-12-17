@@ -93,6 +93,11 @@ final class AdminUserController extends Controller
             DB::connection('identity')->table('identity.users')->where('id', $challenge->user_id)->update([
                 'onboarding_channel' => 'admin', 'onboarding_initiated_by' => $actorId,
             ]);
+            DB::connection('identity')->table('identity.customer_users')->where('identity_user_id', $challenge->user_id)->update([
+                'provisioning_source' => 'admin_assisted',
+                'provisioned_by_identity_user_id' => $actorId,
+                'updated_at' => now(),
+            ]);
         }
         DB::connection('profile')->table('profile.user_profiles')->upsert([[
             'id' => (string) Str::orderedUuid(), 'user_id' => $challenge->user_id,

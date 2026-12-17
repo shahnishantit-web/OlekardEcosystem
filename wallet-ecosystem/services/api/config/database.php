@@ -170,6 +170,10 @@ return [
             'password' => env('REDIS_PASSWORD'),
             'port'     => env('REDIS_PORT', '6379'),
             'database' => env('REDIS_IDENTITY_DB', '3'),
+            // Bound Redis waits on authenticated request paths. Identity callers
+            // already fall back to durable database state when Redis is unavailable.
+            'timeout' => env('REDIS_IDENTITY_TIMEOUT', 1.0),
+            'read_timeout' => env('REDIS_IDENTITY_READ_TIMEOUT', 1.0),
         ],
 
     ],

@@ -119,6 +119,14 @@ final class UserTest extends TestCase
             'created_at' => now(),
             'updated_at' => now(),
         ]);
+        \Illuminate\Support\Facades\DB::connection('identity')->table('identity.customer_users')->insert([
+            'id' => \Illuminate\Support\Str::uuid()->toString(),
+            'identity_user_id' => $userId,
+            'status' => 'active',
+            'provisioning_source' => 'test',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
         return $userId;
     }
 }

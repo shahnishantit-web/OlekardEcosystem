@@ -4,6 +4,21 @@
 
 **Authoritative artifacts**: spec.md, plan.md, research.md, data-model.md, contracts/, quickstart.md
 
+## Reliability follow-up — local Admin event workflow access (2026-12-11)
+
+- [X] Implement Redis connection-failure fallback to authoritative Identity database state for session validation and permission resolution; preserve database revocation and role checks.
+- [X] Provision the three event-workflow fixture identities as active Admin account entities only from the local/testing-only seeder; preserve their assigned role grants.
+- [X] Add focused regression tests for Redis-down permission resolution, active session validation, and database-revoked session denial.
+- [X] Verify password login → permission retrieval → Admin account context for all three fixture accounts through the local API; each returned active context and role-specific permissions.
+- [ ] Verify the rendered login flow in the Admin browser; the browser automation host is unavailable in this session.
+
+## Admin and mobile account resource separation (2026-12-14)
+
+- [X] Reserve `/v1/admin/users` for back-office Admin accounts; move legacy Customer lifecycle routes to `/v1/admin/customers` and retain `/v1/admin-app/users` for the mobile customer console.
+- [X] Provision and filter Admin account operations through `identity.admin_users`; keep Customer account entities in `identity.customer_users`.
+- [X] Add regression coverage proving Admin creation writes an active Admin entity and no Customer entity, and update Admin account fixtures to include their account entity.
+- [X] Verify Admin API route resolution, Laravel account creation/list/deactivation tests, and Admin TypeScript/lint checks.
+
 **TBD-004** (biometric SDK), concurrent production VU count, service token lifetime/scope/credential mechanism, and production secret-management provider remain TBD — no tasks may invent values for these.
 
 **GAP-027 is RESOLVED**: `auth.step_up_threshold = 10000 BWP` (runtime-configurable seed). MUST NOT be hard-coded in domain logic.

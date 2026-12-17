@@ -44,15 +44,24 @@ final class FuneralAssistanceService
     }
 
     /** @return array<string, mixed> */
-    public function createCommunity(string $organisationId, string $displayName, string $actorId): array
+    public function createCommunity(string $organisationId, string $displayName, string $actorId, ?string $cityId = null): array
     {
-        $this->organisationMembership->assertActiveMembership($actorId, $organisationId);
+        $this->organisationMembership->assertActiveStaffAffiliation($actorId, $organisationId);
+        if ($cityId !== null) {
+            $city = DB::connection('identity')->table('identity.geographic_locations')->where('id', $cityId)->where('level', 'city')->where('active', true)->first();
+            if ($city === null) throw ValidationException::withMessages(['city_id' => 'Select an active City/Town from the location catalogue.']);
+            $district = DB::connection('identity')->table('identity.geographic_locations')->where('id', $city->parent_id)->where('level', 'district')->where('active', true)->first();
+            $state = $district ? DB::connection('identity')->table('identity.geographic_locations')->where('id', $district->parent_id)->where('level', 'state_province')->where('active', true)->first() : null;
+            $country = $state ? DB::connection('identity')->table('identity.geographic_locations')->where('id', $state->parent_id)->where('level', 'country')->where('active', true)->first() : null;
+            if (!$district || !$state || !$country) throw ValidationException::withMessages(['city_id' => 'The City/Town must be within an active District, State/Province, and Country.']);
+        }
         $id = (string) Uuid::uuid7();
         $now = now();
         $this->db()->table('community_services.funeral_communities')->insert([
             'id' => $id,
             'organisation_id' => $organisationId,
             'display_name' => $displayName,
+            'city_id' => $cityId,
             'status' => 'active',
             'policy_version' => 'lc06-v1.1',
             'created_by' => $actorId,
@@ -66,11 +75,11 @@ final class FuneralAssistanceService
     public function addCommunityStaff(string $communityId, string $staffActorId, string $role, string $ownerId): void
     {
         $community = $this->community($communityId);
-        $this->organisationMembership->assertActiveMembership($ownerId, (string) $community->organisation_id);
+        $this->organisationMembership->assertActiveStaffAffiliation($ownerId, (string) $community->organisation_id);
         if ($community->created_by !== $ownerId || ! in_array($role, ['manager', 'reviewer'], true)) {
             abort(403, 'Only the community owner can assign an authorised community role.');
         }
-        $this->organisationMembership->assertActiveMembership($staffActorId, (string) $community->organisation_id);
+        $this->organisationMembership->assertActiveStaffAffiliation($staffActorId, (string) $community->organisation_id);
         if (! DB::connection('identity')->table('identity.users')->where('id', $staffActorId)->where('status', 'active')->exists()) {
             throw ValidationException::withMessages(['actor_id' => 'Staff actor is not active.']);
         }
@@ -1212,7 +1221,7 @@ final class FuneralAssistanceService
     private function assertCommunityManager(string $communityId, string $actorId, string $ownerId): void
     {
         $community = $this->community($communityId);
-        $this->organisationMembership->assertActiveMembership($actorId, (string) $community->organisation_id);
+        $this->organisationMembership->assertActiveStaffAffiliation($actorId, (string) $community->organisation_id);
         if ($ownerId !== $actorId && ! $this->db()->table('community_services.funeral_community_staff')->where('community_id', $communityId)->where('actor_id', $actorId)->where('role', 'manager')->where('status', 'active')->exists()) {
             abort(403, 'Community access is not authorised.');
         }
@@ -1221,7 +1230,7 @@ final class FuneralAssistanceService
     private function assertCommunityReviewer(string $communityId, string $actorId, string $ownerId): void
     {
         $community = $this->community($communityId);
-        $this->organisationMembership->assertActiveMembership($actorId, (string) $community->organisation_id);
+        $this->organisationMembership->assertActiveStaffAffiliation($actorId, (string) $community->organisation_id);
         if ($ownerId !== $actorId && ! $this->db()->table('community_services.funeral_community_staff')->where('community_id', $communityId)->where('actor_id', $actorId)->whereIn('role', ['manager', 'reviewer'])->where('status', 'active')->exists()) {
             abort(403, 'Community review access is not authorised.');
         }

@@ -32,11 +32,25 @@ final class AdminUserCreationTest extends IdentityTestCase
             'created_at'     => now(),
             'updated_at'     => now(),
         ]);
+
+        \DB::connection('identity')->table('identity.admin_users')->insert([
+            'id' => (string) \Ramsey\Uuid\Uuid::uuid7(),
+            'identity_user_id' => $this->adminId,
+            'status' => 'active',
+            'provisioning_source' => 'test_fixture',
+            'provisioned_by_identity_user_id' => null,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
     }
 
     private function adminHeaders(): array
     {
-        return ['X-Test-User-Id' => $this->adminId, 'X-Test-Actor-Type' => 'ADMIN'];
+        return [
+            'X-Test-User-Id' => $this->adminId,
+            'X-Test-Actor-Type' => 'ADMIN',
+            'X-Test-Permissions' => 'admin.user.create,admin.user.read,admin.user.deactivate,admin.role.assign,admin.role.read',
+        ];
     }
 
     public function test_create_admin_returns_201(): void
@@ -50,6 +64,9 @@ final class AdminUserCreationTest extends IdentityTestCase
         $response->assertStatus(201)
                  ->assertJsonPath('success', true)
                  ->assertJsonStructure(['data' => ['id', 'email', 'actor_type', 'status']]);
+        $id = (string) $response->json('data.id');
+        $this->assertDatabaseHas('identity.admin_users', ['identity_user_id' => $id, 'status' => 'active'], 'identity');
+        $this->assertDatabaseMissing('identity.customer_users', ['identity_user_id' => $id], 'identity');
     }
 
     public function test_create_admin_sets_actor_type_admin(): void
@@ -134,6 +151,38 @@ final class AdminUserCreationTest extends IdentityTestCase
             ->first(['slug']);
 
         $this->assertSame('admin', $role->slug);
+    }
+
+    public function test_create_admin_can_use_an_explicitly_selected_role(): void
+    {
+        $roleId = (string) \Ramsey\Uuid\Uuid::uuid7();
+        \DB::connection('identity')->table('identity.roles')->insert([
+            'id' => $roleId,
+            'slug' => 'limited-admin-test',
+            'display_name' => 'Limited Admin Test',
+            'is_system_role' => false,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $response = $this->postJson('/v1/admin/users', [
+            'email' => 'limited-admin@olekard.local',
+            'display_name' => 'Limited Admin',
+            'password' => 'Secure#Pass1',
+            'role_id' => $roleId,
+        ], $this->adminHeaders());
+
+        $response->assertStatus(201)->assertJsonPath('data.default_role_id', $roleId);
+    }
+
+    public function test_create_admin_accepts_email_and_password_without_legacy_display_name(): void
+    {
+        $response = $this->postJson('/v1/admin/users', [
+            'email' => 'minimal-admin@olekard.local',
+            'password' => 'Secure#Pass1',
+        ], $this->adminHeaders());
+
+        $response->assertStatus(201)->assertJsonPath('data.actor_type', 'ADMIN');
     }
 
     public function test_customer_actor_cannot_create_admin(): void

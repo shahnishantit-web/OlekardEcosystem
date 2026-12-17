@@ -10,20 +10,12 @@ import { Button } from '@/components/ui/Button';
 import { Loading } from '@/components/ui/Loading';
 import { ErrorState } from '@/components/ui/ErrorState';
 import { useAuth } from '@/lib/auth/context';
-import {
-  AdminAppClient,
-  ALL_PERMISSION_SLUGS,
-  SYSTEM_ROLE_NAMES,
-} from '@/lib/api/admin-app-client';
-import type { AdminRole } from '@/lib/api/admin-app-client';
+import { AdminAppClient } from '@/lib/api/admin-app-client';
+import type { AdminPermission, AdminRole } from '@/lib/api/admin-app-client';
 import { generateIdempotencyKey } from '@/lib/utils/idempotency';
 
 interface Props {
   roleId: string;
-}
-
-function isSystemRole(name: string): boolean {
-  return (SYSTEM_ROLE_NAMES as readonly string[]).includes(name);
 }
 
 export function RoleDetailPage({ roleId }: Props) {
@@ -31,6 +23,9 @@ export function RoleDetailPage({ roleId }: Props) {
   const router = useRouter();
 
   const [role, setRole]               = useState<AdminRole | null>(null);
+  const [permissions, setPermissions] = useState<AdminPermission[]>([]);
+  const [permissionsLoading, setPermissionsLoading] = useState(false);
+  const [permissionsError, setPermissionsError] = useState<string | null>(null);
   const [loading, setLoading]         = useState(false);
   const [error, setError]             = useState<string | null>(null);
   const [saving, setSaving]           = useState(false);
@@ -61,6 +56,22 @@ export function RoleDetailPage({ roleId }: Props) {
 
   useEffect(() => { void fetchRole(); }, [fetchRole]);
 
+  const fetchPermissions = useCallback(async () => {
+    if (!authenticatedClient) return;
+    setPermissionsLoading(true);
+    setPermissionsError(null);
+    try {
+      const client = new AdminAppClient(authenticatedClient);
+      setPermissions(await client.listAllPermissions());
+    } catch {
+      setPermissionsError('Could not load permissions. This screen requires the admin.permission.read permission to show the current permission catalogue.');
+    } finally {
+      setPermissionsLoading(false);
+    }
+  }, [authenticatedClient]);
+
+  useEffect(() => { void fetchPermissions(); }, [fetchPermissions]);
+
   const toggle = (slug: string, checked: boolean) => {
     setSelectedSlugs(prev => {
       const next = new Set(prev);
@@ -90,15 +101,16 @@ export function RoleDetailPage({ roleId }: Props) {
     }
   };
 
-  const groups = ALL_PERMISSION_SLUGS.reduce<Record<string, typeof ALL_PERMISSION_SLUGS>>(
-    (acc, p) => {
-      (acc[p.group] ??= []).push(p);
+  const groups = permissions.reduce<Record<string, AdminPermission[]>>(
+    (acc, permission) => {
+      const group = permission.module || 'Other';
+      (acc[group] ??= []).push(permission);
       return acc;
     },
     {},
   );
 
-  const type = role ? (isSystemRole(role.role_name) ? 'system' : 'custom') : '';
+  const type = role ? ((role.is_system_role ?? false) ? 'system' : 'custom') : '';
 
   return (
     <PageContainer>
@@ -153,7 +165,7 @@ export function RoleDetailPage({ roleId }: Props) {
               <Button
                 variant="primary"
                 onClick={() => void handleSave()}
-                disabled={!dirty || saving}
+                disabled={!dirty || saving || permissionsLoading || Boolean(permissionsError)}
                 loading={saving}
                 aria-label="Save role permissions"
               >
@@ -161,32 +173,36 @@ export function RoleDetailPage({ roleId }: Props) {
               </Button>
             </div>
 
-            <div className="space-y-5">
+            {permissionsLoading && <Loading label="Loading permissions…" />}
+            {permissionsError && <p role="alert" className="mb-3 text-sm text-error">{permissionsError}</p>}
+
+            {!permissionsLoading && !permissionsError && permissions.length === 0 && <p className="text-sm text-text-secondary">No permissions are available in the catalogue.</p>}
+            {!permissionsLoading && !permissionsError && <div className="space-y-5">
               {Object.entries(groups).map(([group, perms]) => (
                 <fieldset key={group}>
                   <legend className="text-xs font-semibold uppercase text-text-secondary mb-2">
                     {group}
                   </legend>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {perms.map(p => (
+                    {perms.map(permission => (
                       <label
-                        key={p.slug}
+                        key={permission.id}
                         className="flex items-center gap-2 cursor-pointer text-sm text-text-primary"
                       >
                         <input
                           type="checkbox"
-                          checked={selectedSlugs.has(p.slug)}
-                          onChange={e => toggle(p.slug, e.target.checked)}
+                          checked={selectedSlugs.has(permission.slug)}
+                          onChange={e => toggle(permission.slug, e.target.checked)}
                           className="h-4 w-4"
-                          aria-label={p.label}
+                          aria-label={`${permission.display_name} (${permission.slug})`}
                         />
-                        {p.label}
+                        {permission.display_name} <span className="text-xs text-text-secondary">({permission.slug})</span>
                       </label>
                     ))}
                   </div>
                 </fieldset>
               ))}
-            </div>
+            </div>}
           </Card>
         </div>
       )}

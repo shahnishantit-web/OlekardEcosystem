@@ -19,8 +19,10 @@ final class CreateAdminUserRequest extends FormRequest
     {
         return [
             'email' => ['required', 'email', 'max:255'],
-            'display_name' => ['required', 'string', 'max:100'],
+            // Retained for older clients; Admin identities do not persist a display name.
+            'display_name' => ['sometimes', 'nullable', 'string', 'max:100'],
             'password' => ['required', 'string', 'min:8', new ConfiguredPassword(true)],
+            'role_id' => ['sometimes', 'nullable', 'uuid', 'exists:identity.roles,id'],
         ];
     }
 

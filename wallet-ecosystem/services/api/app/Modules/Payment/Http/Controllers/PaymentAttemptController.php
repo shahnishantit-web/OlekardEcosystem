@@ -14,6 +14,7 @@ use App\Modules\Payment\Domain\Exceptions\StepUpRequiredException;
 use App\Modules\Payment\Domain\Exceptions\InsufficientFundsException;
 use App\Modules\Payment\Domain\Exceptions\UnsafeProviderSwitchException;
 use App\Modules\Payment\Infrastructure\Models\ReconciliationExceptionModel;
+use App\Modules\Identity\Domain\Contracts\IdentityModuleContract;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
@@ -26,6 +27,7 @@ final class PaymentAttemptController extends Controller
         private readonly PaymentIntentRepositoryInterface  $intentRepository,
         private readonly PaymentAttemptRepositoryInterface $attemptRepository,
         private readonly PaymentIdempotencyService          $idempotency,
+        private readonly IdentityModuleContract             $identity,
     ) {
     }
 
@@ -45,9 +47,8 @@ final class PaymentAttemptController extends Controller
             return response()->json(['error' => 'Payment intent not found'], 404);
         }
 
-        $permissions = $request->attributes->get('identity.permissions', []);
-        $hasAdminPermission = is_array($permissions)
-            && (in_array('payment:admin', $permissions, true) || in_array('payment.intents.admin', $permissions, true));
+        $hasAdminPermission = $this->identity->hasPermission((string) $user->id, 'payment:admin')
+            || $this->identity->hasPermission((string) $user->id, 'payment.intents.admin');
         if ($intent->payer_actor_id !== $user->id && ! $hasAdminPermission) {
             return response()->json(['error' => 'Access denied'], 403);
         }

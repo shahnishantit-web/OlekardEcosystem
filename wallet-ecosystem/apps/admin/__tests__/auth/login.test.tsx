@@ -48,6 +48,8 @@ const AUTHENTICATED_RESPONSE: authApi.AuthenticatedTokenResponse = {
   token_type: 'Bearer',
   expires_in: 900,
   session_id: 'ses-test-123',
+  admin: { id: 'admin-identity-id', account_id: 'admin-account-id', email: 'admin@example.com', name: 'Admin User' },
+  permissions: ['admin.dashboard.read'],
 };
 
 describe('Admin login — credentials phase (T184, AC-018, AC-028)', () => {
@@ -100,6 +102,25 @@ describe('Admin login — credentials phase (T184, AC-018, AC-028)', () => {
     await waitFor(() => {
       expect(mockLoginWithPassword).toHaveBeenCalledWith('admin@example.com', 'Secret1234!');
     });
+  });
+
+  it('uses permissions returned by login without making an immediate permissions request', async () => {
+    mockLoginWithPassword.mockResolvedValueOnce(AUTHENTICATED_RESPONSE);
+    const originalFetch = global.fetch;
+    const fetchSpy = jest.fn();
+    global.fetch = fetchSpy;
+    try {
+      renderLoginPage();
+      await userEvent.type(screen.getByLabelText('Email address'), 'admin@example.com');
+      await userEvent.type(screen.getByLabelText('Password'), 'Secret1234!');
+      await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+
+      await waitFor(() => expect(mockLoginWithPassword).toHaveBeenCalled());
+      await waitFor(() => expect(screen.queryByText(/Loading your permissions/i)).not.toBeInTheDocument());
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      global.fetch = originalFetch;
+    }
   });
 
   it('shows API error when login fails', async () => {

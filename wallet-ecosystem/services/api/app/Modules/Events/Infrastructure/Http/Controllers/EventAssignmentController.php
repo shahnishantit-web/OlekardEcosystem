@@ -33,6 +33,38 @@ final class EventAssignmentController extends Controller
         return response()->json(['data' => $this->assignments->listOrganisationMembers($organisationId, $this->actor($request))]);
     }
 
+    public function teamRoleOptions(): JsonResponse
+    {
+        return response()->json(['data' => $this->assignments->teamRoleOptions()]);
+    }
+
+    public function teamRoles(Request $request, string $organisationId): JsonResponse
+    {
+        return response()->json(['data' => $this->assignments->listTeamRoles($organisationId, $this->actor($request))]);
+    }
+
+    public function assignTeamRole(Request $request, string $organisationId, string $userId): JsonResponse
+    {
+        $data = $request->validate([
+            'role_key' => ['required', 'string', 'in:event_creator,event_reviewer,event_publisher,event_sales,event_gate_manager,event_finance'],
+            'scope_type' => ['required', 'in:organisation,event'],
+            'event_id' => ['nullable', 'uuid', 'required_if:scope_type,event'],
+            'reason_code' => ['required', 'string', 'max:80'],
+        ]);
+        return response()->json(['data' => $this->assignments->assignTeamRole(
+            $organisationId, $userId, $data['role_key'], $data['scope_type'], $data['event_id'] ?? null,
+            $this->actor($request), $data['reason_code'], $this->correlationId($request),
+        )], 201);
+    }
+
+    public function revokeTeamRole(Request $request, string $organisationId, string $assignmentId): JsonResponse
+    {
+        $data = $request->validate(['reason_code' => ['required', 'string', 'max:80']]);
+        return response()->json(['data' => $this->assignments->revokeTeamRole(
+            $organisationId, $assignmentId, $this->actor($request), $data['reason_code'], $this->correlationId($request),
+        )]);
+    }
+
     public function invitationCustomers(Request $request, string $eventId): JsonResponse
     {
         $data = $request->validate(['search' => ['nullable', 'string', 'max:120']]);
@@ -65,6 +97,11 @@ final class EventAssignmentController extends Controller
     public function indexGates(Request $request, string $eventId): JsonResponse
     {
         return response()->json(['data' => $this->assignments->listGates($eventId, $this->actor($request))]);
+    }
+
+    public function gateAttendants(Request $request, string $eventId): JsonResponse
+    {
+        return response()->json(['data' => $this->assignments->listGateAttendants($eventId, $this->actor($request))]);
     }
 
     public function storeGateValidationAssignment(Request $request, string $gateId): JsonResponse

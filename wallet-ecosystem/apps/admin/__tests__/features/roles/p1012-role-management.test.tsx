@@ -23,6 +23,8 @@ jest.mock('next/link', () => ({
 // ── API mocks ────────────────────────────────────────────────────────────────
 
 const mockListRoles             = jest.fn();
+const mockListAllRoles          = jest.fn();
+const mockListAllPermissions    = jest.fn();
 const mockGetRole               = jest.fn();
 const mockUpdateRolePermissions = jest.fn();
 const mockCreateRole            = jest.fn();
@@ -61,6 +63,8 @@ jest.mock('@/lib/api/admin-app-client', () => {
   return {
     AdminAppClient: jest.fn().mockImplementation(() => ({
       listRoles:             mockListRoles,
+      listAllRoles:          mockListAllRoles,
+      listAllPermissions:    mockListAllPermissions,
       getRole:               mockGetRole,
       updateRolePermissions: mockUpdateRolePermissions,
       createRole:            mockCreateRole,
@@ -95,6 +99,7 @@ const ROLE_ADMIN = {
   permission_slugs: ['adminapp.users.read', 'adminapp.users.write', 'adminapp.roles.manage'],
   user_count:       0,
   created_at:       '2026-01-01T00:00:00Z',
+  is_system_role:   true,
 };
 
 const ROLE_OPERATIONS = {
@@ -103,6 +108,7 @@ const ROLE_OPERATIONS = {
   permission_slugs: ['adminapp.dashboard.operational', 'adminapp.users.read'],
   user_count:       0,
   created_at:       '2026-01-01T00:00:00Z',
+  is_system_role:   true,
 };
 
 const ROLE_CUSTOM = {
@@ -111,6 +117,7 @@ const ROLE_CUSTOM = {
   permission_slugs: ['adminapp.users.read'],
   user_count:       0,
   created_at:       '2026-09-01T00:00:00Z',
+  is_system_role:   false,
 };
 
 const ROLES_LIST = { data: [ROLE_ADMIN, ROLE_OPERATIONS, ROLE_CUSTOM], meta: { total: 3, per_page: 50, current_page: 1, last_page: 1 } };
@@ -132,6 +139,17 @@ const MOCK_USER = {
 beforeEach(() => {
   mockUseAuth.mockReturnValue({ authenticatedClient: MOCK_CLIENT } as never);
   mockListRoles.mockResolvedValue({ data: ROLES_LIST.data, meta: ROLES_LIST.meta });
+  mockListAllRoles.mockResolvedValue(ROLES_LIST.data);
+  mockListAllPermissions.mockResolvedValue([
+    { id: 'perm-dashboard-operational', slug: 'adminapp.dashboard.operational', display_name: 'View Operational Dashboard', module: 'Dashboard' },
+    { id: 'perm-users-read', slug: 'adminapp.users.read', display_name: 'Read Users', module: 'Users' },
+    { id: 'perm-roles-manage', slug: 'adminapp.roles.manage', display_name: 'Manage Roles', module: 'Roles' },
+    { id: 'perm-reports-read', slug: 'adminapp.reports.read', display_name: 'View Reports', module: 'Reports' },
+    { id: 'perm-kyc-review', slug: 'adminapp.kyc.review', display_name: 'Review KYC', module: 'KYC' },
+    { id: 'perm-transactions-read', slug: 'adminapp.transactions.read', display_name: 'Read Transactions', module: 'Transactions' },
+    { id: 'perm-org-review', slug: 'organisation.registry.review', display_name: 'Review organisation requests', module: 'identity' },
+    { id: 'perm-org-approve', slug: 'organisation.registry.approve', display_name: 'Approve organisation requests', module: 'identity' },
+  ]);
   mockGetRole.mockImplementation(async (roleId: string) => ({
     data: roleId === ROLE_ADMIN.role_id ? ROLE_ADMIN : roleId === ROLE_CUSTOM.role_id ? ROLE_CUSTOM : null,
   }));

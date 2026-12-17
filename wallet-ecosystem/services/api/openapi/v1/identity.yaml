@@ -561,6 +561,39 @@ paths:
   # Session Management (Phase 8–9)
   # ────────────────────────────────────────────────────────────────────────────
 
+  /auth/permissions:
+    get:
+      operationId: getSessionPermissions
+      summary: Get current permissions for the authenticated session
+      description: |
+        Returns current permission slugs for client-side navigation and action visibility.
+        Clients may cache this result in memory for the active session. The API remains the
+        authority for each protected action and does not accept this list from clients.
+      tags: [Session]
+      responses:
+        "200":
+          description: Current permission slugs
+          headers:
+            Cache-Control:
+              schema: { type: string, example: "no-store, private" }
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean, example: true }
+                  data:
+                    type: object
+                    properties:
+                      permissions:
+                        type: array
+                        items: { type: string }
+                  error: { type: object, nullable: true }
+                  correlation_id: { type: string, format: uuid }
+                  meta: { type: object, nullable: true }
+      security:
+        - bearerAuth: []
+
   /auth/sessions:
     get:
       operationId: listSessions
@@ -2008,6 +2041,112 @@ paths:
       tags: [Admin]
       responses:
         "200": { description: Open review cases }
+
+  /identity/organisations/staff-affiliations:
+    get:
+      operationId: listOrganisationStaffAffiliations
+      summary: List staff affiliation requests or active staff for an organisation
+      description: Requires organisation.registry.request for the requester's records, organisation.registry.review for review queue, or organisation.registry.read for an active organisation directory.
+      tags: [Admin]
+      parameters:
+        - name: stage
+          in: query
+          schema: { type: string, enum: [mine, review, directory], default: mine }
+        - name: organisation_id
+          in: query
+          schema: { type: string, format: uuid }
+      responses:
+        "200": { description: Staff affiliation records with organisation and review metadata }
+        "403": { description: Missing registry permission }
+
+  /identity/organisations/staff-candidates:
+    get:
+      operationId: searchOrganisationStaffCandidates
+      summary: Search active accounts eligible for organisation staff affiliation
+      description: Requires organisation.registry.request. Searches active CUSTOMER, ADMIN, and AGENT accounts by name, mobile, or email, excluding people already affiliated or awaiting registration/review for this organisation.
+      tags: [Admin]
+      parameters:
+        - name: organisation_id
+          in: query
+          required: true
+          schema: { type: string, format: uuid }
+        - name: q
+          in: query
+          required: true
+          schema: { type: string, minLength: 2, maxLength: 100 }
+        - name: per_page
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 50, default: 25 }
+      responses:
+        "200": { description: Matching active Identity accounts with actor type and contact fields }
+        "403": { description: Missing organisation registry request permission }
+
+  /identity/organisations/{id}/staff-affiliations:
+    post:
+      operationId: requestOrganisationStaffAffiliation
+      summary: Request or invite a staff affiliation
+      description: Requires organisation.registry.request and Idempotency-Key. Active accounts enter pending_review. An invited CUSTOMER account in pending_verification enters pending_registration and moves to pending_review after registration completes. Affiliation does not itself grant an Events or Funeral Assistance action permission.
+      tags: [Admin]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [user_id, evidence_reference]
+              properties:
+                user_id: { type: string, format: uuid }
+                evidence_reference: { type: string, maxLength: 255 }
+      responses:
+        "201": { description: Pending affiliation request or registration invitation }
+        "403": { description: Missing registry request permission }
+        "422": { description: Invalid organisation, account, or evidence reference }
+
+  /identity/organisations/staff-affiliations/{id}/review:
+    post:
+      operationId: reviewOrganisationStaffAffiliation
+      summary: Approve or reject a staff affiliation request
+      description: Requires organisation.registry.review. The requester and target account cannot review their own affiliation.
+      tags: [Admin]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision]
+              properties:
+                decision: { type: string, enum: [active, rejected] }
+      responses:
+        "200": { description: Updated affiliation status and audit event }
+        "403": { description: Missing permission or reviewer separation violation }
+        "409": { description: Affiliation is no longer pending }
+
+  /identity/organisations/staff-affiliations/{id}/revoke:
+    post:
+      operationId: revokeOrganisationStaffAffiliation
+      summary: Revoke an active staff affiliation
+      description: Requires organisation.registry.revoke. The revocation is audited and immediately blocks subsequent staff operations.
+      tags: [Admin]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200": { description: Revoked affiliation and audit event }
+        "403": { description: Missing revoke permission }
+        "409": { description: Affiliation is no longer active }
 
 tags:
   - name: Registration

@@ -20,6 +20,9 @@ class FreeEventRegistrationScreen extends ConsumerStatefulWidget {
     this.categoryId,
     this.eventTitle,
     this.categoryName,
+    this.eventDays = const [],
+    this.ticketingMode = 'single_day',
+    this.selectedEventDayIds = const [],
     this.eventDate,
     this.eventVenue,
   });
@@ -28,6 +31,9 @@ class FreeEventRegistrationScreen extends ConsumerStatefulWidget {
   final String? categoryId;
   final String? eventTitle;
   final String? categoryName;
+  final List<Map<String, dynamic>> eventDays;
+  final String ticketingMode;
+  final List<String> selectedEventDayIds;
   final String? eventDate;
   final String? eventVenue;
 
@@ -44,6 +50,7 @@ class _FreeEventRegistrationScreenState
   bool _busy = false;
   String? _message;
   String? _idempotencyKey;
+  late final Set<String> _selectedDays = widget.selectedEventDayIds.toSet();
 
   @override
   void dispose() {
@@ -63,6 +70,10 @@ class _FreeEventRegistrationScreenState
           'Enter the invitation token provided by the event organiser.');
       return;
     }
+    if (widget.ticketingMode == 'separate_days' && _selectedDays.isEmpty) {
+      setState(() => _message = 'Select at least one event date.');
+      return;
+    }
     setState(() {
       _busy = true;
       _message = null;
@@ -76,6 +87,8 @@ class _FreeEventRegistrationScreenState
                 data: {
                   'category_id': _categoryId.text.trim(),
                   if (token.isNotEmpty) 'invitation_token': token,
+                  if (widget.ticketingMode == 'separate_days')
+                    'event_day_ids': _selectedDays.toList()..sort(),
                 },
                 options: Options(headers: {'Idempotency-Key': idempotencyKey}),
               );
@@ -168,9 +181,45 @@ class _FreeEventRegistrationScreenState
                 labelText: 'Invitation token',
               ),
             ),
+            if (widget.eventDays.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Text(
+                widget.ticketingMode == 'separate_days'
+                    ? 'Select event dates'
+                    : 'Scheduled dates',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              for (final day in widget.eventDays)
+                if (widget.ticketingMode == 'separate_days')
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    value: _selectedDays.contains(day['id']?.toString()),
+                    title: Text(day['local_date']?.toString() ?? ''),
+                    onChanged: _busy
+                        ? null
+                        : (value) => setState(() {
+                              final id = day['id']?.toString();
+                              if (id == null) return;
+                              value == true
+                                  ? _selectedDays.add(id)
+                                  : _selectedDays.remove(id);
+                              _idempotencyKey = null;
+                            }),
+                  )
+                else
+                  ListTile(
+                    dense: true,
+                    leading: const Icon(Icons.event_outlined),
+                    title: Text(day['local_date']?.toString() ?? ''),
+                  ),
+            ],
             const SizedBox(height: 16),
             FilledButton(
-              onPressed: _busy ? null : _register,
+              onPressed: _busy ||
+                      (widget.ticketingMode == 'separate_days' &&
+                          _selectedDays.isEmpty)
+                  ? null
+                  : _register,
               child: Text(_busy
                   ? 'Registering…'
                   : widget.eventId == null

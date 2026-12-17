@@ -32,6 +32,7 @@ interface LocationOption {
   display_name: string;
   level: 'country' | 'state_province' | 'district' | 'city';
 }
+type AccountEntity = { account_type: 'ADMIN' | 'CUSTOMER'; status: string; provisioning_source: string; provisioned_by_identity_user_id: string | null };
 
 const emptyAddress: AdminUserAddress = {
   line_1: '', line_2: '', postal_code: '', country_id: '', state_province_id: '',
@@ -55,6 +56,7 @@ export function UserDetailPage({ userId }: Props) {
   const router = useRouter();
 
   const [user, setUser]             = useState<AdminUser | null>(null);
+  const [accountEntity, setAccountEntity] = useState<AccountEntity | null>(null);
   const [wallets, setWallets]       = useState<AdminWallet[]>([]);
   const [transactions, setTxns]     = useState<AdminTransaction[]>([]);
   const [loading, setLoading]       = useState(false);
@@ -71,6 +73,8 @@ export function UserDetailPage({ userId }: Props) {
   const [editingDetails, setEditingDetails] = useState(false);
   const [detailsSaving, setDetailsSaving] = useState(false);
   const [detailsError, setDetailsError] = useState<string | null>(null);
+  const [addressVerifying, setAddressVerifying] = useState(false);
+  const [addressVerificationEvidence, setAddressVerificationEvidence] = useState('');
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
   const [address, setAddress] = useState<AdminUserAddress>(emptyAddress);
@@ -79,6 +83,7 @@ export function UserDetailPage({ userId }: Props) {
   const [districts, setDistricts] = useState<LocationOption[]>([]);
   const [cities, setCities] = useState<LocationOption[]>([]);
   const canManageCustomer = hasPermission('adminapp.users.write');
+  const canVerifyCommunityAddress = hasPermission('community.funeral.manage');
 
   const fetchUser = useCallback(async () => {
     if (!authenticatedClient) return;
@@ -88,6 +93,10 @@ export function UserDetailPage({ userId }: Props) {
       const client = new AdminAppClient(authenticatedClient);
       const res = await client.getUser(userId);
       setUser(res.data);
+      if (res.data.actor_type === 'CUSTOMER') {
+        try { setAccountEntity((await authenticatedClient.get<AccountEntity>(`/v1/admin/customers/${userId}/account`)).data); }
+        catch { setAccountEntity(null); }
+      } else setAccountEntity(null);
       setFirstName(res.data.first_name ?? '');
       setLastName(res.data.last_name ?? '');
       setAddress(res.data.address ? { ...emptyAddress, ...res.data.address } : { ...emptyAddress });
@@ -108,8 +117,12 @@ export function UserDetailPage({ userId }: Props) {
   useEffect(() => {
     if (!authenticatedClient || !address.country_id) { setStates([]); return; }
     void authenticatedClient.get<LocationOption[]>(`/v1/identity/locations?parent_id=${encodeURIComponent(address.country_id)}`)
-      .then(response => setStates(response.data.filter(row => row.level === 'state_province')))
-      .catch(() => setStates([]));
+      .then(response => {
+        const stateRows = response.data.filter(row => row.level === 'state_province');
+        setStates(stateRows);
+        if (stateRows.length === 0) setDistricts(response.data.filter(row => row.level === 'district'));
+      })
+      .catch(() => { setStates([]); setDistricts([]); });
   }, [authenticatedClient, address.country_id]);
 
   useEffect(() => {
@@ -159,8 +172,7 @@ export function UserDetailPage({ userId }: Props) {
     setRolesLoading(true);
     try {
       const client = new AdminAppClient(authenticatedClient);
-      const res = await client.listRoles({ per_page: '50' });
-      setRoles(res.data);
+      setRoles(await client.listAllRoles());
     } catch {
       // Non-fatal
     } finally {
@@ -204,6 +216,22 @@ export function UserDetailPage({ userId }: Props) {
     }
   };
 
+  const changeAccountLifecycle = async () => {
+    if (!authenticatedClient || !accountEntity) return;
+    const status = accountEntity.status === 'active' ? 'suspended' : 'active';
+    const reason = window.prompt(`Reason for setting the ${accountEntity.account_type} account to ${status}`);
+    if (reason === null || reason.trim().length < 5) return;
+    setActionLoading(true);
+    try {
+      await authenticatedClient.patch(`/v1/admin/customers/${userId}/account-lifecycle`, {
+        status, reason: reason.trim(),
+      }, { idempotencyKey: generateIdempotencyKey(`account-lifecycle-${userId}-${status}`) });
+      setSuccessMsg(`${accountEntity.account_type} account ${status}.`);
+      await fetchUser();
+    } catch { setError('Failed to change account lifecycle.'); }
+    finally { setActionLoading(false); }
+  };
+
   const handleAssignRole = async () => {
     if (!authenticatedClient || !roleDialog.selectedRoleId) return;
     setRoleActionLoading(true);
@@ -224,7 +252,7 @@ export function UserDetailPage({ userId }: Props) {
   const handleSaveCustomerDetails = async () => {
     if (!authenticatedClient || !canManageCustomer) return;
     if (!firstName.trim() || !lastName.trim() || !address.line_1?.trim()
-      || !address.country_id || !address.state_province_id || !address.district_id || !address.city_id) {
+      || !address.country_id || (states.length > 0 && !address.state_province_id) || !address.district_id || !address.city_id) {
       setDetailsError('Enter the customer name and complete address hierarchy before saving.');
       return;
     }
@@ -239,7 +267,7 @@ export function UserDetailPage({ userId }: Props) {
           line_2: address.line_2?.trim() || null,
           postal_code: address.postal_code?.trim() || null,
           country_id: address.country_id,
-          state_province_id: address.state_province_id,
+          state_province_id: address.state_province_id || null,
           district_id: address.district_id,
           city_id: address.city_id,
         },
@@ -252,6 +280,18 @@ export function UserDetailPage({ userId }: Props) {
     } finally {
       setDetailsSaving(false);
     }
+  };
+
+  const verifyCommunityAddress = async () => {
+    if (!authenticatedClient || !address.city_id || !canVerifyCommunityAddress || addressVerificationEvidence.trim().length < 5) return;
+    setAddressVerifying(true); setError(null); setSuccessMsg(null);
+    try {
+      await authenticatedClient.post(`/api/v1/community/funeral/admin/users/${userId}/address/verify`, { verification_method: 'admin_review', evidence_reference: addressVerificationEvidence.trim() }, { idempotencyKey: generateIdempotencyKey(`verify-address-${userId}`) });
+      setSuccessMsg('Customer City/Town verified for Funeral Assistance community eligibility.');
+      setAddressVerificationEvidence('');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not verify the customer address.');
+    } finally { setAddressVerifying(false); }
   };
 
   return (
@@ -298,6 +338,18 @@ export function UserDetailPage({ userId }: Props) {
               />
             </div>
 
+            {accountEntity && <section aria-label="Account entity lifecycle" className="mb-5 rounded border border-border p-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="font-semibold">{accountEntity.account_type} account</h3>
+                  <p className="text-sm text-text-secondary">Lifecycle: {accountEntity.status} · provisioned through {accountEntity.provisioning_source}</p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {accountEntity.status !== 'pending_verification' && hasPermission('admin.user.deactivate') && <Button variant={accountEntity.status === 'active' ? 'danger' : 'secondary'} onClick={() => void changeAccountLifecycle()} disabled={actionLoading || (accountEntity.account_type === 'ADMIN' && accountEntity.status === 'suspended')}>{accountEntity.status === 'active' ? 'Suspend account entity' : 'Activate account entity'}</Button>}
+                </div>
+              </div>
+            </section>}
+
             <dl className="grid grid-cols-2 gap-4">
               <div>
                 <dt className="text-xs font-semibold uppercase text-text-secondary">First name</dt>
@@ -332,12 +384,15 @@ export function UserDetailPage({ userId }: Props) {
                   {!editingDetails && user.address && <p className="mt-1 text-sm text-text-secondary">
                     {[user.address.line_1, user.address.line_2, user.address.city_name, user.address.district_name, user.address.state_province_name, user.address.country_name, user.address.postal_code].filter(Boolean).join(', ')}
                   </p>}
+                  {!editingDetails && user.address && <p className="mt-1 text-xs text-text-secondary">City verification: {user.address.verified_at ? `verified by Admin on ${new Date(user.address.verified_at).toLocaleString()} · evidence ${user.address.verification_evidence_reference ?? 'not recorded'}` : 'pending review'}</p>}
                   {!editingDetails && !user.address && <p className="mt-1 text-sm text-text-secondary">No address has been recorded.</p>}
+                  {!editingDetails && user.address && <p className="mt-1 text-xs text-text-secondary">Funeral Assistance eligibility requires an authorized Admin to verify this City/Town.</p>}
                 </div>
                 {canManageCustomer && !editingDetails && <Button variant="secondary" size="sm" onClick={() => { setDetailsError(null); setEditingDetails(true); }}>
                   Edit Customer Details
                 </Button>}
               </div>
+              {!editingDetails && user.address?.city_id && <div className="mt-3 grid gap-2 rounded border border-ok-border p-3 md:grid-cols-[1fr_auto]"><label className="text-sm text-text-secondary">Manual POC review evidence reference<input value={addressVerificationEvidence} onChange={event => setAddressVerificationEvidence(event.target.value)} maxLength={255} placeholder="Customer-provided document or review reference" className="mt-1 w-full rounded border border-ok-border px-3 py-2 text-sm text-text-primary" /></label><Button variant="secondary" size="sm" onClick={() => void verifyCommunityAddress()} disabled={!canVerifyCommunityAddress || addressVerifying || addressVerificationEvidence.trim().length < 5}>{addressVerifying ? 'Verifying…' : 'Verify City/Town'}</Button><p className="text-xs text-text-secondary md:col-span-2">Record the evidence checked. A changed address requires new verification. POC review is a staff decision and does not query an external registry.</p></div>}
 
               {editingDetails && <div className="space-y-4 rounded border border-ok-border p-4">
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -360,15 +415,15 @@ export function UserDetailPage({ userId }: Props) {
                       {countries.map(row => <option key={row.id} value={row.id}>{row.display_name}</option>)}
                     </select>
                   </label>
-                  <label className="text-sm font-medium text-text-secondary">State / Province
-                    <select value={address.state_province_id} onChange={e => setAddress(current => ({ ...current, state_province_id: e.target.value, district_id: '', city_id: '' }))} disabled={!address.country_id} className="mt-1 w-full rounded border border-ok-border px-3 py-2 text-sm text-text-primary disabled:opacity-60">
+                  {states.length > 0 && <label className="text-sm font-medium text-text-secondary">State / Province
+                    <select value={address.state_province_id ?? ''} onChange={e => setAddress(current => ({ ...current, state_province_id: e.target.value || null, district_id: '', city_id: '' }))} disabled={!address.country_id} className="mt-1 w-full rounded border border-ok-border px-3 py-2 text-sm text-text-primary disabled:opacity-60">
                       <option value="">Select state / province</option>
                       {address.state_province_id && !states.some(row => row.id === address.state_province_id) && <option value={address.state_province_id}>{address.state_province_name ?? 'Current state / province'}</option>}
                       {states.map(row => <option key={row.id} value={row.id}>{row.display_name}</option>)}
                     </select>
-                  </label>
+                  </label>}
                   <label className="text-sm font-medium text-text-secondary">District
-                    <select value={address.district_id} onChange={e => setAddress(current => ({ ...current, district_id: e.target.value, city_id: '' }))} disabled={!address.state_province_id} className="mt-1 w-full rounded border border-ok-border px-3 py-2 text-sm text-text-primary disabled:opacity-60">
+                    <select value={address.district_id} onChange={e => setAddress(current => ({ ...current, district_id: e.target.value, city_id: '' }))} disabled={!address.country_id || (states.length > 0 && !address.state_province_id)} className="mt-1 w-full rounded border border-ok-border px-3 py-2 text-sm text-text-primary disabled:opacity-60">
                       <option value="">Select district</option>
                       {address.district_id && !districts.some(row => row.id === address.district_id) && <option value={address.district_id}>{address.district_name ?? 'Current district'}</option>}
                       {districts.map(row => <option key={row.id} value={row.id}>{row.display_name}</option>)}

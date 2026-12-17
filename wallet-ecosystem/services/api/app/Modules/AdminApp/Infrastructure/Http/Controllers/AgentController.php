@@ -53,7 +53,7 @@ final class AgentController
             'address.line_2' => ['nullable', 'string', 'max:255'],
             'address.postal_code' => ['nullable', 'string', 'max:32'],
             'address.country_id' => ['required', 'uuid'],
-            'address.state_province_id' => ['required', 'uuid'],
+            'address.state_province_id' => ['nullable', 'uuid'],
             'address.district_id' => ['required', 'uuid'],
             'address.city_id' => ['required', 'uuid'],
         ]);
@@ -141,6 +141,35 @@ final class AgentController
                 'phone_masked' => \App\Modules\Platform\Infrastructure\Security\PiiMasker::maskPhone((string) $row->mobile_number),
                 'created_at' => $row->created_at, 'updated_at' => $row->updated_at];
         });
+        return response()->json(['data' => $data, 'meta' => ['total' => $rows->total(), 'per_page' => $rows->perPage(), 'current_page' => $rows->currentPage(), 'last_page' => $rows->lastPage()]]);
+    }
+
+    public function approvalQueue(Request $request): JsonResponse
+    {
+        $perPage = min(100, max(1, (int) $request->query('per_page', 50)));
+        $rows = DB::connection('platform')->table('pending_admin_actions as action')
+            ->join('agent.agent_applications as application', 'application.id', '=', 'action.resource_id')
+            ->where('action.action_type', 'adminapp.agent.approve')
+            ->where('action.status', 'pending_approval')
+            ->orderBy('action.created_at')
+            ->paginate($perPage, ['action.id as approval_id', 'action.resource_id as application_id', 'action.maker_id', 'action.created_at as requested_at', 'action.expires_at', 'application.user_id', 'application.status as application_status', 'application.kyc_result', 'application.agent_type'], 'page');
+        $profiles = DB::connection('profile')->table('profile.user_profiles')->whereIn('user_id', collect($rows->items())->pluck('user_id'))->get(['user_id', 'first_name', 'last_name'])->keyBy('user_id');
+        $phones = DB::connection('identity')->table('identity.users')->whereIn('id', collect($rows->items())->pluck('user_id'))->pluck('mobile_number', 'id');
+        $data = collect($rows->items())->map(function ($row) use ($profiles, $phones): array {
+            $profile = $profiles->get($row->user_id);
+            return [
+                'approval_id' => (string) $row->approval_id,
+                'application_id' => (string) $row->application_id,
+                'maker_id' => (string) $row->maker_id,
+                'applicant_name' => trim(($profile->first_name ?? '').' '.($profile->last_name ?? '')) ?: 'Agent applicant',
+                'phone_masked' => \App\Modules\Platform\Infrastructure\Security\PiiMasker::maskPhone((string) ($phones[$row->user_id] ?? '')),
+                'agent_type' => (string) $row->agent_type,
+                'application_status' => (string) $row->application_status,
+                'kyc_result' => $row->kyc_result,
+                'requested_at' => $row->requested_at,
+                'expires_at' => $row->expires_at,
+            ];
+        })->all();
         return response()->json(['data' => $data, 'meta' => ['total' => $rows->total(), 'per_page' => $rows->perPage(), 'current_page' => $rows->currentPage(), 'last_page' => $rows->lastPage()]]);
     }
 

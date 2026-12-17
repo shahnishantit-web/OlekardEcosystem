@@ -21,7 +21,50 @@ void main() {
         isTrue);
   });
 
-  testWidgets('reuses the idempotency key after an ambiguous retry and shows capacity errors',
+  testWidgets('requires and submits selected dates for a separate-day ticket',
+      (tester) async {
+    final submitted = <Map<String, dynamic>>[];
+    final dio = Dio()
+      ..interceptors.add(InterceptorsWrapper(onRequest: (options, handler) {
+        submitted.add(Map<String, dynamic>.from(options.data as Map));
+        handler.reject(DioException(
+          requestOptions: options,
+          type: DioExceptionType.connectionError,
+        ));
+      }));
+
+    await tester.pumpWidget(ProviderScope(
+      overrides: [freeEventRegistrationDioProvider.overrideWithValue(dio)],
+      child: const MaterialApp(
+        home: FreeEventRegistrationScreen(
+          eventId: 'event-id',
+          categoryId: 'category-id',
+          ticketingMode: 'separate_days',
+          eventDays: [
+            {'id': 'day-b', 'local_date': '2027-04-19'},
+            {'id': 'day-a', 'local_date': '2027-04-18'},
+          ],
+        ),
+      ),
+    ));
+
+    final redeem = find.text('Redeem invitation');
+    expect(tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+        isNull);
+    await tester.tap(find.byType(CheckboxListTile).last);
+    await tester.pumpAndSettle();
+    expect(tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+        isNotNull);
+    await tester.enterText(find.byType(TextField).first, 'invite-token');
+    await tester.tap(redeem);
+    await tester.pumpAndSettle();
+
+    expect(submitted, hasLength(1));
+    expect(submitted.single['event_day_ids'], ['day-a']);
+  });
+
+  testWidgets(
+      'reuses the idempotency key after an ambiguous retry and shows capacity errors',
       (tester) async {
     final keys = <Object?>[];
     var requestCount = 0;
@@ -54,7 +97,8 @@ void main() {
     await tester.enterText(find.byType(TextField).at(1), 'free-category-id');
     await tester.tap(find.text('Register for free'));
     await tester.pumpAndSettle();
-    expect(find.text('This invitation or free allocation is unavailable.'), findsOneWidget);
+    expect(find.text('This invitation or free allocation is unavailable.'),
+        findsOneWidget);
 
     await tester.tap(find.text('Register for free'));
     await tester.pumpAndSettle();

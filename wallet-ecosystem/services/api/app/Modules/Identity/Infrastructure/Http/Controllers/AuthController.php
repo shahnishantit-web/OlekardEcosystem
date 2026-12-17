@@ -23,8 +23,10 @@ use App\Modules\Identity\Domain\Exceptions\OtpRateLimitException;
 use App\Modules\Identity\Domain\Exceptions\PinBlockedException;
 use App\Modules\Identity\Domain\Services\AuthenticationService;
 use App\Modules\Identity\Domain\Services\RegistrationService;
+use App\Modules\Identity\Domain\Services\PermissionResolverService;
 use App\Modules\Identity\Infrastructure\Cache\IdentityRedisKeys;
 use Illuminate\Support\Facades\Redis;
+use Illuminate\Support\Facades\DB;
 use App\Modules\Identity\Infrastructure\Http\Requests\LoginRequest;
 use App\Modules\Identity\Infrastructure\Http\Requests\RegisterRequest;
 use App\Modules\Identity\Infrastructure\Http\Requests\ResendOtpRequest;
@@ -46,6 +48,7 @@ final class AuthController extends Controller
         private readonly RegistrationService $registration,
         private readonly AuthenticationService $authentication,
         private readonly IpHasher $ipHasher,
+        private readonly PermissionResolverService $permissions,
     ) {}
 
     /**
@@ -168,6 +171,20 @@ final class AuthController extends Controller
         $deviceName          = $request->input('device_name', 'unknown');
         $platform            = $request->input('platform', 'unknown');
 
+        // This endpoint is the Admin Portal credential entry point. Mobile users
+        // authenticate through their context-specific Customer or Agent routes.
+        $adminAccount = DB::connection('identity')->table('identity.users as u')
+            ->join('identity.admin_users as a', 'a.identity_user_id', '=', 'u.id')
+            ->where(function ($query) use ($request): void {
+                $query->where('u.email', $request->input('identifier'))
+                    ->orWhere('u.mobile_number', $request->input('identifier'));
+            })
+            ->where('u.actor_type', 'ADMIN')->where('u.status', 'active')->where('a.status', 'active')
+            ->first(['u.id', 'u.email', 'a.id as admin_account_id']);
+        if ($adminAccount === null) {
+            return $this->errorResponse('IDENTITY_002', 'Invalid credentials.', 401, $correlationId);
+        }
+
         try {
             $session = match ($credentialType) {
                 'pin' => $this->authentication->loginWithPin(new LoginWithPinCommand(
@@ -179,6 +196,7 @@ final class AuthController extends Controller
                     rawDeviceFingerprint: $rawFingerprint,
                     deviceName:           $deviceName,
                     platform:             $platform,
+                    actorContext:         'ADMIN',
                 )),
                 'password' => $this->authentication->loginWithPassword(new LoginWithPasswordCommand(
                     identifier:           $request->input('identifier'),
@@ -214,6 +232,7 @@ final class AuthController extends Controller
                     'mfa_required'            => false,
                     'mfa_enrollment_required' => $session->mfaEnrollmentRequired,
                     'new_device_detected'     => false,
+                    ...$this->adminSessionContext((string) $adminAccount->id, (string) $adminAccount->admin_account_id, (string) ($adminAccount->email ?? '')),
                 ],
             ], 200, ['X-Correlation-ID' => $correlationId]);
         } catch (MfaRequiredException $e) {
@@ -266,5 +285,19 @@ final class AuthController extends Controller
                 'trace_id' => $correlationId,
             ],
         ], $status, ['X-Correlation-ID' => $correlationId]);
+    }
+
+    /** @return array{admin: array{id: string, account_id: string, email: string, name: string}, permissions: array<int, string>} */
+    private function adminSessionContext(string $identityUserId, string $accountId, string $email): array
+    {
+        return [
+            'admin' => [
+                'id' => $identityUserId,
+                'account_id' => $accountId,
+                'email' => $email,
+                'name' => $email,
+            ],
+            'permissions' => $this->permissions->resolveAllForActor($identityUserId, 'ADMIN'),
+        ];
     }
 }

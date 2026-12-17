@@ -29,10 +29,10 @@ function makeIdentityModule(UserRepositoryInterface $users): IdentityModule
         public function findByRefreshHash(string $hash): ?\App\Modules\Identity\Infrastructure\Models\Session { return null; }
         public function findByFamilyId(string $familyId): array { return []; }
         public function updateStatus(string $id, string $status): void {}
-        public function revokeAllForUser(string $userId): void {}
+        public function revokeAllForUser(string $userId, ?string $actorType = null): void {}
         public function revokeFamily(string $familyId): void {}
         public function updateLastActivity(string $id): void {}
-        public function listActiveForUser(string $userId): array { return []; }
+        public function listActiveForUser(string $userId, ?string $actorType = null): array { return []; }
         public function listActiveForDevice(string $deviceId): array { return []; }
         public function revokeAllForDevice(string $deviceId): int { return 0; }
     };

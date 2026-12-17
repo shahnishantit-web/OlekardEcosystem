@@ -26,6 +26,7 @@ final class UserAdminService
     {
         $query = DB::connection('identity')->table('identity.users')
             ->where('actor_type', 'CUSTOMER')
+            ->whereIn('id', DB::connection('identity')->table('identity.customer_users')->select('identity_user_id'))
             ->select(['id', 'mobile_number', 'email', 'status', 'actor_type', 'created_at', 'last_login_at', 'onboarding_channel', 'onboarding_initiated_by']);
 
         if (! empty($filters['q'])) {
@@ -81,6 +82,7 @@ final class UserAdminService
         $user = DB::connection('identity')->table('identity.users')
             ->where('id', $id)
             ->where('actor_type', 'CUSTOMER')
+            ->whereIn('id', DB::connection('identity')->table('identity.customer_users')->select('identity_user_id'))
             ->first();
 
         if ($user === null) {
@@ -116,6 +118,7 @@ final class UserAdminService
         $user = DB::connection('identity')->table('identity.users')
             ->where('id', $userId)
             ->where('actor_type', 'CUSTOMER')
+            ->whereIn('id', DB::connection('identity')->table('identity.customer_users')->select('identity_user_id'))
             ->first(['id', 'status']);
 
         if ($user === null) {
@@ -128,6 +131,9 @@ final class UserAdminService
 
         DB::connection('identity')->table('identity.users')
             ->where('id', $userId)
+            ->update(['status' => 'suspended', 'updated_at' => now()]);
+        DB::connection('identity')->table('identity.customer_users')
+            ->where('identity_user_id', $userId)
             ->update(['status' => 'suspended', 'updated_at' => now()]);
 
         $this->recordAction(AdminActionType::SuspendUser, $actorId, 'user', $userId, $reason, $ip);
@@ -152,6 +158,7 @@ final class UserAdminService
         $user = DB::connection('identity')->table('identity.users')
             ->where('id', $userId)
             ->where('actor_type', 'CUSTOMER')
+            ->whereIn('id', DB::connection('identity')->table('identity.customer_users')->select('identity_user_id'))
             ->first(['id', 'status']);
 
         if ($user === null) {
@@ -164,6 +171,9 @@ final class UserAdminService
 
         DB::connection('identity')->table('identity.users')
             ->where('id', $userId)
+            ->update(['status' => 'active', 'updated_at' => now()]);
+        DB::connection('identity')->table('identity.customer_users')
+            ->where('identity_user_id', $userId)
             ->update(['status' => 'active', 'updated_at' => now()]);
 
         $this->recordAction(AdminActionType::ReactivateUser, $actorId, 'user', $userId, $reason, $ip);
@@ -187,6 +197,7 @@ final class UserAdminService
         $user = DB::connection('identity')->table('identity.users')
             ->where('id', $userId)
             ->where('actor_type', 'CUSTOMER')
+            ->whereIn('id', DB::connection('identity')->table('identity.customer_users')->select('identity_user_id'))
             ->first(['id']);
 
         if ($user === null) {

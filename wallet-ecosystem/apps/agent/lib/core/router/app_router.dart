@@ -23,6 +23,7 @@ import 'package:wallet_agent/modules/cash_out/presentation/screens/cash_out_cust
 import 'package:wallet_agent/modules/cash_out/presentation/screens/cash_out_form_screen.dart';
 import 'package:wallet_agent/modules/cash_out/presentation/screens/cash_out_result_screen.dart';
 import 'package:wallet_agent/modules/events/presentation/screens/event_gate_scan_screen.dart';
+import 'package:wallet_agent/modules/community_funeral/presentation/screens/agent_funeral_cases_screen.dart';
 import 'package:wallet_agent/modules/commissions/presentation/screens/commissions_screen.dart';
 import 'package:wallet_agent/modules/customer_onboarding/domain/entities/customer_profile.dart';
 import 'package:wallet_agent/modules/customer_onboarding/presentation/screens/customer_lookup_screen.dart';
@@ -171,6 +172,10 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/events/gate-scan',
         parentNavigatorKey: _rootNavigatorKey,
         builder: (_, __) => const EventGateScanScreen(),
+      ),
+      GoRoute(
+        path: '/funeral-assistance',
+        builder: (_, __) => const AgentFuneralCasesScreen(),
       ),
       // Alternative entry: customer search (retained for manual lookup)
       GoRoute(

@@ -30,6 +30,7 @@ final class FakeIdentityAuthMiddleware
 
         $request->attributes->set('identity.user_id', $userId);
         $request->attributes->set('identity.actor_type', $request->header('X-Test-Actor-Type', 'CUSTOMER'));
+        $request->attributes->set('identity.session_actor_type', $request->header('X-Test-Actor-Type', 'CUSTOMER'));
         $request->attributes->set('identity.session_id', $request->header('X-Test-Session-Id', (string) \Ramsey\Uuid\Uuid::uuid7()));
 
         // T182: populate identity.permissions from X-Test-Permissions header (comma-separated)

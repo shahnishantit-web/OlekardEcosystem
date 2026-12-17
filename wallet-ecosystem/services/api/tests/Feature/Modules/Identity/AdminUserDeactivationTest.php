@@ -32,6 +32,10 @@ final class AdminUserDeactivationTest extends IdentityTestCase
             ['id' => $this->adminId,       'email' => 'deact-actor@t.local',  'mobile_number' => '+1000000500', 'status' => 'active', 'actor_type' => 'ADMIN', 'default_role_id' => $adminRole?->id, 'created_at' => now(), 'updated_at' => now()],
             ['id' => $this->targetAdminId, 'email' => 'deact-target@t.local', 'mobile_number' => '+1000000501', 'status' => 'active', 'actor_type' => 'ADMIN', 'default_role_id' => $adminRole?->id, 'created_at' => now(), 'updated_at' => now()],
         ]);
+        \DB::connection('identity')->table('identity.admin_users')->insert([
+            ['id' => (string) \Ramsey\Uuid\Uuid::uuid7(), 'identity_user_id' => $this->adminId, 'status' => 'active', 'provisioning_source' => 'test', 'created_at' => now(), 'updated_at' => now()],
+            ['id' => (string) \Ramsey\Uuid\Uuid::uuid7(), 'identity_user_id' => $this->targetAdminId, 'status' => 'active', 'provisioning_source' => 'test', 'created_at' => now(), 'updated_at' => now()],
+        ]);
     }
 
     private function adminHeaders(): array
@@ -158,6 +162,14 @@ final class AdminUserDeactivationTest extends IdentityTestCase
             'default_role_id' => null,
             'created_at'      => now(),
             'updated_at'      => now(),
+        ]);
+        \DB::connection('identity')->table('identity.admin_users')->insert([
+            'id' => (string) \Ramsey\Uuid\Uuid::uuid7(),
+            'identity_user_id' => $noPermId,
+            'status' => 'active',
+            'provisioning_source' => 'test',
+            'created_at' => now(),
+            'updated_at' => now(),
         ]);
 
         $response = $this->patchJson(

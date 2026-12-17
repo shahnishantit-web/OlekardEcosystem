@@ -4,6 +4,7 @@ import { isApiError } from '@/lib/utils/errors';
 import type { ApiError } from '@/lib/utils/errors';
 import { reportApiFailure } from '@/lib/system/api-failure';
 import type { ApiResponse } from '@/lib/api/client';
+import { normalizePaginationQuery } from '@/lib/api/pagination';
 interface RequestOptions {
     idempotencyKey?: string;
     signal?: AbortSignal;
@@ -38,7 +39,7 @@ export class AuthenticatedApiClient {
         if (!this.baseUrl) {
             throw new Error('NEXT_PUBLIC_API_URL is not configured for the Admin Panel.');
         }
-        const url = `${this.baseUrl}${path}`;
+        const url = `${this.baseUrl}${normalizePaginationQuery(path)}`;
         let response: Response;
         try {
             response = await fetch(url, {
@@ -85,7 +86,7 @@ export class AuthenticatedApiClient {
         }
         let response: Response;
         try {
-            response = await fetch(this.baseUrl + path, { headers: this.buildHeaders() });
+            response = await fetch(this.baseUrl + normalizePaginationQuery(path), { headers: this.buildHeaders() });
         } catch (cause) {
             if (!(cause instanceof DOMException && cause.name === 'AbortError'))
                 reportApiFailure(cause, undefined, 'The request could not reach the OleKard service. Check your connection and try again.');

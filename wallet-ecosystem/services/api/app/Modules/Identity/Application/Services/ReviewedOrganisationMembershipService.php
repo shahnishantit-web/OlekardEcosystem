@@ -40,13 +40,38 @@ final class ReviewedOrganisationMembershipService implements OrganisationMembers
         }
     }
 
+    public function assertActiveStaffAffiliation(string $actorId, string $organisationId): void
+    {
+        $valid = $this->db()->table('identity.organisation_staff_affiliations as affiliation')
+            ->join('identity.organisations as organisation', 'organisation.id', '=', 'affiliation.organisation_id')
+            ->join('identity.users as actor', 'actor.id', '=', 'affiliation.user_id')
+            ->where('affiliation.organisation_id', $organisationId)
+            ->where('affiliation.user_id', $actorId)
+            ->where('affiliation.status', 'active')
+            ->where('organisation.status', 'active')
+            ->where('actor.status', 'active')
+            ->exists();
+        if (! $valid) {
+            abort(403, 'Active reviewed organisation staff affiliation is required.');
+        }
+    }
+
     /** @return array<string, mixed> */
-    public function requestOrganisation(string $reference, string $name, string $evidence, string $actorId, ?string $countryId = null): array
+    public function requestOrganisation(string $reference, string $name, string $evidence, string $actorId, ?string $countryId = null, string $organisationType = 'other'): array
     {
         $this->requireAdmin($actorId, 'organisation.registry.request');
+        $existing = $this->db()->table('identity.organisations')->where('registry_reference', $reference)->first();
+        if ($existing !== null) {
+            if ($existing->requested_by === $actorId && $existing->display_name === $name
+                && $existing->evidence_reference === $evidence && ($existing->organisation_type ?? 'other') === $organisationType
+                && ($existing->country_id ?? null) === $countryId && $existing->status === 'pending_review') {
+                return ['id' => (string) $existing->id, 'status' => (string) $existing->status, 'reused' => true];
+            }
+            abort(409, 'Organisation registry reference already exists.');
+        }
         $id = (string) Uuid::uuid7();
         try {
-            $this->db()->transaction(function () use ($id, $reference, $name, $evidence, $actorId, $countryId): void {
+            $this->db()->transaction(function () use ($id, $reference, $name, $evidence, $actorId, $countryId, $organisationType): void {
                 if ($countryId !== null && ! $this->db()->table('identity.geographic_locations')->where('id', $countryId)->where('level', 'country')->whereNull('parent_id')->where('active', true)->exists()) {
                     throw ValidationException::withMessages(['country_id' => 'Select an active country from the location catalogue.']);
                 }
@@ -56,12 +81,20 @@ final class ReviewedOrganisationMembershipService implements OrganisationMembers
                 $this->db()->table('identity.organisations')->insert([
                     'id' => $id, 'registry_reference' => $reference, 'display_name' => $name,
                     'status' => 'pending_review', 'evidence_reference' => $evidence, 'country_id' => $countryId,
+                    'organisation_type' => $organisationType,
                     'requested_by' => $actorId, 'created_at' => now(), 'updated_at' => now(),
                 ]);
                 $this->event('organisation', $id, 'requested', $actorId, null, 'pending_review');
             });
         } catch (QueryException $exception) {
             if ($exception->getCode() === '23505') {
+                $existing = $this->db()->table('identity.organisations')->where('registry_reference', $reference)->first();
+                if ($existing !== null && $existing->requested_by === $actorId
+                    && $existing->display_name === $name && $existing->evidence_reference === $evidence
+                    && ($existing->organisation_type ?? 'other') === $organisationType
+                    && ($existing->country_id ?? null) === $countryId && $existing->status === 'pending_review') {
+                    return ['id' => (string) $existing->id, 'status' => (string) $existing->status, 'reused' => true];
+                }
                 abort(409, 'Organisation registry reference already exists.');
             }
             throw $exception;
@@ -77,7 +110,16 @@ final class ReviewedOrganisationMembershipService implements OrganisationMembers
         }
         $this->db()->transaction(function () use ($id, $decision, $comments, $actorId): void {
             $org = $this->db()->table('identity.organisations')->where('id', $id)->lockForUpdate()->first();
-            if ($org === null || $org->status !== 'pending_review') {
+            if ($org === null) {
+                abort(409, 'Organisation is not pending review.');
+            }
+            // A retry may arrive after the state transition committed but its response
+            // was lost. Treat an identical review by the same actor as successful.
+            if ($org->status === $decision && $org->reviewed_by === $actorId
+                && ($org->reviewer_comments ?? null) === $comments) {
+                return;
+            }
+            if ($org->status !== 'pending_review') {
                 abort(409, 'Organisation is not pending review.');
             }
             if ($org->requested_by === $actorId) {
@@ -112,11 +154,11 @@ final class ReviewedOrganisationMembershipService implements OrganisationMembers
     }
 
     /** @return array<string, mixed> */
-    public function updateOrganisation(string $id, string $reference, string $name, string $actorId, ?string $countryId = null): array
+    public function updateOrganisation(string $id, string $reference, string $name, string $actorId, ?string $countryId = null, ?string $organisationType = null): array
     {
         $this->requireAdmin($actorId, 'organisation.registry.request');
         try {
-            $this->db()->transaction(function () use ($id, $reference, $name, $actorId, $countryId): void {
+            $this->db()->transaction(function () use ($id, $reference, $name, $actorId, $countryId, $organisationType): void {
                 $org = $this->db()->table('identity.organisations')->where('id', $id)->lockForUpdate()->first();
                 if ($org === null || $org->status === 'deleted') abort(404, 'Organisation not found.');
                 if ($countryId !== null && ! $this->db()->table('identity.geographic_locations')->where('id', $countryId)->where('level', 'country')->whereNull('parent_id')->where('active', true)->exists()) {
@@ -132,6 +174,7 @@ final class ReviewedOrganisationMembershipService implements OrganisationMembers
                 $this->db()->table('identity.organisations')->where('id', $id)->update([
                     'registry_reference' => $reference, 'display_name' => $name,
                     'country_id' => $countryId ?? $org->country_id, 'updated_at' => now(),
+                    'organisation_type' => $organisationType ?? ($org->organisation_type ?? 'other'),
                 ]);
                 $this->event('organisation', $id, 'updated', $actorId, $org->status, $org->status);
             });
@@ -244,6 +287,151 @@ final class ReviewedOrganisationMembershipService implements OrganisationMembers
         }
     }
 
+    /** Provision a staff affiliation separately from customer/community membership. */
+    public function requestStaffAffiliation(string $orgId, string $userId, string $evidence, string $actorId): array
+    {
+        $this->requireAdmin($actorId, 'organisation.registry.request');
+        $evidence = trim($evidence);
+        abort_if($evidence === '', 422, 'Affiliation evidence reference is required.');
+        return $this->db()->transaction(function () use ($orgId, $userId, $evidence, $actorId): array {
+            $org = $this->db()->table('identity.organisations')->where('id', $orgId)->lockForUpdate()->first();
+            abort_if($org === null || $org->status !== 'active', 409, 'Organisation must be active before staff can be affiliated.');
+            $staff = $this->db()->table('identity.users')->where('id', $userId)->first(['status', 'actor_type']);
+            abort_unless($staff !== null && in_array($staff->actor_type, ['CUSTOMER', 'ADMIN', 'AGENT'], true)
+                && in_array($staff->status, ['active', 'pending_verification'], true), 422,
+                'Staff target must be an eligible active account or a customer completing registration.');
+            // Organisation approval is the governance gate. Adding an existing eligible
+            // account to an already-active organisation is an immediate affiliation;
+            // only an invited account must finish its own identity verification first.
+            $requestedStatus = $staff->status === 'pending_verification' ? 'pending_registration' : 'active';
+            $existing = $this->db()->table('identity.organisation_staff_affiliations')
+                ->where('organisation_id', $orgId)->where('user_id', $userId)->lockForUpdate()->first();
+            if ($existing !== null && in_array($existing->status, ['active', 'pending_review', 'pending_registration'], true)) {
+                if ($existing->status === $requestedStatus && $existing->requested_by === $actorId
+                    && $existing->evidence_reference === $evidence) {
+                    return ['id' => (string) $existing->id, 'status' => (string) $existing->status, 'reused' => true];
+                }
+                abort(409, 'A staff affiliation is already active or pending review.');
+            }
+            $id = $existing?->id ?? (string) Uuid::uuid7();
+            $fields = ['status' => $requestedStatus, 'evidence_reference' => $evidence,
+                'requested_by' => $actorId, 'reviewed_by' => null, 'updated_at' => now()];
+            if ($existing === null) {
+                $this->db()->table('identity.organisation_staff_affiliations')->insert($fields + [
+                    'id' => $id, 'organisation_id' => $orgId, 'user_id' => $userId, 'created_at' => now(),
+                ]);
+            } else {
+                $this->db()->table('identity.organisation_staff_affiliations')->where('id', $id)->update($fields);
+            }
+            $this->event('staff_affiliation', (string) $id, $requestedStatus === 'active' ? 'assigned' : 'invited', $actorId, $existing?->status, $requestedStatus);
+            return ['id' => (string) $id, 'status' => $requestedStatus];
+        });
+    }
+
+    /** Activate an invited staff affiliation after the customer completes phone verification and account setup. */
+    public function completePendingStaffInvitations(string $userId): int
+    {
+        return $this->db()->transaction(function () use ($userId): int {
+            $invitations = $this->db()->table('identity.organisation_staff_affiliations as affiliation')
+                ->join('identity.organisations as organisation', 'organisation.id', '=', 'affiliation.organisation_id')
+                ->where('affiliation.user_id', $userId)->where('affiliation.status', 'pending_registration')
+                ->where('organisation.status', 'active')->select('affiliation.id')->lockForUpdate()->get();
+            foreach ($invitations as $invitation) {
+                $this->db()->table('identity.organisation_staff_affiliations')->where('id', $invitation->id)
+                    ->update(['status' => 'active', 'updated_at' => now()]);
+                $this->event('staff_affiliation', (string) $invitation->id, 'registration_completed', $userId,
+                    'pending_registration', 'active', 'customer');
+            }
+            return $invitations->count();
+        });
+    }
+
+    /** @return list<array<string, mixed>> */
+    public function staffAffiliationQueue(string $actorId, string $stage, ?string $organisationId = null): array
+    {
+        $permission = match ($stage) {
+            'review' => 'organisation.registry.review',
+            'directory' => 'organisation.registry.read',
+            default => 'organisation.registry.request',
+        };
+        $this->requireAdmin($actorId, $permission);
+        $query = $this->db()->table('identity.organisation_staff_affiliations as affiliation')
+            ->join('identity.organisations as organisation', 'organisation.id', '=', 'affiliation.organisation_id')
+            ->join('identity.users as target', 'target.id', '=', 'affiliation.user_id')
+            ->leftJoin('identity.users as requester', 'requester.id', '=', 'affiliation.requested_by')
+            ->leftJoin('identity.users as reviewer', 'reviewer.id', '=', 'affiliation.reviewed_by')
+            ->select('affiliation.*', 'organisation.display_name as organisation_name', 'organisation.registry_reference',
+                'target.email as user_email', 'target.mobile_number as user_mobile_number', 'target.actor_type as user_actor_type',
+                'requester.email as requester_email', 'reviewer.email as reviewer_email');
+        if ($stage === 'review') $query->where('affiliation.status', 'pending_review');
+        elseif ($stage === 'directory') {
+            if ($organisationId === null) throw ValidationException::withMessages(['organisation_id' => 'Choose an organisation.']);
+            $query->where('affiliation.organisation_id', $organisationId)->where('affiliation.status', 'active');
+        } else $query->where('affiliation.requested_by', $actorId);
+        return $query->orderByDesc('affiliation.created_at')->get()->map(static fn ($row): array => (array) $row)->all();
+    }
+
+    public function reviewStaffAffiliation(string $id, string $decision, string $actorId): void
+    {
+        $this->requireAdmin($actorId, 'organisation.registry.review');
+        if (! in_array($decision, ['active', 'rejected'], true)) throw ValidationException::withMessages(['decision' => 'Choose active or reject.']);
+        $this->db()->transaction(function () use ($id, $decision, $actorId): void {
+            $affiliation = $this->db()->table('identity.organisation_staff_affiliations')->where('id', $id)->lockForUpdate()->first();
+            abort_if($affiliation === null || $affiliation->status !== 'pending_review', 409, 'Staff affiliation is not pending review.');
+            abort_if($affiliation->requested_by === $actorId || $affiliation->user_id === $actorId, 403, 'A separate reviewer is required.');
+            abort_unless($this->db()->table('identity.organisations')->where('id', $affiliation->organisation_id)->where('status', 'active')->exists()
+                && $this->db()->table('identity.users')->where('id', $affiliation->user_id)->where('status', 'active')->exists(),
+                409, 'Organisation and staff account must remain active.');
+            $this->db()->table('identity.organisation_staff_affiliations')->where('id', $id)->update(['status' => $decision, 'reviewed_by' => $actorId, 'updated_at' => now()]);
+            $this->event('staff_affiliation', $id, 'reviewed', $actorId, 'pending_review', $decision);
+        });
+    }
+
+    public function revokeStaffAffiliation(string $id, string $actorId): void
+    {
+        $this->requireAdmin($actorId, 'organisation.registry.revoke');
+        $this->db()->transaction(function () use ($id, $actorId): void {
+            $affiliation = $this->db()->table('identity.organisation_staff_affiliations')->where('id', $id)->lockForUpdate()->first();
+            abort_if($affiliation === null || $affiliation->status !== 'active', 409, 'Staff affiliation is not active.');
+            $this->db()->table('identity.organisation_staff_affiliations')->where('id', $affiliation->id)->update(['status' => 'revoked', 'updated_at' => now()]);
+            $this->revokeScopedServiceAssignments((string) $affiliation->organisation_id, (string) $affiliation->user_id, $actorId);
+            $this->event('staff_affiliation', (string) $affiliation->id, 'revoked', $actorId, 'active', 'revoked');
+        });
+    }
+
+    /** Preserve scoped assignment history while requiring fresh grants after re-affiliation. */
+    private function revokeScopedServiceAssignments(string $organisationId, string $staffActorId, string $revokingAdminId): void
+    {
+        $services = DB::connection('community_services');
+        $services->transaction(function () use ($services, $organisationId, $staffActorId, $revokingAdminId): void {
+            $assignments = $services->table('community_services.event_authority_assignments')
+                ->where('organisation_id', $organisationId)->where('actor_id', $staffActorId)
+                ->whereNull('revoked_at')->lockForUpdate()->get();
+            foreach ($assignments as $assignment) {
+                $services->table('community_services.event_authority_assignments')->where('id', $assignment->id)->update([
+                    'revoked_by_actor_id' => $revokingAdminId, 'revoked_at' => now(), 'updated_at' => now(),
+                ]);
+                $services->table('community_services.event_authority_assignment_audit')->insert([
+                    'id' => (string) Uuid::uuid7(), 'assignment_id' => $assignment->id, 'action' => 'revoked',
+                    'actor_id' => $revokingAdminId, 'target_actor_id' => $staffActorId,
+                    'scope_type' => $assignment->scope_type, 'scope_id' => $assignment->scope_id,
+                    'permission_slug' => $assignment->permission_slug, 'reason_code' => 'staff_affiliation_revoked',
+                    'created_at' => now(),
+                ]);
+            }
+
+            $funeralStaff = $services->table('community_services.funeral_community_staff as staff')
+                ->join('community_services.funeral_communities as community', 'community.id', '=', 'staff.community_id')
+                ->where('community.organisation_id', $organisationId)->where('staff.actor_id', $staffActorId)
+                ->where('staff.status', 'active')->select('staff.id', 'staff.community_id')->lockForUpdate()->get();
+            foreach ($funeralStaff as $staff) {
+                $services->table('community_services.funeral_community_staff')->where('id', $staff->id)
+                    ->update(['status' => 'revoked', 'updated_at' => now()]);
+                $this->event('funeral_staff', (string) $staff->id, 'revoked_by_affiliation', $revokingAdminId, 'active', 'revoked');
+            }
+        });
+    }
+
     /** @return list<array<string, mixed>> */
     public function membershipQueue(string $actorId, string $stage, ?string $organisationId = null): array
     {
@@ -323,7 +511,7 @@ final class ReviewedOrganisationMembershipService implements OrganisationMembers
         }
     }
 
-    private function event(string $subjectType, string $subjectId, string $action, string $actorId, ?string $before, string $after): void
+    private function event(string $subjectType, string $subjectId, string $action, string $actorId, ?string $before, string $after, string $actorType = 'admin'): void
     {
         $eventId = (string) Uuid::uuid7();
         $this->db()->table('identity.organisation_authority_events')->insert([
@@ -331,10 +519,10 @@ final class ReviewedOrganisationMembershipService implements OrganisationMembers
             'action' => $action, 'actor_id' => $actorId, 'previous_status' => $before,
             'new_status' => $after, 'created_at' => now(),
         ]);
-        $this->db()->afterCommit(static function () use ($eventId, $subjectType, $subjectId, $action, $actorId, $before, $after): void {
+        $this->db()->afterCommit(static function () use ($eventId, $subjectType, $subjectId, $action, $actorId, $before, $after, $actorType): void {
             app(AuditServiceInterface::class)->record(new AuditEventData(
                 action: 'identity.organisation_'.$subjectType.'_'.$action,
-                actorType: 'admin',
+                actorType: $actorType,
                 resourceType: 'identity_organisation_'.$subjectType,
                 correlationId: $eventId,
                 outcome: 'success',

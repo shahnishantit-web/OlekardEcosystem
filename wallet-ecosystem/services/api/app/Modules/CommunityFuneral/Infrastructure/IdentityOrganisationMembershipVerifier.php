@@ -15,4 +15,9 @@ final class IdentityOrganisationMembershipVerifier implements OrganisationMember
     {
         $this->authority->assertActiveMembership($actorId, $organisationId);
     }
+
+    public function assertActiveStaffAffiliation(string $actorId, string $organisationId): void
+    {
+        $this->authority->assertActiveStaffAffiliation($actorId, $organisationId);
+    }
 }

@@ -10,6 +10,7 @@ use App\Modules\Agent\Domain\Exceptions\KycAlreadyCompletedException;
 use App\Modules\Agent\Domain\Exceptions\SearchQueryTooShortException;
 use App\Modules\Agent\Domain\Exceptions\UnauthorizedCustomerAccessException;
 use App\Modules\Agent\Infrastructure\Models\AgentCustomerRelationshipModel;
+use App\Modules\Identity\Application\Services\PhoneNumberNormalizer;
 use App\Modules\Notification\Application\Services\NotificationAuditLogService;
 use App\Modules\Agent\Infrastructure\Models\AgentModel;
 use App\Modules\Platform\Domain\Contracts\ConfigurationServiceInterface;
@@ -25,6 +26,7 @@ final class AgentCustomerService
     public function __construct(
         private readonly IdempotencyServiceInterface   $idempotency,
         private readonly ConfigurationServiceInterface $config,
+        private readonly PhoneNumberNormalizer $phoneNumbers,
     ) {}
 
     // T076 ————————————————————————————————————————————————
@@ -208,12 +210,25 @@ final class AgentCustomerService
 
         $this->assertAgentActive($agentId);
 
+        try {
+            $data['phone'] = $this->phoneNumbers->normalize((string) $data['phone']);
+        } catch (\Illuminate\Validation\ValidationException $exception) {
+            $this->idempotency->recordFailure($lock, $exception);
+            throw $exception;
+        }
+
         $existingUser = DB::connection('identity')
             ->table('identity.users')
-            ->where('mobile_number', $data['phone'])
+            ->where(static function ($query) use ($data): void {
+                $query->where('mobile_number', $data['phone'])
+                    ->orWhere('mobile_number_normalized', $data['phone']);
+            })
             ->first();
 
-        if ($existingUser !== null) {
+        $phoneConflict = DB::connection('identity')->table('identity.mobile_number_conflicts')
+            ->where('normalized_number', $data['phone'])->exists();
+
+        if ($existingUser !== null || $phoneConflict) {
             $this->idempotency->recordFailure($lock, new DuplicatePhoneException());
             throw new DuplicatePhoneException();
         }
@@ -248,14 +263,25 @@ final class AgentCustomerService
         DB::connection('identity')->table('identity.users')->insert([
             'id'            => $customerId,
             'mobile_number' => $data['phone'],
+            'mobile_number_normalized' => $data['phone'],
             'email'         => $data['email'] ?? null,
             'status'        => 'pending_kyc',
             'default_role_id' => $customerRoleId,
             'actor_type'    => 'CUSTOMER',
             'onboarding_channel' => 'agent_assisted',
-            'onboarding_initiated_by' => $agentId,
+            'onboarding_initiated_by' => $actorId,
             'created_at'    => now(),
             'updated_at'    => now(),
+        ]);
+
+        DB::connection('identity')->table('identity.customer_users')->insert([
+            'id' => Uuid::uuid7()->toString(),
+            'identity_user_id' => $customerId,
+            'status' => 'pending_kyc',
+            'provisioning_source' => 'agent_assisted',
+            'provisioned_by_identity_user_id' => $actorId,
+            'created_at' => now(),
+            'updated_at' => now(),
         ]);
 
         // Create a one-time credential the customer can use to enter the app.

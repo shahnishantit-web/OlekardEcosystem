@@ -178,13 +178,17 @@ export interface AdminUserAddress {
   line_2: string | null;
   postal_code: string | null;
   country_id: string;
-  state_province_id: string;
+  state_province_id: string | null;
   district_id: string;
   city_id: string;
   country_name: string | null;
   state_province_name: string | null;
   district_name: string | null;
   city_name: string | null;
+  verified_at?: string | null;
+  verified_by?: string | null;
+  verification_method?: string | null;
+  verification_evidence_reference?: string | null;
 }
 
 export interface AdminUser {
@@ -398,66 +402,15 @@ export interface AdminRole {
   permission_slugs: string[];
   user_count: number;
   created_at: string | null;
+  is_system_role?: boolean;
 }
 
-export const SYSTEM_ROLE_NAMES = ['admin', 'operations', 'finance', 'compliance'] as const;
-
-export const ALL_PERMISSION_SLUGS: { slug: string; label: string; group: string }[] = [
-  {slug:'security.config.read',label:'View security policies',group:'Security'},
-  {slug:'security.config.write',label:'Propose security policies',group:'Security'},
-  {slug:'security.events.read',label:'View security events',group:'Security'},
-  {slug:'security.events.export',label:'Export security events',group:'Security'},
-  { slug: 'multi_currency.manage_currencies', label: 'Manage currencies', group: 'Multi-Currency' },
-  { slug: 'multi_currency.configure_rate', label: 'Configure exchange rates', group: 'Multi-Currency' },
-  { slug: 'configuration.approve', label: 'Approve configuration changes', group: 'Configuration' },
-  { slug: 'support.investigate', label: 'support investigate', group: 'Support' },
-  { slug: 'support.assign', label: 'support assign', group: 'Support' },
-  { slug: 'support.resolve', label: 'support resolve', group: 'Support' },
-  { slug: 'dispute.approve', label: 'dispute approve', group: 'Support' },
-  { slug: 'dispute.reject', label: 'dispute reject', group: 'Support' },
-  { slug: 'dispute.refund', label: 'dispute refund', group: 'Support' },
-  { slug: 'dispute.escalate', label: 'dispute escalate', group: 'Support' },
-  {slug:'integrations.manage',label:'Manage integrations and API credentials',group:'Integrations'},
-  { slug: 'notifications.templates.read', label: 'templates read notifications', group: 'Notifications' },
-  { slug: 'notifications.templates.write', label: 'templates write notifications', group: 'Notifications' },
-  { slug: 'notifications.log.read', label: 'log read notifications', group: 'Notifications' },
-  { slug: 'notifications.retry', label: 'retry notifications', group: 'Notifications' },
-  { slug: 'notifications.rules.read', label: 'rules read notifications', group: 'Notifications' },
-  { slug: 'notifications.rules.write', label: 'rules write notifications', group: 'Notifications' },
-  { slug: 'risk.manage_alerts', label: 'Manage risk investigations', group: 'Security' },
-  { slug: 'risk.freeze_account', label: 'Request and approve AML account freezes', group: 'Security' },
-  { slug: 'security.alerts.read', label: 'View risk alert investigations', group: 'Security' },
-  { slug: 'security.findings.read', label: 'Read security findings', group: 'Security' },
-  { slug: 'security.findings.write', label: 'Manage security findings', group: 'Security' },
-  { slug: 'adminapp.dashboard.operational', label: 'View Operational Dashboard', group: 'Dashboard' },
-  { slug: 'adminapp.dashboard.financial',   label: 'View Financial Dashboard',   group: 'Dashboard' },
-  { slug: 'adminapp.dashboard.risk',        label: 'View Risk Dashboard',        group: 'Dashboard' },
-  { slug: 'adminapp.users.read',            label: 'Read Users',                 group: 'Users' },
-  { slug: 'adminapp.users.write',           label: 'Manage Users',               group: 'Users' },
-  { slug: 'adminapp.roles.manage',          label: 'Manage Roles',               group: 'Roles' },
-  { slug: 'adminapp.kyc.review',            label: 'Review KYC',                 group: 'KYC' },
-  { slug: 'adminapp.kyc.approve',           label: 'Approve KYC',                group: 'KYC' },
-  { slug: 'adminapp.kyc.reject',            label: 'Reject KYC',                 group: 'KYC' },
-  { slug: 'adminapp.wallets.read',          label: 'Read Wallets',               group: 'Wallets' },
-  { slug: 'adminapp.wallets.freeze',        label: 'Freeze Wallets',             group: 'Wallets' },
-  { slug: 'adminapp.wallets.unfreeze',      label: 'Unfreeze Wallets',           group: 'Wallets' },
-  { slug: 'adminapp.transactions.read',        label: 'Read Transactions',        group: 'Transactions' },
-  { slug: 'adminapp.transactions.investigate', label: 'Investigate Transactions', group: 'Transactions' },
-  { slug: 'adminapp.transactions.reverse',     label: 'Reverse Transactions',     group: 'Transactions' },
-  { slug: 'adminapp.agents.approve',        label: 'Approve Agents',             group: 'Agents' },
-  { slug: 'adminapp.agents.manage',         label: 'Manage Agents',              group: 'Agents' },
-  { slug: 'adminapp.float.manage',          label: 'Manage Agent Float',         group: 'Float' },
-  { slug: 'adminapp.reconciliation.read',   label: 'View Reconciliation',        group: 'Reconciliation' },
-  { slug: 'adminapp.settlement.read',       label: 'View Settlement',            group: 'Settlement' },
-  { slug: 'adminapp.audit.read',            label: 'View Audit Log',             group: 'Audit' },
-  { slug: 'compliance.read',       label: 'View Compliance Dashboard',  group: 'Compliance' },
-  { slug: 'compliance.config',     label: 'Configure Compliance',       group: 'Compliance' },
-  { slug: 'adminapp.reports.read',          label: 'View Reports',               group: 'Reports' },
-  { slug: 'admin.read',      label: 'Generate Reports',           group: 'Reports' },
-  { slug: 'reports.schedule',      label: 'Schedule Reports',           group: 'Reports' },
-  { slug: 'configuration.policy.view',           label: 'View Configuration',         group: 'Configuration' },
-  { slug: 'configuration.policy.update',          label: 'Submit Config Changes',      group: 'Configuration' },
-];
+export interface AdminPermission {
+  id: string;
+  slug: string;
+  display_name: string;
+  module: string;
+}
 
 // --- Pending action type ---
 export interface PendingAction {
@@ -732,9 +685,36 @@ export class AdminAppClient {
   }
 
   // --- Roles ---
-  listRoles(params?: Record<string, string>): Promise<ApiResponse<AdminRole[]>> {
+  listRoles(params?: Record<string, string>): Promise<PaginatedApiResponse<AdminRole>> {
     const qs = params ? '?' + new URLSearchParams(params).toString() : '';
-    return this.client.get(`${AdminAppClient.BASE}/roles${qs}`);
+    return this.client.get<AdminRole[]>(`${AdminAppClient.BASE}/roles${qs}`) as unknown as Promise<PaginatedApiResponse<AdminRole>>;
+  }
+
+  async listAllRoles(): Promise<AdminRole[]> {
+    const roles: AdminRole[] = [];
+    let page = 1;
+    let lastPage = 1;
+    do {
+      const response = await this.listRoles({ page: String(page), per_page: '100' });
+      roles.push(...(Array.isArray(response.data) ? response.data : []));
+      lastPage = response.meta?.last_page ?? 1;
+      page += 1;
+    } while (page <= lastPage);
+    return roles;
+  }
+
+  async listAllPermissions(): Promise<AdminPermission[]> {
+    const permissions: AdminPermission[] = [];
+    let page = 1;
+    let lastPage = 1;
+    do {
+      const response = await this.client.get<AdminPermission[]>(`/v1/admin/permissions?page=${page}&per_page=100`);
+      permissions.push(...(Array.isArray(response.data) ? response.data : []));
+      const pageCount = Number(response.meta?.pages ?? 1);
+      lastPage = Number.isFinite(pageCount) && pageCount > 0 ? pageCount : 1;
+      page += 1;
+    } while (page <= lastPage);
+    return permissions;
   }
 
   getRole(roleId: string): Promise<ApiResponse<AdminRole>> {

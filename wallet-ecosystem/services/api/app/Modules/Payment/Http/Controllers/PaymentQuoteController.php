@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Modules\Payment\Http\Controllers;
 
+use App\Modules\Identity\Domain\Contracts\IdentityModuleContract;
 use App\Modules\Payment\Domain\Contracts\PaymentIntentRepositoryInterface;
 use App\Modules\Payment\Domain\Contracts\PaymentQuoteRepositoryInterface;
 use Illuminate\Http\JsonResponse;
@@ -15,6 +16,7 @@ final class PaymentQuoteController extends Controller
     public function __construct(
         private readonly PaymentIntentRepositoryInterface $intentRepository,
         private readonly PaymentQuoteRepositoryInterface  $quoteRepository,
+        private readonly IdentityModuleContract $identity,
     ) {
     }
 
@@ -37,7 +39,7 @@ final class PaymentQuoteController extends Controller
         }
 
         // Allow payer (owns the intent) or admin (has payment.intents.read at broader scope)
-        if ($intent->payer_actor_id !== $actorId && ! $request->user()?->hasPermission('payment.admin')) {
+        if ($intent->payer_actor_id !== $actorId && !$this->identity->hasPermission($actorId, 'payment.admin')) {
             return response()->json(['error' => 'Access denied'], 403);
         }
 

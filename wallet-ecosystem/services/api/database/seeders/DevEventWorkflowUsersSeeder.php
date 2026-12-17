@@ -19,12 +19,16 @@ final class DevEventWorkflowUsersSeeder extends Seeder
         'creator' => 'LocalEventCreator2026!',
         'reviewer' => 'LocalEventReviewer2026!',
         'approver' => 'LocalEventApprover2026!',
+        'sales_operator' => 'LocalEventSales2026!',
+        'gate_manager' => 'LocalEventGate2026!',
     ];
 
     private const ACCOUNTS = [
         'creator' => ['email' => 'event.creator@olekard.local', 'role' => 'local-event-creator'],
         'reviewer' => ['email' => 'event.reviewer@olekard.local', 'role' => 'local-event-reviewer'],
         'approver' => ['email' => 'event.approver@olekard.local', 'role' => 'local-event-approver'],
+        'sales_operator' => ['email' => 'event.sales@olekard.local', 'role' => 'local-event-sales-operations'],
+        'gate_manager' => ['email' => 'event.gate.manager@olekard.local', 'role' => 'local-event-gate-manager'],
     ];
 
     private function stableId(string $name): string
@@ -43,20 +47,17 @@ final class DevEventWorkflowUsersSeeder extends Seeder
         $rolePermissions = [
             'creator' => [
                 'organisation.registry.read', 'organisation.registry.request', EventPermissions::CREATE, EventPermissions::READ,
-                EventPermissions::UPDATE, EventPermissions::SUBMIT, EventPermissions::ASSIGNMENT_GRANT,
-                EventPermissions::ASSIGNMENT_REVOKE, EventPermissions::CANCEL_REQUEST,
-                EventPermissions::GATE_ASSIGNMENT_MANAGE, EventPermissions::ATTENDANCE_READ, EventPermissions::PAYOUT_REQUEST,
+                EventPermissions::UPDATE, EventPermissions::SUBMIT, EventPermissions::CANCEL_REQUEST,
             ],
             'reviewer' => [
                 'organisation.registry.read', 'organisation.registry.review', EventPermissions::READ, EventPermissions::REVIEW,
-                EventPermissions::CANCEL_APPROVE, EventPermissions::ATTENDANCE_READ,
             ],
             'approver' => [
-                'organisation.registry.read', 'organisation.registry.approve', EventPermissions::READ, EventPermissions::PRICE_APPROVE, EventPermissions::PUBLISH,
-                EventPermissions::SALES_RESUME, EventPermissions::COMPLIMENTARY_APPROVE,
-                EventPermissions::CURRENCY_ASSIGN,
-                EventPermissions::PAYOUT_APPROVE,
+                'organisation.registry.read', 'organisation.registry.approve', EventPermissions::READ,
+                EventPermissions::REVIEW, EventPermissions::PUBLISH,
             ],
+            'sales_operator' => [EventPermissions::READ, EventPermissions::SALES_PAUSE, EventPermissions::SALES_RESUME],
+            'gate_manager' => [EventPermissions::READ, EventPermissions::GATE_ASSIGNMENT_MANAGE, EventPermissions::ATTENDANCE_READ],
         ];
 
         $roleIds = [];
@@ -67,6 +68,18 @@ final class DevEventWorkflowUsersSeeder extends Seeder
         $userIds = [];
         foreach (self::ACCOUNTS as $key => $account) {
             $userIds[$key] = $this->ensureUser($identity, $account['email'], $roleIds[$key], self::PASSWORDS[$key]);
+            $adminAccount = $identity->table('identity.admin_users')->where('identity_user_id', $userIds[$key])->first(['id', 'created_at']);
+            $identity->table('identity.admin_users')->updateOrInsert(
+                ['identity_user_id' => $userIds[$key]],
+                [
+                    'id' => $adminAccount?->id ?? $this->stableId('admin-account/'.$key),
+                    'status' => 'active',
+                    'provisioning_source' => 'local_event_workflow_seed',
+                    'provisioned_by_identity_user_id' => null,
+                    'updated_at' => now(),
+                    'created_at' => $adminAccount?->created_at ?? now(),
+                ],
+            );
         }
 
         foreach ($rolePermissions as $key => $slugs) {
@@ -90,7 +103,9 @@ final class DevEventWorkflowUsersSeeder extends Seeder
         }
 
         $organisationId = $this->ensureDemoOrganisation($identity, $userIds);
-        $this->ensureMemberships($identity, $organisationId, $userIds);
+        $this->ensureEventsOrganisation($events, $organisationId, $userIds);
+        $this->ensureMemberships($identity, $organisationId, array_intersect_key($userIds, array_flip(['creator', 'reviewer', 'approver'])));
+        $this->ensureEventStaffAffiliations($events, $organisationId, $userIds);
         $this->ensureOrganisationCreatorAssignment($events, $organisationId, $userIds['creator']);
         $eventId = $this->ensureDemoEvent($events, $organisationId, $userIds['creator']);
         $this->ensureEventAssignments($events, $organisationId, $eventId, $userIds);
@@ -105,7 +120,10 @@ final class DevEventWorkflowUsersSeeder extends Seeder
         );
         $this->command?->line('Demo organisation ID: '.$organisationId);
         $this->command?->line('Demo event ID: '.$eventId.' (draft; use /community/events to load it)');
+        $this->command?->line('Sales operator: event.sales@olekard.local / '.self::PASSWORDS['sales_operator']);
+        $this->command?->line('Gate manager: event.gate.manager@olekard.local / '.self::PASSWORDS['gate_manager']);
         $this->command?->warn('Local/testing only credentials. Synthetic publication and settlement are available only with the explicitly enabled local Events POC.');
+        $this->call(EventRolesSeeder::class);
     }
 
     private function ensureRole($identity, string $slug, string $key): string
@@ -178,7 +196,7 @@ final class DevEventWorkflowUsersSeeder extends Seeder
         return $userId;
     }
 
-    /** @param array{creator:string,reviewer:string,approver:string} $users */
+    /** @param array<string,string> $users */
     private function ensureDemoOrganisation($identity, array $users): string
     {
         $reference = 'local-event-workflow-organisation';
@@ -196,7 +214,7 @@ final class DevEventWorkflowUsersSeeder extends Seeder
         return (string) $organisationId;
     }
 
-    /** @param array{creator:string,reviewer:string,approver:string} $users */
+    /** @param array<string,string> $users */
     private function ensureMemberships($identity, string $organisationId, array $users): void
     {
         foreach ($users as $key => $userId) {
@@ -213,6 +231,37 @@ final class DevEventWorkflowUsersSeeder extends Seeder
             ]);
             $this->authorityEvent($identity, 'membership', $membershipId, 'requested', $requestedBy, null, 'pending_review');
             $this->authorityEvent($identity, 'membership', $membershipId, 'reviewed', $reviewedBy, 'pending_review', 'active');
+        }
+    }
+
+    /** Creates an Events-owned local fixture organisation independently of Identity memberships. */
+    private function ensureEventsOrganisation($events, string $organisationId, array $users): void
+    {
+        if (! $events->getSchemaBuilder()->hasTable('community_services.event_organisations')) return;
+        $reference = 'local-event-workflow-organisation';
+        $byId = $events->table('community_services.event_organisations')->where('id', $organisationId)->first(['id', 'created_at']);
+        $byReference = $events->table('community_services.event_organisations')->where('registry_reference', $reference)->first(['id']);
+        if ($byReference !== null && (string) $byReference->id !== $organisationId) {
+            throw new \RuntimeException('POC Events organisation registry reference already belongs to a different ID. Review the collision before seeding.');
+        }
+        $events->table('community_services.event_organisations')->updateOrInsert(['id' => $organisationId], [
+            'registry_reference' => $reference, 'display_name' => 'LOCAL DEMO Event Workflow Organisation',
+            'status' => 'active', 'evidence_reference' => 'local-demo://event-workflow-organisation',
+            'country_id' => null, 'organisation_type' => 'event_organiser',
+            'requested_by' => $users['creator'], 'reviewed_by' => $users['reviewer'],
+            'reviewer_comments' => null, 'approved_by' => $users['approver'], 'approver_comments' => null,
+            'created_at' => $byId?->created_at ?? now(), 'updated_at' => now(),
+        ]);
+        foreach ([
+            ['requested', $users['creator'], null, 'pending_review'],
+            ['reviewed', $users['reviewer'], 'pending_review', 'pending_approval'],
+            ['approved', $users['approver'], 'pending_approval', 'active'],
+        ] as [$action, $actorId, $previous, $next]) {
+            $events->table('community_services.event_organisation_authority_events')->insertOrIgnore([
+                'id' => $this->stableId('events-org-authority/'.$action), 'subject_type' => 'organisation',
+                'subject_id' => $organisationId, 'action' => $action, 'actor_id' => $actorId,
+                'previous_status' => $previous, 'new_status' => $next, 'created_at' => now(),
+            ]);
         }
     }
 
@@ -234,6 +283,38 @@ final class DevEventWorkflowUsersSeeder extends Seeder
             EventPermissions::READ, $actorId);
         $this->ensureEventAssignment($events, 'organisation', $organisationId, $organisationId, null, null, $actorId,
             EventPermissions::UPDATE, $actorId);
+    }
+
+    /** Adds the local operational accounts to the Events-owned organisation staff roster. */
+    private function ensureEventStaffAffiliations($events, string $organisationId, array $users): void
+    {
+        if (! $events->getSchemaBuilder()->hasTable('community_services.event_organisations')
+            || ! $events->getSchemaBuilder()->hasTable('community_services.event_organisation_staff_affiliations')) {
+            return;
+        }
+        $organisation = $events->table('community_services.event_organisations')
+            ->where('id', $organisationId)->where('status', 'active')->first(['id']);
+        if ($organisation === null) return;
+        $grantorId = DB::connection('identity')->table('identity.users')->where('email', 'admin@olekard.local')->value('id')
+            ?? $users['creator'];
+        foreach ($users as $key => $userId) {
+            $existing = $events->table('community_services.event_organisation_staff_affiliations')
+                ->where('organisation_id', $organisationId)->where('user_id', $userId)->first(['id', 'created_at']);
+            $affiliationId = $existing?->id ?? $this->stableId('event-staff-affiliation/'.$key);
+            $events->table('community_services.event_organisation_staff_affiliations')->updateOrInsert(
+                ['organisation_id' => $organisationId, 'user_id' => $userId],
+                ['id' => $affiliationId, 'status' => 'active',
+                    'evidence_reference' => 'POC-LOCAL-EVENT-STAFF-'.$key,
+                    'requested_by' => $grantorId, 'reviewed_by' => $grantorId,
+                    'created_at' => $existing?->created_at ?? now(), 'updated_at' => now()],
+            );
+            $events->table('community_services.event_organisation_authority_events')->insertOrIgnore([
+                'id' => $this->stableId('event-staff-affiliation-audit/'.$affiliationId),
+                'subject_type' => 'staff_affiliation', 'subject_id' => $affiliationId,
+                'action' => 'local_poc_staff_activated', 'actor_id' => $grantorId,
+                'previous_status' => null, 'new_status' => 'active', 'created_at' => now(),
+            ]);
+        }
     }
 
     private function ensureDemoEvent($events, string $organisationId, string $creatorId): string
@@ -284,16 +365,15 @@ final class DevEventWorkflowUsersSeeder extends Seeder
     private function ensureEventAssignments($events, string $organisationId, string $eventId, array $users): void
     {
         $assignments = [
-            ['creator', EventPermissions::READ], ['creator', EventPermissions::UPDATE], ['creator', EventPermissions::SUBMIT],
-            ['creator', EventPermissions::CANCEL_REQUEST], ['creator', EventPermissions::GATE_ASSIGNMENT_MANAGE],
-            ['creator', EventPermissions::ATTENDANCE_READ],
-            ['creator', EventPermissions::PAYOUT_REQUEST],
+            ['creator', EventPermissions::READ], ['creator', EventPermissions::SUBMIT],
+            ['creator', EventPermissions::CANCEL_REQUEST],
             ['reviewer', EventPermissions::READ], ['reviewer', EventPermissions::REVIEW],
-            ['reviewer', EventPermissions::CANCEL_APPROVE], ['reviewer', EventPermissions::ATTENDANCE_READ],
-            ['approver', EventPermissions::READ], ['approver', EventPermissions::PRICE_APPROVE],
-            ['approver', EventPermissions::PUBLISH], ['approver', EventPermissions::SALES_RESUME],
-            ['approver', EventPermissions::CURRENCY_ASSIGN], ['approver', EventPermissions::ATTENDANCE_READ],
-            ['approver', EventPermissions::PAYOUT_APPROVE],
+            ['approver', EventPermissions::READ], ['approver', EventPermissions::REVIEW],
+            ['approver', EventPermissions::PUBLISH],
+            ['sales_operator', EventPermissions::READ], ['sales_operator', EventPermissions::SALES_PAUSE],
+            ['sales_operator', EventPermissions::SALES_RESUME],
+            ['gate_manager', EventPermissions::READ], ['gate_manager', EventPermissions::GATE_ASSIGNMENT_MANAGE],
+            ['gate_manager', EventPermissions::ATTENDANCE_READ],
         ];
         foreach ($assignments as [$key, $permission]) {
             $this->ensureEventAssignment($events, 'event', $eventId, $organisationId, $eventId, null,

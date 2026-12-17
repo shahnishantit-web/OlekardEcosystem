@@ -189,9 +189,9 @@ final class IdentityModule implements ActorStepUpVerifierContract, IdentityModul
     // E04: hasPermission
     // -------------------------------------------------------------------------
 
-    public function hasPermission(string $actorId, string $permission): bool
+    public function hasPermission(string $actorId, string $permission, ?string $actorContext = null): bool
     {
-        return $this->permissionResolver->hasPermission($actorId, $permission);
+        return $this->permissionResolver->hasPermission($actorId, $permission, $actorContext);
     }
 
     // -------------------------------------------------------------------------

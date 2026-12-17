@@ -110,6 +110,7 @@ final class DeviceService
         string  $mobileIdentifier,
         string  $correlationId,
         ?string $pendingFingerprintHash = null,
+        ?string $actorType = null,
     ): string {
         $challenge = $this->otpService->generate(
             identifier:    $mobileIdentifier,
@@ -122,9 +123,14 @@ final class DeviceService
         // and (when present) which fingerprint hash to persist after successful re-verification.
         $ttl     = $this->config->getOtpTtl() + 60;
         $redis   = Redis::connection(IdentityRedisKeys::REDIS_CONNECTION);
-        $payload = $pendingFingerprintHash !== null
-            ? json_encode(['device_id' => $deviceId, 'pending_fingerprint' => $pendingFingerprintHash], JSON_THROW_ON_ERROR)
-            : $deviceId;
+        $payloadData = ['device_id' => $deviceId];
+        if ($pendingFingerprintHash !== null) {
+            $payloadData['pending_fingerprint'] = $pendingFingerprintHash;
+        }
+        if ($actorType !== null) {
+            $payloadData['actor_type'] = strtoupper($actorType);
+        }
+        $payload = count($payloadData) > 1 ? json_encode($payloadData, JSON_THROW_ON_ERROR) : $deviceId;
         $redis->setex(IdentityRedisKeys::deviceVerifyChallenge($challenge->id), $ttl, $payload);
 
         return $challenge->id;
@@ -157,9 +163,11 @@ final class DeviceService
         if (is_array($decoded) && isset($decoded['device_id'])) {
             $deviceId              = (string) $decoded['device_id'];
             $pendingFingerprintHash = isset($decoded['pending_fingerprint']) ? (string) $decoded['pending_fingerprint'] : null;
+            $actorType = isset($decoded['actor_type']) ? strtoupper((string) $decoded['actor_type']) : null;
         } else {
             $deviceId              = (string) $rawPayload;
             $pendingFingerprintHash = null;
+            $actorType = null;
         }
 
         // 3. Find device and verify ownership
@@ -174,8 +182,13 @@ final class DeviceService
             throw InvalidCredentialsException::make();
         }
 
+        $actorType ??= strtoupper($user->actor_type);
+        if ($user->status !== 'active' || ! $this->hasActiveActorProfile($user->id, $actorType)) {
+            throw InvalidCredentialsException::make();
+        }
+
         // 4–8. Promote device, create session, emit events — all atomic (FR-050)
-        $result = DB::connection('platform')->transaction(function () use ($user, $deviceId, $pendingFingerprintHash, $correlationId, $ipHash): AuthenticatedSessionDTO {
+        $result = DB::connection('platform')->transaction(function () use ($user, $deviceId, $pendingFingerprintHash, $correlationId, $ipHash, $actorType): AuthenticatedSessionDTO {
             $this->devices->updateStatus($deviceId, 'trusted', ['trusted_at' => now()]);
 
             // FR-E03-046: persist the verified fingerprint so subsequent logins with the
@@ -188,7 +201,7 @@ final class DeviceService
             $tokenPair = $this->tokenService->issueTokenPair(
                 user:          $user,
                 deviceId:      $deviceId,
-                actorType:     $user->actor_type,
+                actorType:     $actorType,
                 ipHash:        $ipHash,
                 correlationId: $correlationId,
             );
@@ -205,13 +218,13 @@ final class DeviceService
                 actorId:       $user->id,
                 correlationId: $correlationId,
                 userId:        $user->id,
-                actorType:     $user->actor_type,
+                actorType:     $actorType,
                 deviceId:      $deviceId,
             ));
 
             $this->audit->record(new AuditEventData(
                 action:        'identity.device.new-device-detected',
-                actorType:     $user->actor_type,
+                actorType:     $actorType,
                 resourceType:  'identity.device',
                 correlationId: $correlationId,
                 outcome:       'success',
@@ -223,7 +236,7 @@ final class DeviceService
 
             $this->audit->record(new AuditEventData(
                 action:        'identity.session.created',
-                actorType:     $user->actor_type,
+                actorType:     $actorType,
                 resourceType:  'identity.session',
                 correlationId: $correlationId,
                 outcome:       'success',
@@ -247,5 +260,18 @@ final class DeviceService
         $redis->del(IdentityRedisKeys::deviceVerifyChallenge($challengeId));
 
         return $result;
+    }
+
+    private function hasActiveActorProfile(string $userId, string $actorType): bool
+    {
+        return match ($actorType) {
+            'CUSTOMER' => DB::connection('platform')->table('identity.customer_users')
+                ->where('identity_user_id', $userId)->where('status', 'active')->exists(),
+            'AGENT' => DB::connection('platform')->table('agent.agents')
+                ->where('user_id', $userId)->where('status', 'active')->exists(),
+            'ADMIN' => DB::connection('platform')->table('identity.admin_users')
+                ->where('identity_user_id', $userId)->where('status', 'active')->exists(),
+            default => false,
+        };
     }
 }

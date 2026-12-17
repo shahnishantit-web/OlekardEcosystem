@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Modules\Support\Infrastructure\Http\Resources;
 
+use App\Modules\Identity\Domain\Contracts\IdentityModuleContract;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -11,7 +12,8 @@ final class SupportTicketResource extends JsonResource
 {
     public function toArray(Request $request): array
     {
-        $isAdmin = $request->user()?->hasPermission('support.assign') ?? false;
+        $actorId = (string) $request->attributes->get('identity.user_id', '');
+        $isAdmin = $actorId !== '' && app(IdentityModuleContract::class)->hasPermission($actorId, 'support.assign');
 
         $notes = null;
         if ($this->relationLoaded('notes')) {

@@ -176,3 +176,27 @@ Historical T028/full Events evidence: OleKardFinancialTermsWorkflowTest was incl
 Final T028 verification correction (2026-11-04): scoped repository-configured PHPStan now PASS (zero errors) after typed Identity Event facade registration replaced untyped container offset access. Full guarded regression after correction: Events 87/665, unit contracts 11/29, CORS 3/52, Identity MFA 10/70, PostgreSQL separate-session race harness passed; Pint 1.30.5 --test passed 17 changed PHP files. The earlier timeout is superseded, not erased from history. See evidence.md for run ID and precise lock-test boundary.
 
 T028 lock recovery verification (2026-11-04): `OleKardFinancialTermsWorkflowTest` now covers guard release after callback exception using an independent PostgreSQL session. Focused guarded run passed 7/30 terms assertions, CORS 3/52, Identity 10/70, unit contracts 11/29 and the separate-session race harness. Session termination/process-kill was not tested. The consistency property is serialization between publisher and the three guarded EventOrder write paths, not one atomic transaction across Platform/Events. Full details in evidence.md.
+
+## 2026-12-14 owner-decision traceability
+
+| Requirement | Source | Implementation evidence | Verification |
+|---|---|---|---|
+| Events organisation onboarding is independent and Events owns organisation/staff lifecycle | Owner correction 2026-12-14 | Events migration, services, API and Admin screen; Identity is read only for actor eligibility | Events feature tests plus DB assertions that shared Identity registry/memberships are unchanged |
+| Existing event organisation references remain readable through migration | Owner correction 2026-12-14 | Same UUIDs are retained; migration is repeatable and conflict reporting is explicit | Migration rerun and event/draft/report reference assertions |
+| Customer and Consumer remain parallel variants until client retirement approval | Owner correction | Existing Flutter packages and route surfaces retained and aligned | Flutter tests/builds for each package |
+| Invitees must register/authenticate and match the invited recipient | Owner correction; FR-003/FR-007 | Customer authenticated API and recipient verifier | Anonymous/wrong-recipient/replay/revoke API tests |
+| Gate admission is online-only | Owner correction; FR-012 disposition | Agent uses online gate validation; fail closed on uncertain responses; offline mode remains absent | Agent tests for online success and timeout/network/ambiguous denial |
+
+## 2026-12-14 implementation verification
+
+| Requirement | Result | Evidence |
+|---|---|---|
+| Events-only organisation lifecycle and staff affiliation | PASS in isolated DB | `EventOrganisationManagementTest.php`: 3 tests/20 assertions; verifies Identity organisation registry is unchanged and assignments are immediately effective/revocable |
+| Preserve legacy event IDs and repeatable backfill | PASS in isolated DB | Migration replay test verifies retained organisation/staff identifiers and idempotence |
+| Events API and Admin lifecycle surface | PASS focused | Admin Jest 1 test; TypeScript and focused ESLint pass; API service test coverage includes separate approval and staff state |
+| Authenticated invitation recipient, event scope, online admission | PASS focused | `EventDraftFoundationTest.php --filter invitation|recipient|admission|creator_listing|cross_organisation|event_scope`: 10 tests/114 assertions |
+| Customer / Consumer app variants | PASS widget regression | Customer 15/15 and Consumer 15/15 event tests; neither variant removed |
+| Agent online-only gate | PASS widget regression | Agent `event_gate_scan_screen_test.dart`: 4/4, including offline fail-closed and ambiguous response retry |
+| Full API suite | PARTIAL | Broad foundation suite had 7 fixture/state failures; targeted event-scope failure corrected and its focused regression passes |
+| Physical Android journey | NOT VERIFIED | Attached Samsung device contained no OleKard Customer, Consumer, or Agent app package |
+| Production readiness | PENDING | Migration conflict report review, real deployment, client app-retirement decision, and release/security acceptance |

@@ -16,13 +16,13 @@ describe('full permission sessions and scoped FX failures', () => {
     request.cookies.set('admin_mfa_setup', 'required');
     expect((await middleware(request)).headers.get('location')).toContain('/mfa-enrollment');
   });
-  it('fails closed on a missing chunk and preserves permission denial', async () => {
+  it('fails closed on a missing chunk and leaves permission enforcement to the session client and API', async () => {
     const parts = tokenCookieParts(token).filter(p => p.name !== 'admin_token.1');
     const request = new NextRequest('http://localhost/security/events', { headers: { cookie: parts.map(p => `${p.name}=${p.value}`).join('; ') } });
     expect(readTokenCookie(request.cookies)).toBeUndefined();
     expect((await middleware(request)).headers.get('location')).toContain('/login');
     request.cookies.set('admin_token', 'e30.' + Buffer.from('{"permissions":[]}').toString('base64url') + '.sig');
-    expect((await middleware(request)).headers.get('location')).toContain('/403');
+    expect((await middleware(request)).headers.get('location')).toBeNull();
   });
   it('rejects oversized/count-tampered storage and retains small legacy sessions', () => {
     expect(() => tokenCookieParts('x'.repeat(12001))).toThrow('too large');

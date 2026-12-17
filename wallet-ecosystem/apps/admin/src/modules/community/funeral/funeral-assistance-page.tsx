@@ -9,13 +9,17 @@ import { Button } from '@/components/ui/Button';
 import { Loading } from '@/components/ui/Loading';
 import { useAuth } from '@/lib/auth/context';
 
-type Tab = 'overview' | 'households' | 'collections' | 'finance';
+type Tab = 'overview' | 'households' | 'cases' | 'collections' | 'finance';
 type Readiness = { enabled: boolean; code: string | null; message: string | null };
 type Organisation = { id: string; name: string };
 type Community = {
   id: string; organisation_id: string; organisation_name: string; display_name: string;
   status: string; policy_version: string; created_by: string;
+  city_id?: string | null;
 };
+type FuneralCase = { id: string; summary: string; public_description: string; status: string; approval_workflow: 'standard' | 'separate_review'; family_contact: string | null; evidence_reference: string | null; decision_reason: string | null; applicant_actor_id?: string | null; beneficiary_actor_id?: string | null; payout_recipient_actor_id?: string | null; payout_recipient_authority_basis?: string | null; payout_destination_type?: string | null; payout_destination_reference?: string | null; payout_destination_masked?: string | null; payout_recipient_approved_by?: string | null; payout_recipient_version?: number; payout_recipient_approved_version?: number | null; payout_hold_reason?: string | null; payout_hold_resolution?: {id:string;amount_minor:number;status:string;requested_by:string;approved_by:string|null;evidence_reference:string;ledger_journal_id:string|null}|null; payout?: {id:string;amount_minor:number;currency_code:string;status:string;prepared_by:string;approved_by:string|null;settlement_reference:string|null;settlement_evidence_reference:string|null;settled_by:string|null;ledger_journal_id:string|null;decision_reason:string|null}|null; latest_payout_reconciliation?: {id:string;available_minor:number;confirmed_minor:number;refunds_minor:number;reversals_minor:number;fees_minor:number;reserved_minor:number;unresolved_count:number;status:string}|null; confirmed_amount_minor: number; pending_amount_minor: number; failed_amount_minor: number; refunded_amount_minor: number; fee_amount_minor: number; pending_refund_amount_minor: number; pending_refund_count: number; pending_contribution_count: number; target_amount_minor: number | null; currency_code: string; audit_history?: Array<{case_version:number;actor_id:string;action:string;from_status:string|null;to_status:string;reason:string|null;created_at:string}>; };
+type CaseCustomerCandidate = { id: string; display_name: string; phone_masked: string };
+type LocationOption = { id: string; level: string; display_name: string };
 type Staff = { id: string; actor_id: string; role: 'manager' | 'reviewer'; email: string | null; mobile_number: string | null };
 type Representative = {
   id: string; actor_id: string; status: string; evidence_reference: string | null;
@@ -112,6 +116,34 @@ export function FuneralAssistancePage() {
   const [offlineCashAmount, setOfflineCashAmount] = useState('');
   const [offlineCashReference, setOfflineCashReference] = useState('');
   const [offlineCashEvidence, setOfflineCashEvidence] = useState('');
+  const [funeralCases, setFuneralCases] = useState<FuneralCase[]>([]);
+  const [communityCityId, setCommunityCityId] = useState('');
+  const [countries, setCountries] = useState<LocationOption[]>([]);
+  const [states, setStates] = useState<LocationOption[]>([]);
+  const [districts, setDistricts] = useState<LocationOption[]>([]);
+  const [cities, setCities] = useState<LocationOption[]>([]);
+  const [selectedCountry, setSelectedCountry] = useState('');
+  const [selectedState, setSelectedState] = useState('');
+  const [selectedDistrict, setSelectedDistrict] = useState('');
+  const [caseSummary, setCaseSummary] = useState('');
+  const [caseDescription, setCaseDescription] = useState('');
+  const [caseContact, setCaseContact] = useState('');
+  const [caseEvidence, setCaseEvidence] = useState('');
+  const [caseDeadline, setCaseDeadline] = useState('');
+  const [caseTarget, setCaseTarget] = useState('');
+  const [caseApplicantId, setCaseApplicantId] = useState('');
+  const [caseApplicantSearch, setCaseApplicantSearch] = useState('');
+  const [caseApplicantCandidates, setCaseApplicantCandidates] = useState<CaseCustomerCandidate[]>([]);
+  const [caseConsent, setCaseConsent] = useState(false);
+  const [caseDecisionReason, setCaseDecisionReason] = useState('');
+  const [casePayoutRecipient, setCasePayoutRecipient] = useState('');
+  const [casePayoutAuthority, setCasePayoutAuthority] = useState('');
+  const [casePayoutDestination, setCasePayoutDestination] = useState<'wallet'|'bank_transfer'>('wallet');
+  const [casePayoutBeneficiary, setCasePayoutBeneficiary] = useState('');
+  const [holdAmount, setHoldAmount] = useState('');
+  const [holdEvidence, setHoldEvidence] = useState('');
+  const [externalSettlementReference, setExternalSettlementReference] = useState('');
+  const [externalSettlementEvidence, setExternalSettlementEvidence] = useState('');
 
   const selectedCommunity = useMemo(
     () => communities.find((community) => community.id === selectedId) ?? null,
@@ -153,15 +185,17 @@ export function FuneralAssistancePage() {
   }, [authenticatedClient]);
 
   const loadCommunity = useCallback(async (id: string) => {
-    if (!authenticatedClient || !id || !readiness?.enabled) { setWorkspace(null); return; }
+    if (!authenticatedClient || !id || !readiness?.enabled) { setWorkspace(null); setFuneralCases([]); return; }
     setError(null); setReport(null);
     try {
-      const [workspaceResponse, directoryResponse] = await Promise.all([
+      const [workspaceResponse, directoryResponse, casesResponse] = await Promise.all([
         authenticatedClient.get<Workspace>(`${API}/communities/${encodeURIComponent(id)}/workspace`),
         authenticatedClient.get<Directory>(`${API}/communities/${encodeURIComponent(id)}/directory`),
+        authenticatedClient.get<FuneralCase[]>(`${API}/communities/${encodeURIComponent(id)}/cases`),
       ]);
       setWorkspace(workspaceResponse.data);
       setDirectory(directoryResponse.data);
+      setFuneralCases(casesResponse.data ?? []);
     } catch (cause) {
       setWorkspace(null);
       setError(messageFor(cause, 'Could not load this community. Check your assignment and access.'));
@@ -170,6 +204,20 @@ export function FuneralAssistancePage() {
 
   useEffect(() => { void loadInitial(); }, [loadInitial]);
   useEffect(() => { if (readiness?.enabled && selectedId) void loadCommunity(selectedId); }, [readiness?.enabled, selectedId, loadCommunity]);
+  useEffect(() => {
+    if (!authenticatedClient || !selectedId || caseApplicantSearch.trim().length < 2 || tab !== 'cases') { setCaseApplicantCandidates([]); return; }
+    const timer = window.setTimeout(() => {
+      void authenticatedClient.get<CaseCustomerCandidate[]>(`${API}/communities/${encodeURIComponent(selectedId)}/customer-candidates?q=${encodeURIComponent(caseApplicantSearch.trim())}`)
+        .then((response) => setCaseApplicantCandidates(response.data ?? []))
+        .catch(() => setCaseApplicantCandidates([]));
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [authenticatedClient, selectedId, caseApplicantSearch, tab]);
+  useEffect(() => { if (!authenticatedClient) return; void authenticatedClient.get<LocationOption[]>('/v1/identity/locations?level=country').then(r => setCountries(r.data.filter(x => x.level === 'country'))).catch(() => setCountries([])); }, [authenticatedClient]);
+  useEffect(() => { if (!authenticatedClient || !selectedCountry) { setStates([]); return; } void authenticatedClient.get<LocationOption[]>(`/v1/identity/locations?parent_id=${encodeURIComponent(selectedCountry)}`).then(r => setStates(r.data.filter(x => x.level === 'state_province'))).catch(() => setStates([])); }, [authenticatedClient, selectedCountry]);
+  const districtParentId = selectedState || selectedCountry;
+  useEffect(() => { if (!authenticatedClient || !districtParentId) { setDistricts([]); return; } void authenticatedClient.get<LocationOption[]>(`/v1/identity/locations?parent_id=${encodeURIComponent(districtParentId)}`).then(r => setDistricts(r.data.filter(x => x.level === 'district'))).catch(() => setDistricts([])); }, [authenticatedClient, districtParentId]);
+  useEffect(() => { if (!authenticatedClient || !selectedDistrict) { setCities([]); return; } void authenticatedClient.get<LocationOption[]>(`/v1/identity/locations?parent_id=${encodeURIComponent(selectedDistrict)}`).then(r => setCities(r.data.filter(x => x.level === 'city'))).catch(() => setCities([])); }, [authenticatedClient, selectedDistrict]);
 
   const refresh = async () => {
     await loadInitial();
@@ -190,8 +238,17 @@ export function FuneralAssistancePage() {
 
   const createCommunity = async (event: React.FormEvent) => {
     event.preventDefault();
-    await mutate(`${API}/communities`, 'post', { organisation_id: organisationId, display_name: communityName.trim() }, 'Community created. Assign manager and reviewer roles next.', () => setCommunityName(''));
+    await mutate(`${API}/communities`, 'post', { organisation_id: organisationId, display_name: communityName.trim(), city_id: communityCityId }, 'Community created for its selected City/Town. Assign manager and reviewer roles next.', () => { setCommunityName(''); setCommunityCityId(''); });
   };
+  const submitFuneralCase = async (event: React.FormEvent) => { event.preventDefault(); if (!selectedId) return; await mutate(`${API}/cases/admin`, 'post', { community_id:selectedId, applicant_id:caseApplicantId || null, beneficiary_id:caseApplicantId || null, summary:caseSummary.trim(), public_description:caseDescription.trim(), family_contact:caseContact.trim(), evidence_reference:caseEvidence.trim(), consent:caseConsent, currency_code:'BWP', ...(caseTarget ? {target_amount_minor:Math.round(Number(caseTarget)*100)} : {}), ...(caseDeadline ? {contribution_deadline:new Date(caseDeadline).toISOString()} : {}) }, 'Case submitted for independent review.', () => {setCaseSummary('');setCaseDescription('');setCaseContact('');setCaseEvidence('');setCaseTarget('');setCaseDeadline('');setCaseApplicantId('');setCaseApplicantSearch('');setCaseApplicantCandidates([]);setCaseConsent(false);}); };
+  const decideFuneralCase = async (id:string,action:string) => { if (['return','reject'].includes(action) && !caseDecisionReason.trim()) { setError('Enter a decision reason before returning or rejecting a case.'); return; } await mutate(`${API}/cases/${id}/decisions/${action}`, 'post', ['return','reject'].includes(action)?{reason:caseDecisionReason.trim()}:{}, `Case ${action.replaceAll('_',' ')} completed.`,()=>setCaseDecisionReason('')); };
+  const approveCaseRecipient = async (item: FuneralCase) => { const recipient=casePayoutRecipient.trim()||item.beneficiary_actor_id||item.applicant_actor_id||''; if(!recipient||!casePayoutAuthority.trim()||(casePayoutDestination==='bank_transfer'&&!casePayoutBeneficiary)){setError('Choose a recipient and verified destination, and record the case-specific authority basis.');return;} await mutate(`${API}/cases/${item.id}/payout-recipient/approve`,'post',{recipient_actor_id:recipient,authority_basis:casePayoutAuthority.trim(),destination_type:casePayoutDestination,...(casePayoutDestination==='bank_transfer'?{beneficiary_id:casePayoutBeneficiary}:{})},'Case payout recipient and destination approved.'); };
+  const reconcileCasePayout = async (id:string) => { await mutate(`${API}/cases/${id}/payout/reconcile`,'post',{},'Case payout reconciliation snapshot recorded.'); };
+  const prepareCasePayout = async (id:string) => { await mutate(`${API}/cases/${id}/payout/prepare`,'post',{},'Payout prepared for independent approval.'); };
+  const approveCasePayout = async (id:string) => { await mutate(`${API}/cases/${id}/payout/approve`,'post',{},'Test adapter ledger posting recorded. It is not a live settlement.'); };
+  const requestCasePayoutHoldResolution = async (id:string) => { if(!holdAmount||!holdEvidence.trim()){setError('Enter the amount attributed to this case and verified evidence reference.');return;} await mutate(`${API}/cases/${id}/payout/hold-resolution`,'post',{amount_minor:Math.round(Number(holdAmount)*100),evidence_reference:holdEvidence.trim()},'Historical case funds queued for independent ledger attribution.',()=>{setHoldAmount('');setHoldEvidence('');}); };
+  const approveCasePayoutHoldResolution = async (id:string) => { await mutate(`${API}/cases/${id}/payout/hold-resolution/approve`,'post',{},'Historical case funds attributed through a verified internal ledger journal.'); };
+  const completeExternalCasePayout = async (id:string) => { if(!externalSettlementReference.trim()||!externalSettlementEvidence.trim()){setError('Enter the provider or bank settlement reference and evidence reference.');return;} await mutate(`${API}/cases/${id}/complete`,'post',{settlement_reference:externalSettlementReference.trim(),evidence_reference:externalSettlementEvidence.trim()},'External settlement verified and the case completed.',()=>{setExternalSettlementReference('');setExternalSettlementEvidence('');}); };
   const createHousehold = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!selectedId) return;
@@ -294,6 +351,7 @@ export function FuneralAssistancePage() {
   return (
     <PageContainer>
       <PageHeader title="Funeral Assistance" description="Community setup, household eligibility, customer contributions, reconciliation, and beneficiary readiness." />
+      <p role="note" className="mb-4 rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950"><strong>POC settlement:</strong> case-based payout approval uses the test adapter. It records a simulated ledger posting only; it does not send funds and must not be treated as a provider or bank settlement. Legacy bank transfer is a mock in the local POC.</p>
       {error && <div role="alert" className="mb-4 rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800">{error}</div>}
       {notice && <div role="status" className="mb-4 rounded-lg border border-green-300 bg-green-50 p-3 text-sm text-green-800">{notice}</div>}
       {loading ? <Loading label="Loading funeral assistance workspace…" /> : (
@@ -316,7 +374,7 @@ export function FuneralAssistancePage() {
           )}
           <div className="my-5 flex flex-wrap gap-2" role="tablist" aria-label="Funeral assistance workflow">
             {([
-              ['overview', 'Community setup'], ['households', 'Households & representatives'],
+              ['overview', 'Community setup'], ['households', 'Households & representatives'], ['cases', 'Funeral Assistance cases'],
               ['collections', 'Collections'], ['finance', 'Reconciliation & payout'],
             ] as const).map(([key, label]) => (
               <button key={key} role="tab" aria-selected={tab === key} onClick={() => setTab(key)}
@@ -358,7 +416,13 @@ export function FuneralAssistancePage() {
                     </select>
                   </label>
                   <label className="block text-sm font-medium">Community name<input required maxLength={200} className={`${inputClass} mt-1`} value={communityName} onChange={(event) => setCommunityName(event.target.value)} placeholder="e.g. Gaborone Community Support" disabled={!readiness?.enabled || !canManage} /></label>
-                  <Button variant="primary" disabled={busy || !readiness?.enabled || !canManage || !organisationId || !communityName.trim()}>Create community</Button>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <select required aria-label="Country" className={selectClass} value={selectedCountry} onChange={e => { setSelectedCountry(e.target.value); setSelectedState(''); setSelectedDistrict(''); setCommunityCityId(''); }}><option value="">Select country</option>{countries.map(x=><option key={x.id} value={x.id}>{x.display_name}</option>)}</select>
+                    <select aria-label="State or province" className={selectClass} value={selectedState} onChange={e=>{setSelectedState(e.target.value);setSelectedDistrict('');setCommunityCityId('');}} disabled={!selectedCountry} required={states.length>0}><option value="">{states.length ? 'Select state/province' : 'No state/province'}</option>{states.map(x=><option key={x.id} value={x.id}>{x.display_name}</option>)}</select>
+                    <select required aria-label="District" className={selectClass} value={selectedDistrict} onChange={e=>{setSelectedDistrict(e.target.value);setCommunityCityId('');}} disabled={!districtParentId}><option value="">Select district</option>{districts.map(x=><option key={x.id} value={x.id}>{x.display_name}</option>)}</select>
+                    <select required aria-label="City or town" className={selectClass} value={communityCityId} onChange={e=>setCommunityCityId(e.target.value)} disabled={!selectedDistrict}><option value="">Select City/Town</option>{cities.map(x=><option key={x.id} value={x.id}>{x.display_name}</option>)}</select>
+                  </div>
+                  <Button variant="primary" disabled={busy || !readiness?.enabled || !canManage || !organisationId || !communityName.trim() || !communityCityId}>Create community</Button>
                   {!canManage && <p className="text-xs text-text-secondary">Your account needs the community manager permission to create a community.</p>}
                 </form>
               </Card>
@@ -427,6 +491,55 @@ export function FuneralAssistancePage() {
               <Card className="mt-4">
                 <h2 className="font-semibold">Household directory</h2>
                 <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[800px] text-left text-sm"><thead><tr className="border-b text-text-secondary"><th className="py-2 pr-3">Household</th><th className="py-2 pr-3">Eligibility</th><th className="py-2 pr-3">Representative / invitation</th><th className="py-2 pr-3">Review</th><th className="py-2">Actions</th></tr></thead><tbody>{workspace.households.map((household) => <tr key={household.id} className="border-b border-border align-top"><td className="py-3 pr-3 font-medium">{household.private_reference}</td><td className="py-3 pr-3 capitalize">{household.status.replaceAll('_', ' ')}{household.exemption_reference && <div className="text-xs text-text-secondary">Exemption evidence: {household.exemption_reference}</div>}</td><td className="py-3 pr-3">{household.representatives.length ? household.representatives.map((rep) => <div key={rep.id} className="mb-2">{personLabel(rep)}<div className="text-xs capitalize text-text-secondary">{rep.status.replaceAll('_', ' ')}{rep.verification_method === 'phone_invite' ? ' by verified phone invitation' : ''}</div>{rep.status === 'unverified' && rep.evidence_reference && canReview && <Button variant="secondary" disabled={busy || !readiness?.enabled} onClick={() => void mutate(`${API}/households/${household.id}/representatives/${rep.id}/verify`, 'post', {}, 'Representative verified.')}>Verify representative</Button>}</div>) : <span className="text-text-secondary">No OleKard account linked</span>}{!household.representatives.some((rep) => rep.status === 'verified') && household.has_consented_contact && <div className="mt-1 text-xs text-text-secondary">Phone invitation: {household.invitation_status?.replaceAll('_', ' ') ?? 'will send when a collection opens'}{household.invitation_sent_at ? ` · sent ${new Date(household.invitation_sent_at).toLocaleString()}` : ''}</div>}</td><td className="py-3 pr-3 text-text-secondary">{household.reviewer_email ?? 'Awaiting review'}</td><td className="py-3">{household.status === 'pending_review' && canReview && <Button variant="secondary" disabled={busy || !readiness?.enabled} onClick={() => { setReviewHouseholdId(household.id); setHouseholdDecision('eligible'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>Review</Button>}{household.has_consented_contact && !household.representatives.some((rep) => rep.status === 'verified') && household.invitation_status && <Button className="mt-2" variant="secondary" disabled={busy || !canManage} onClick={() => void copyInvitationLink(household.id)}>Copy join link</Button>}</td></tr>)}</tbody></table>{workspace.households.length === 0 && <p className="py-6 text-center text-sm text-text-secondary">No households have been added.</p>}</div>
+              </Card>
+            </>}
+          </>}
+
+          {tab === 'cases' && <>
+            {!workspace ? <Card><p className="text-sm text-text-secondary">Select an assigned community to manage Funeral Assistance cases.</p></Card> : <>
+              <Card>
+                <h2 className="text-lg font-semibold">Record a family request</h2>
+                <p className="mb-3 mt-1 text-sm text-text-secondary">Family contact and evidence are restricted to authorized staff. Publication exposes only the summary and public description to eligible customers in this community City/Town.</p>
+                <form className="grid gap-3 md:grid-cols-2" onSubmit={event=>void submitFuneralCase(event)}>
+                  <label className="text-sm">Applicant / family<div className="mt-1 space-y-2"><input required minLength={2} className={inputClass} value={caseApplicantSearch} onChange={e=>{setCaseApplicantSearch(e.target.value);setCaseApplicantId('');}} placeholder="Search eligible customer by name, email, or phone"/><select required className={selectClass} value={caseApplicantId} onChange={e=>setCaseApplicantId(e.target.value)}><option value="">Select matching customer</option>{caseApplicantCandidates.map(p=><option key={p.id} value={p.id}>{p.display_name} · {p.phone_masked}</option>)}</select></div></label>
+                  <label className="text-sm">Case summary<input required maxLength={240} className={`${inputClass} mt-1`} value={caseSummary} onChange={e=>setCaseSummary(e.target.value)} /></label>
+                  <label className="text-sm md:col-span-2">Public description<textarea required maxLength={5000} className={`${inputClass} mt-1 min-h-24`} value={caseDescription} onChange={e=>setCaseDescription(e.target.value)} /></label>
+                  <label className="text-sm">Private family contact<input required maxLength={1000} className={`${inputClass} mt-1`} value={caseContact} onChange={e=>setCaseContact(e.target.value)} /></label>
+                  <label className="text-sm">Evidence reference<input required maxLength={500} className={`${inputClass} mt-1`} value={caseEvidence} onChange={e=>setCaseEvidence(e.target.value)} /></label>
+                  <label className="text-sm">Optional target (BWP)<input type="number" min="0.01" step="0.01" className={`${inputClass} mt-1`} value={caseTarget} onChange={e=>setCaseTarget(e.target.value)} /></label>
+                  <label className="text-sm">Contribution deadline<input type="datetime-local" className={`${inputClass} mt-1`} value={caseDeadline} onChange={e=>setCaseDeadline(e.target.value)} /></label>
+                  <label className="flex items-start gap-2 text-sm md:col-span-2"><input type="checkbox" required checked={caseConsent} onChange={e=>setCaseConsent(e.target.checked)} />I confirm the family has consented to share this case summary and related information with eligible community members.</label>
+                  <div className="md:col-span-2"><Button variant="primary" disabled={busy || !canManage || !caseApplicantId || !caseConsent}>Submit case for review</Button></div>
+                </form>
+              </Card>
+              <Card className="mt-4">
+                <h2 className="font-semibold">Case review and reconciliation</h2>
+                <label className="mt-3 block max-w-2xl text-sm">Reason for returning or rejecting a case<input className={`${inputClass} mt-1`} value={caseDecisionReason} onChange={e=>setCaseDecisionReason(e.target.value)} placeholder="Explain the change or rejection decision" /></label>
+                {funeralCases.length===0 ? <p className="py-4 text-sm text-text-secondary">No case requests have been recorded for this community.</p> : <div className="mt-3 space-y-3">{funeralCases.map(item=><article key={item.id} className="rounded-lg border border-border p-4">
+                  <div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="font-semibold">{item.summary}</h3><p className="mt-1 text-sm text-text-secondary">{item.status.replaceAll('_',' ')} · confirmed {formatMoney(item.confirmed_amount_minor,item.currency_code)} · pending {formatMoney(item.pending_amount_minor,item.currency_code)} · failed {formatMoney(item.failed_amount_minor,item.currency_code)} · refunded {formatMoney(item.refunded_amount_minor,item.currency_code)} · fees {formatMoney(item.fee_amount_minor,item.currency_code)}{item.pending_refund_count ? ` · refunds pending ${formatMoney(item.pending_refund_amount_minor,item.currency_code)}` : ''}{item.target_amount_minor?` / ${formatMoney(item.target_amount_minor,item.currency_code)}`:''}</p><p className="mt-2 text-sm">{item.public_description}</p><details className="mt-2 text-sm"><summary className="cursor-pointer font-medium">Restricted case details and history</summary><p className="mt-2">Family contact: {item.family_contact ?? 'Not provided'}</p><p>Evidence reference: {item.evidence_reference ?? 'Not provided'}</p>{item.decision_reason&&<p>Decision reason: {item.decision_reason}</p>}<ol className="mt-2 list-inside list-decimal space-y-1">{item.audit_history?.map((event,index)=><li key={`${event.case_version}-${event.action}-${index}`}>v{event.case_version}: {event.action.replaceAll('_',' ')} ({event.from_status?.replaceAll('_',' ') ?? 'new'} → {event.to_status.replaceAll('_',' ')}) · {new Date(event.created_at).toLocaleString()}{event.reason ? ` · ${event.reason}` : ''}</li>)}</ol></details></div>
+                  </div>
+                  <div className="mt-4 rounded-md bg-surface-muted p-3 text-sm">
+                    <h4 className="font-semibold">Recipient and destination approval</h4>
+                    <p className="mt-1 text-text-secondary">Beneficiary: {item.beneficiary_actor_id ?? 'not recorded'} · Approved recipient: {item.payout_recipient_actor_id ?? 'not approved'} · Destination: {item.payout_destination_masked ?? item.payout_destination_type?.replaceAll('_',' ') ?? 'not approved'}</p>
+                    {item.payout_hold_reason && <div className="mt-2 rounded border border-amber-300 bg-amber-50 p-2 text-amber-900"><p>Payout hold: {item.payout_hold_reason}</p><p className="mt-1 text-xs">Historical shared funds require explicit attribution and independent approval. Provide the case-specific amount and verified accounting evidence; never assume household funds belong to this case.</p>{item.payout_hold_resolution&&<p className="mt-1">Resolution {item.payout_hold_resolution.status.replaceAll('_',' ')} · {formatMoney(item.payout_hold_resolution.amount_minor,item.currency_code)} · requested by {item.payout_hold_resolution.requested_by}{item.payout_hold_resolution.approved_by?` · approved by ${item.payout_hold_resolution.approved_by}`:''}{item.payout_hold_resolution.ledger_journal_id?` · ledger ${item.payout_hold_resolution.ledger_journal_id}`:''}</p>}{!item.payout_hold_resolution&&canRequestPayout&&<div className="mt-2 flex flex-wrap gap-2"><input className={inputClass} type="number" min="0.01" step="0.01" aria-label="Historically attributed amount" placeholder="Attributed amount" value={holdAmount} onChange={e=>setHoldAmount(e.target.value)}/><input className={`${inputClass} min-w-64 flex-1`} aria-label="Attribution evidence reference" placeholder="Verified ledger or reconciliation evidence reference" value={holdEvidence} onChange={e=>setHoldEvidence(e.target.value)}/><Button variant="secondary" disabled={busy||!holdAmount||!holdEvidence.trim()} onClick={()=>void requestCasePayoutHoldResolution(item.id)}>Submit attribution for approval</Button></div>}{item.payout_hold_resolution?.status==='awaiting_approval'&&canApprovePayout&&item.payout_hold_resolution.requested_by!==user?.id&&<Button className="mt-2" variant="primary" disabled={busy} onClick={()=>void approveCasePayoutHoldResolution(item.id)}>Approve and attribute funds</Button>}</div>}
+                    <div className="mt-2 grid gap-2 md:grid-cols-2">
+                      <label>Recipient<select className={`${selectClass} mt-1`} value={casePayoutRecipient || item.payout_recipient_actor_id || item.beneficiary_actor_id || item.applicant_actor_id || ''} onChange={e=>setCasePayoutRecipient(e.target.value)}><option value="">Choose beneficiary or representative</option>{[item.payout_recipient_actor_id,item.beneficiary_actor_id,item.applicant_actor_id].filter((id,index,all):id is string=>Boolean(id)&&all.indexOf(id)===index).map(id=><option key={id} value={id}>{memberOptions.find(option=>option.value===id)?.label ?? `Existing case party · ${id.slice(0,8)}`}</option>)}{memberOptions.filter(option=>![item.payout_recipient_actor_id,item.beneficiary_actor_id,item.applicant_actor_id].includes(option.value)).map(option=><option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
+                      <label>Destination<select className={`${selectClass} mt-1`} value={casePayoutDestination} onChange={e=>setCasePayoutDestination(e.target.value as 'wallet'|'bank_transfer')}><option value="wallet">Verified OleKard wallet</option><option value="bank_transfer">Verified organisation bank destination</option></select></label>
+                      {casePayoutDestination==='bank_transfer' && <label>Bank destination<select className={`${selectClass} mt-1`} value={casePayoutBeneficiary} onChange={e=>setCasePayoutBeneficiary(e.target.value)}><option value="">Choose verified destination</option>{directory.beneficiaries.filter(b=>b.currency_code===item.currency_code).map(b=><option key={b.id} value={b.id}>{b.account_holder_name}{b.bank_name?` · ${b.bank_name}`:''} · {b.currency_code}</option>)}</select></label>}
+                      <label className="md:col-span-2">Case-specific authority basis<input className={`${inputClass} mt-1`} value={casePayoutAuthority} onChange={e=>setCasePayoutAuthority(e.target.value)} placeholder="Record why this person is authorized to receive this case payout" /></label>
+                    </div>
+                    <Button className="mt-2" variant="secondary" disabled={busy||!canReview||!casePayoutAuthority.trim()} onClick={()=>void approveCaseRecipient(item)}>Verify and approve recipient</Button>
+                    {item.payout_recipient_approved_version===item.payout_recipient_version && item.payout_recipient_version ? <p className="mt-1 text-xs text-text-secondary">Recipient version {item.payout_recipient_version} approved by {item.payout_recipient_approved_by} · changes require reapproval.</p> : null}
+                  </div>
+                  <div className="mt-3 rounded-md border border-border p-3 text-sm">
+                    <h4 className="font-semibold">Case reconciliation and payout</h4>
+                    {item.latest_payout_reconciliation && <p className="mt-1">{item.latest_payout_reconciliation.status.replaceAll('_',' ')} · available {formatMoney(item.latest_payout_reconciliation.available_minor,item.currency_code)} · confirmed {formatMoney(item.latest_payout_reconciliation.confirmed_minor,item.currency_code)} · refunds {formatMoney(item.latest_payout_reconciliation.refunds_minor,item.currency_code)} · reversals {formatMoney(item.latest_payout_reconciliation.reversals_minor,item.currency_code)} · fees {formatMoney(item.latest_payout_reconciliation.fees_minor,item.currency_code)} · reserved {formatMoney(item.latest_payout_reconciliation.reserved_minor,item.currency_code)} · unresolved {item.latest_payout_reconciliation.unresolved_count}</p>}
+                    {item.payout && <p className="mt-1">Payout {formatMoney(item.payout.amount_minor,item.payout.currency_code)} · {item.payout.status.replaceAll('_',' ')} · prepared by {item.payout.prepared_by}{item.payout.approved_by?` · approved by ${item.payout.approved_by}`:''}{item.payout.settlement_reference?` · ${item.payout.settlement_reference}`:''}{item.payout.ledger_journal_id?` · ledger ${item.payout.ledger_journal_id}`:''}</p>}
+                    {item.payout?.status==='approved'&&<div className="mt-2 grid gap-2 md:grid-cols-3"><input className={inputClass} value={externalSettlementReference} onChange={e=>setExternalSettlementReference(e.target.value)} placeholder="Provider or bank settlement reference"/><input className={inputClass} value={externalSettlementEvidence} onChange={e=>setExternalSettlementEvidence(e.target.value)} placeholder="Verified statement or evidence reference"/><Button variant="primary" disabled={busy||!canApprovePayout||!externalSettlementReference.trim()||!externalSettlementEvidence.trim()} onClick={()=>void completeExternalCasePayout(item.id)}>Verify external settlement & complete</Button></div>}
+                    {item.payout?.status==='test_settled' && <p className="mt-1 text-amber-800">Test adapter ledger posting only. No provider transfer occurred; this is not a settlement and the case remains open for settlement follow-up.</p>}
+                    <div className="mt-2 flex flex-wrap gap-2">{item.status==='closed'&&canRequestPayout&&<Button variant="secondary" disabled={busy} onClick={()=>void reconcileCasePayout(item.id)}>Reconcile funds</Button>}{item.status==='closed'&&canRequestPayout&&item.latest_payout_reconciliation?.status==='reconciled'&&!item.payout&&<Button variant="primary" disabled={busy||item.latest_payout_reconciliation.available_minor<=0} onClick={()=>void prepareCasePayout(item.id)}>Prepare payout</Button>}{item.payout?.status==='awaiting_approval'&&canApprovePayout&&item.payout.prepared_by!==user?.id&&<Button variant="primary" disabled={busy} onClick={()=>void approveCasePayout(item.id)}>Approve test adapter posting</Button>}{item.payout?.status==='awaiting_approval'&&item.payout.prepared_by===user?.id&&<span className="text-text-secondary">A different authorized Admin must approve.</span>}</div>
+                  </div>
+                  <div className="mt-3 flex flex-wrap gap-2">{item.status==='submitted'&&<>{canReview&&<>{item.approval_workflow==='separate_review'&&<Button variant="secondary" disabled={busy} onClick={()=>void decideFuneralCase(item.id,'forward')}>Forward for approval</Button>}<Button variant="primary" disabled={busy} onClick={()=>void decideFuneralCase(item.id,'approve')}>Approve</Button></>}<Button variant="secondary" disabled={busy||!canReview||!caseDecisionReason.trim()} onClick={()=>void decideFuneralCase(item.id,'return')}>Return</Button><Button variant="secondary" disabled={busy||!canReview||!caseDecisionReason.trim()} onClick={()=>void decideFuneralCase(item.id,'reject')}>Reject</Button></>}{item.status==='under_review'&&<>{canReview&&<Button variant="primary" disabled={busy} onClick={()=>void decideFuneralCase(item.id,'approve')}>Approve</Button>}<Button variant="secondary" disabled={busy||!canReview||!caseDecisionReason.trim()} onClick={()=>void decideFuneralCase(item.id,'return')}>Return</Button><Button variant="secondary" disabled={busy||!canReview||!caseDecisionReason.trim()} onClick={()=>void decideFuneralCase(item.id,'reject')}>Reject</Button></>}{item.status==='approved'&&<Button variant="primary" disabled={busy||!canManage||item.payout_recipient_approved_version!==item.payout_recipient_version||!item.payout_recipient_version} onClick={()=>void decideFuneralCase(item.id,'publish')}>Publish</Button>}{item.status==='open_for_contributions'&&<Button variant="secondary" disabled={busy||!canManage} onClick={()=>void decideFuneralCase(item.id,'close')}>Close contributions</Button>}</div></article>)}</div>}
               </Card>
             </>}
           </>}

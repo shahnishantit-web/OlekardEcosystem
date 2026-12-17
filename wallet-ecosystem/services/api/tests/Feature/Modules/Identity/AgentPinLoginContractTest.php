@@ -2,13 +2,18 @@
 
 declare(strict_types=1);
 
-use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
 
-uses(RefreshDatabase::class);
+uses(TestCase::class);
+
+function agentPinContractTestPhone(): string
+{
+    return '+267' . str_pad((string) random_int(0, 99_999_999), 8, '0', STR_PAD_LEFT);
+}
 
 it('rejects a client-generated hash instead of treating it as a PIN', function (): void {
     $response = $this->postJson('/v1/agent/auth/login', [
-        'phone' => '+26771000001',
+        'phone' => agentPinContractTestPhone(),
         'pin' => password_hash('123456', PASSWORD_BCRYPT),
     ]);
 
@@ -17,7 +22,7 @@ it('rejects a client-generated hash instead of treating it as a PIN', function (
 
 it('passes numeric PIN input to Identity verification', function (): void {
     $response = $this->postJson('/v1/agent/auth/login', [
-        'phone' => '+26771000001',
+        'phone' => agentPinContractTestPhone(),
         'pin' => '123456',
     ]);
 

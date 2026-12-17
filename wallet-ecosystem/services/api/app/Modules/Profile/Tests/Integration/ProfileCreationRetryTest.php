@@ -52,7 +52,7 @@ describe('CreateProfileOnUserRegisteredListener — error rollback', function ()
                 throw new BadMethodCallException('E01 T239-T244 not complete');
             }
 
-            public function hasPermission(string $actorId, string $permission): bool
+            public function hasPermission(string $actorId, string $permission, ?string $actorContext = null): bool
             {
                 return false;
             }

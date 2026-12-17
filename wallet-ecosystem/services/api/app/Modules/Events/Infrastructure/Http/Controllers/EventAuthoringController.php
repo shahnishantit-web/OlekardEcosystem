@@ -45,6 +45,18 @@ final class EventAuthoringController extends Controller
         return response()->json(['data' => $this->drafts->get($eventId, $this->actor($request))]);
     }
 
+    public function reviewHistory(Request $request, string $eventId): JsonResponse
+    {
+        $actorId = $this->actor($request);
+        $this->drafts->get($eventId, $actorId);
+        $history = \Illuminate\Support\Facades\DB::connection('community_services')
+            ->table('community_services.event_draft_audit')
+            ->where('event_id', $eventId)->orderBy('created_at')->orderBy('id')
+            ->get(['id', 'actor_id', 'admin_account_id', 'action', 'version', 'comment', 'created_at'])
+            ->map(static fn (object $row): array => (array) $row)->all();
+        return response()->json(['data' => $history])->header('Cache-Control', 'no-store, private');
+    }
+
     public function update(Request $request, string $eventId): JsonResponse
     {
         $data = $request->validate(['expected_version' => ['required', 'integer', 'min:1']]);
@@ -57,7 +69,18 @@ final class EventAuthoringController extends Controller
 
     public function submit(Request $request, string $eventId): JsonResponse
     {
-        return $this->transition($this->workflow->submitForReview(...), $request, $eventId);
+        $data = $request->validate([
+            'expected_version' => ['required', 'integer', 'min:1'],
+            'separate_review' => ['sometimes', 'boolean'],
+        ]);
+        return response()->json(['data' => $this->workflow->submitForReview(
+            $eventId, $this->actor($request), (int) $data['expected_version'], (bool) ($data['separate_review'] ?? false),
+        )]);
+    }
+
+    public function forwardForApproval(Request $request, string $eventId): JsonResponse
+    {
+        return $this->transition($this->workflow->forwardForApproval(...), $request, $eventId);
     }
 
     public function approvePrices(Request $request, string $eventId): JsonResponse

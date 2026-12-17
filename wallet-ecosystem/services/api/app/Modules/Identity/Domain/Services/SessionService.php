@@ -16,6 +16,7 @@ use App\Modules\Platform\Domain\Contracts\EventPublisherInterface;
 use App\Modules\Platform\Domain\ValueObjects\AuditEventData;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Redis;
+use Throwable;
 
 /**
  * Manages session lifecycle: validation, revocation, and listing.
@@ -36,11 +37,21 @@ final class SessionService
      */
     public function validateSession(string $sessionId): Session
     {
-        $redis = Redis::connection(IdentityRedisKeys::REDIS_CONNECTION);
+        // Redis is only a fast denial cache. The database session status below is authoritative.
+        try {
+            if (Redis::connection(IdentityRedisKeys::REDIS_CONNECTION)
+                ->exists(IdentityRedisKeys::revokedSession($sessionId))) {
+                throw InvalidCredentialsException::make();
+            }
+        } catch (Throwable $exception) {
+            if ($exception instanceof InvalidCredentialsException
+                || ! IdentityRedisAvailability::isUnavailable($exception)) {
+                throw $exception;
+            }
 
-        // Fast revocation cache check
-        if ($redis->exists(IdentityRedisKeys::revokedSession($sessionId))) {
-            throw InvalidCredentialsException::make();
+            logger()->warning('Identity Redis unavailable; validated the durable session record instead.', [
+                'operation' => 'session_validation',
+            ]);
         }
 
         $session = $this->sessions->findById($sessionId);
@@ -111,11 +122,12 @@ final class SessionService
         string $correlationId,
         string $ipHash,
     ): void {
-        $activeSessions = $this->sessions->listActiveForUser($userId);
+        $context = strtoupper($actorType);
+        $activeSessions = $this->sessions->listActiveForUser($userId, $context);
         $ttl = $this->config->getRefreshTokenTtl();
 
         DB::connection('platform')->transaction(function () use ($userId, $actorType, $correlationId, $ipHash, $activeSessions): void {
-            $this->sessions->revokeAllForUser($userId);
+            $this->sessions->revokeAllForUser($userId, $context);
 
             $this->events->publish(new SessionAllTerminatedEvent(
                 userId: $userId,
@@ -147,9 +159,9 @@ final class SessionService
      * List active sessions for a user.
      * ip_hash is excluded from responses (Session model hides it).
      */
-    public function listActiveSessions(string $userId): array
+    public function listActiveSessions(string $userId, ?string $actorType = null): array
     {
-        return $this->sessions->listActiveForUser($userId);
+        return $this->sessions->listActiveForUser($userId, $actorType);
     }
 
     /**

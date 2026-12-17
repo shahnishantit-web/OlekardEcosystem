@@ -19,6 +19,7 @@ final class CreateCommunityRequest extends FormRequest
         return [
             'organisation_id' => ['required', 'uuid'],
             'display_name' => ['required', 'string', 'max:200'],
+            'city_id' => ['required', 'uuid'],
         ];
     }
 }

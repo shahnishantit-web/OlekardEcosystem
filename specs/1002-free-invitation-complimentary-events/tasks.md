@@ -193,3 +193,30 @@ T028 lock-failure verification update (2026-11-04): added callback-exception cle
 ## 2026-11-04 final-source audit evidence
 
 Latest guarded audit supersedes the prior 87/665 API-suite count: Events 88 tests/667 assertions, CORS 3/52, Identity MFA 10/70, unit contracts 11/29 and separate-session PostgreSQL races passed on `wallet_ecosystem_p26_e2e_20261104_a407a8b6`. Fresh Chromium passed 2/2 on `wallet_ecosystem_p26_e2e_20261104_42082040`; same-run persisted assertions matched 3 registrations/3 tickets/1 attendance/1 admission audit/3 free-issuance audits/5 invitation audits and zero financial rows. Fresh native Customer/Agent journey passed on `wallet_ecosystem_p26_e2e_20261104_3044f06e`, including zero Wallet captures. T006, T007, T015, T016, T020 and T024 remain unchecked for the specific operational, specialist-contract or independent-review criteria stated in their task descriptions. T014 remains approved deferred, not implemented offline. No task checkbox is closed by this audit.
+
+## 2026-12-14 priority implementation tasks
+
+### Events-owned organisation onboarding
+- [ ] Add an additive Events migration for event organisations and event staff affiliations, retaining IDs from legacy Event organisation references and auditing creator/reviewer/approver/affiliation actions.
+- [ ] Backfill existing event organisations and active staff affiliates idempotently; report conflicting duplicate references/statuses without mutating Identity records.
+- [ ] Replace Events runtime reads of Identity organisation registry/membership tables with Events-owned records while continuing to consult Identity for actor account status and permissions.
+- [ ] Add Events API endpoints for list/create, review/approve/reject, staff assignment and revocation with server-side permission checks, separation of duties, idempotency, and audit events.
+- [ ] Add a distinct Admin Events Organisation Onboarding and Staff screen with lifecycle/status, immediate active staff assignment, and a clear handoff to Event Authoring & Review.
+- [ ] Add regressions proving Events organisation/staff changes do not modify shared Identity organisations/memberships and that existing event references stay readable.
+
+### Attendee and admission consistency
+- [ ] Verify Customer and Consumer remain distinct supported variants and align registration, invitation acceptance, ticket access, and status/error states without deleting either app.
+- [ ] Verify invitations require authenticated Customer identity and recipient matching; add regression coverage for anonymous, wrong-recipient, accepted/replayed, and revoked invitation cases.
+- [ ] Verify Agent gate admission always calls the online API and denies admission on timeout, network loss, malformed, or ambiguous responses; no offline admission cache is allowed.
+- [ ] Run relevant Laravel, Admin, Flutter Customer, Consumer, and Agent checks; run isolated end-to-end/device flows and record API/database evidence or the exact environment blocker.
+- [ ] Document migration/backfill/deployment order, data conflicts, client decision pending on attendee app retirement, and release/security gates that remain outstanding.
+
+### 2026-12-14 completion reconciliation
+- [x] Events-owned organisation/staff tables, retained legacy IDs, repeatable backfill and conflict logging implemented; replay/isolation test passed.
+- [x] Events API and Admin onboarding/staff management implemented; separate review/approval, immediate authorized staff assignment, revocation, permission checks and audit paths verified by focused tests.
+- [x] Invitation identity, event scope and online gate regression set passed (10 tests/114 assertions); exact-scope issue found in broader testing was fixed and targeted test passed.
+- [x] Customer event regression tests passed (15); Consumer event regression tests passed (15); Agent gate tests passed (4).
+- [x] Admin targeted Jest (1), TypeScript, and focused ESLint passed.
+- [ ] Full `EventDraftFoundationTest.php` suite: partial; 86 passed and 7 failed in unrelated/stale fixture assumptions. The event-scope failure was fixed and its isolated test passes; rerun the full suite after fixture/isolation failures are resolved.
+- [ ] Live Android end-to-end remains unverified: attached Samsung device had no OleKard Customer/Consumer/Agent packages installed.
+- [ ] Production migration, conflict resolution, release/security approval, and client decision on retiring one attendee app remain deployment gates.

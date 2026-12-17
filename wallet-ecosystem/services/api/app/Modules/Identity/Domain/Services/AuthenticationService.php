@@ -61,6 +61,9 @@ final class AuthenticationService
             throw InvalidCredentialsException::make();
         }
 
+        $actorContext = strtoupper((string) ($cmd->actorContext ?? $user->actor_type));
+        $this->assertActorContextEligible($user, $actorContext);
+
         $maskedIdentifier = PiiMasker::maskPhone($cmd->identifier);
         $this->lockout->assertNotLocked($user, $cmd->correlationId, $cmd->ipHash);
 
@@ -73,11 +76,11 @@ final class AuthenticationService
 
         if ($credential === null || ! password_verify($cmd->pin, $credential->credential_hash)) {
             $this->lockout->recordFailure($user, $cmd->correlationId, $cmd->ipHash, $maskedIdentifier);
-            $this->emitLoginFailedAudit($user->id, $user->actor_type, $cmd->correlationId, $cmd->ipHash, $maskedIdentifier, 'invalid_pin');
+            $this->emitLoginFailedAudit($user->id, $actorContext, $cmd->correlationId, $cmd->ipHash, $maskedIdentifier, 'invalid_pin');
             throw InvalidCredentialsException::make();
         }
 
-        return $this->completeLogin($user, $cmd->rawDeviceFingerprint, $cmd->deviceName, $cmd->platform, $cmd->correlationId, $cmd->ipHash, $maskedIdentifier, 'pin');
+        return $this->completeLogin($user, $cmd->rawDeviceFingerprint, $cmd->deviceName, $cmd->platform, $cmd->correlationId, $cmd->ipHash, $maskedIdentifier, 'pin', $actorContext);
     }
 
     public function loginWithPassword(LoginWithPasswordCommand $cmd): AuthenticatedSessionDTO
@@ -95,6 +98,7 @@ final class AuthenticationService
 
         // Admin accounts in pending_verification have not yet verified their email
         $actorType = (string) $user->getAttribute('actor_type');
+        $this->assertActorContextEligible($user, strtoupper($actorType));
         if ($userStatus === 'pending_verification' && $actorType === 'ADMIN') {
             throw EmailNotVerifiedException::make();
         }
@@ -112,7 +116,7 @@ final class AuthenticationService
 
         app(RuntimeSecurityPolicy::class)->assertPasswordCurrent($credential);
 
-        return $this->completeLogin($user, $cmd->rawDeviceFingerprint, $cmd->deviceName, $cmd->platform, $cmd->correlationId, $cmd->ipHash, $maskedIdentifier, 'password');
+        return $this->completeLogin($user, $cmd->rawDeviceFingerprint, $cmd->deviceName, $cmd->platform, $cmd->correlationId, $cmd->ipHash, $maskedIdentifier, 'password', strtoupper($actorType));
     }
 
     public function loginWithOtp(LoginWithOtpCommand $cmd): AuthenticatedSessionDTO
@@ -142,7 +146,9 @@ final class AuthenticationService
 
         $maskedIdentifier = $this->maskIdentifier($challenge->identifier);
 
-        return $this->completeLogin($user, $cmd->rawDeviceFingerprint, $cmd->deviceName, $cmd->platform, $cmd->correlationId, $cmd->ipHash, $maskedIdentifier, 'otp');
+        $actorContext = strtoupper((string) $user->actor_type);
+        $this->assertActorContextEligible($user, $actorContext);
+        return $this->completeLogin($user, $cmd->rawDeviceFingerprint, $cmd->deviceName, $cmd->platform, $cmd->correlationId, $cmd->ipHash, $maskedIdentifier, 'otp', $actorContext);
     }
 
     public function loginWithBiometric(LoginWithBiometricCommand $cmd): AuthenticatedSessionDTO
@@ -175,7 +181,9 @@ final class AuthenticationService
             throw InvalidCredentialsException::make();
         }
 
-        return $this->completeLogin($user, $cmd->rawDeviceFingerprint, $cmd->deviceName, $cmd->platform, $cmd->correlationId, $cmd->ipHash, $maskedIdentifier, 'biometric');
+        $actorContext = strtoupper((string) $user->actor_type);
+        $this->assertActorContextEligible($user, $actorContext);
+        return $this->completeLogin($user, $cmd->rawDeviceFingerprint, $cmd->deviceName, $cmd->platform, $cmd->correlationId, $cmd->ipHash, $maskedIdentifier, 'biometric', $actorContext);
     }
 
     private function completeLogin(
@@ -187,6 +195,7 @@ final class AuthenticationService
         string $ipHash,
         string $maskedIdentifier,
         string $credentialType,
+        string $actorType,
     ): AuthenticatedSessionDTO {
         $device = $this->deviceService->resolveDevice(
             userId: $user->id,
@@ -218,6 +227,7 @@ final class AuthenticationService
                 mobileIdentifier: $mobileIdentifier,
                 correlationId: $correlationId,
                 pendingFingerprintHash: $pendingFingerprintHash,
+                actorType: $actorType,
             );
             throw new DeviceVerificationRequiredException($challengeId);
         }
@@ -229,13 +239,13 @@ final class AuthenticationService
         // Compute MFA enrollment gate before entering the session-creation transaction.
         // Flag is true when: actor is ADMIN, policy mandates MFA, and no method is enrolled.
         $mfaEnrollmentRequired = empty($mfaMethods)
-            && ($this->secConfig->isAdminMfaRequired() || app(RuntimeSecurityPolicy::class)->requiresMfa($user->id, (string) $user->getAttribute('actor_type')));
+            && ($this->secConfig->isAdminMfaRequired() || app(RuntimeSecurityPolicy::class)->requiresMfa($user->id, $actorType));
 
         if (count($mfaMethods) > 0) {
             $mfaToken = $this->mfa->issueMfaPendingToken(
                 userId: $user->id,
                 deviceId: $device->id,
-                actorType: $user->actor_type,
+                actorType: $actorType,
                 correlationId: $correlationId,
             );
             throw new MfaRequiredException(
@@ -245,13 +255,13 @@ final class AuthenticationService
             );
         }
 
-        $dto = DB::connection('platform')->transaction(function () use ($user, $device, $correlationId, $ipHash, $maskedIdentifier, $mfaEnrollmentRequired): AuthenticatedSessionDTO {
+        $dto = DB::connection('platform')->transaction(function () use ($user, $device, $correlationId, $ipHash, $maskedIdentifier, $mfaEnrollmentRequired, $actorType): AuthenticatedSessionDTO {
             $this->users->updateLastLogin($user->id);
 
             $tokenPair = $this->tokenService->issueTokenPair(
                 user: $user,
                 deviceId: $device->id,
-                actorType: $user->actor_type,
+                actorType: $actorType,
                 ipHash: $ipHash,
                 correlationId: $correlationId,
             );
@@ -261,13 +271,13 @@ final class AuthenticationService
                 actorId: $user->id,
                 correlationId: $correlationId,
                 userId: $user->id,
-                actorType: $user->actor_type,
+                actorType: $actorType,
                 deviceId: $device->id,
             ));
 
             $this->audit->record(new AuditEventData(
                 action: 'identity.session.created',
-                actorType: $user->actor_type,
+                actorType: $actorType,
                 resourceType: 'identity.session',
                 correlationId: $correlationId,
                 outcome: 'success',
@@ -291,7 +301,7 @@ final class AuthenticationService
             );
         });
 
-        $this->metrics->authSuccess($user->actor_type, $credentialType);
+        $this->metrics->authSuccess($actorType, $credentialType);
 
         return $dto;
     }
@@ -334,6 +344,27 @@ final class AuthenticationService
         return str_contains($identifier, '@')
             ? $this->users->findByEmail($identifier)
             : $this->users->findByMobile($identifier);
+    }
+
+    private function assertActorContextEligible(User $user, string $actorType): void
+    {
+        if ((string) $user->status !== 'active') {
+            throw AccountDisabledException::make();
+        }
+
+        $eligible = match ($actorType) {
+            'CUSTOMER' => DB::connection('identity')->table('identity.customer_users')
+                ->where('identity_user_id', $user->id)->where('status', 'active')->exists(),
+            'AGENT' => DB::connection('platform')->table('agent.agents')
+                ->where('user_id', $user->id)->where('status', 'active')->exists(),
+            'ADMIN' => DB::connection('identity')->table('identity.admin_users')
+                ->where('identity_user_id', $user->id)->where('status', 'active')->exists(),
+            default => false,
+        };
+
+        if (! $eligible) {
+            throw InvalidCredentialsException::make();
+        }
     }
 
     private function maskIdentifier(string $identifier): string

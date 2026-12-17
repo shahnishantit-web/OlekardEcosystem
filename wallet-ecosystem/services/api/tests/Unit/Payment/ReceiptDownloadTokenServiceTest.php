@@ -8,20 +8,22 @@ use App\Modules\Payment\Application\Services\ReceiptDownloadTokenService;
 use App\Modules\Payment\Application\Services\ReceiptService;
 use App\Modules\Payment\Infrastructure\Models\ReceiptDownloadTokenModel;
 use Illuminate\Support\Carbon;
-use PHPUnit\Framework\MockObject\MockObject;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\TestCase;
 
 final class ReceiptDownloadTokenServiceTest extends TestCase
 {
-    private ReceiptService&MockObject              $receiptService;
+    private ReceiptService                         $receiptService;
     private ReceiptDownloadTokenService            $tokenService;
 
     protected function setUp(): void
     {
         parent::setUp();
 
-        $this->receiptService = $this->createMock(ReceiptService::class);
+        // ReceiptService is final and these isolated token validation tests do
+        // not call it. Use the real stateless service; DB-backed issue/redeem
+        // coverage is explicitly skipped below when PostgreSQL is unavailable.
+        $this->receiptService = new ReceiptService();
         $this->tokenService   = new ReceiptDownloadTokenService($this->receiptService);
     }
 
@@ -45,10 +47,12 @@ final class ReceiptDownloadTokenServiceTest extends TestCase
         $model = $this->makeActiveToken();
         $model->used_at = Carbon::now()->subMinute();
 
-        $this->expectException(HttpException::class);
-        $this->expectExceptionCode(410);
-
-        $this->callRedeem($model, 'test-token');
+        try {
+            $this->callRedeem($model, 'test-token');
+            self::fail('Expected the already-used token to be rejected.');
+        } catch (HttpException $exception) {
+            self::assertSame(410, $exception->getStatusCode());
+        }
     }
 
     public function test_redeem_throws_gone_when_expired(): void
@@ -56,10 +60,12 @@ final class ReceiptDownloadTokenServiceTest extends TestCase
         $model = $this->makeActiveToken();
         $model->expires_at = Carbon::now()->subMinute();
 
-        $this->expectException(HttpException::class);
-        $this->expectExceptionCode(410);
-
-        $this->callRedeem($model, 'test-token');
+        try {
+            $this->callRedeem($model, 'test-token');
+            self::fail('Expected the expired token to be rejected.');
+        } catch (HttpException $exception) {
+            self::assertSame(410, $exception->getStatusCode());
+        }
     }
 
     public function test_redeem_throws_404_when_token_not_found(): void

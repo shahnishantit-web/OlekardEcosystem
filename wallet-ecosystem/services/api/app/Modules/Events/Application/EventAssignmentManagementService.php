@@ -4,10 +4,11 @@ declare(strict_types=1);
 
 namespace App\Modules\Events\Application;
 
-use App\Modules\Events\Domain\Contracts\BootstrapApprovalEvidenceVerifier;
+use App\Modules\Events\Domain\Contracts\EventOrganisationMembershipAuthority;
 use App\Modules\Events\Domain\Permissions\EventPermissions;
+use App\Modules\Events\Domain\Permissions\EventOrganisationPermissions;
 use App\Modules\Identity\Domain\Contracts\IdentityModuleContract;
-use App\Modules\Identity\Domain\Contracts\OrganisationMembershipAuthority;
+use App\Modules\Identity\Domain\Services\PermissionResolverService;
 use App\Modules\Platform\Domain\Contracts\AuditServiceInterface;
 use App\Modules\Platform\Domain\ValueObjects\AuditEventData;
 use Illuminate\Database\Connection;
@@ -18,6 +19,14 @@ use Ramsey\Uuid\Uuid;
 /** Writes scoped authority atomically; no default authority or role grant is created. */
 final class EventAssignmentManagementService
 {
+    private const TEAM_ROLES = [
+        'event_creator' => ['label' => 'Event Creator', 'slug' => 'events-organisation-creator', 'authority' => 'organisation', 'permissions' => [EventPermissions::CREATE, EventPermissions::READ, EventPermissions::UPDATE, EventPermissions::SUBMIT]],
+        'event_reviewer' => ['label' => 'Event Reviewer', 'slug' => 'events-organisation-reviewer', 'authority' => 'organisation', 'permissions' => [EventPermissions::READ, EventPermissions::REVIEW]],
+        'event_publisher' => ['label' => 'Event Publisher', 'slug' => 'events-organisation-publisher', 'authority' => 'organisation', 'permissions' => [EventPermissions::READ, EventPermissions::REVIEW, EventPermissions::PUBLISH]],
+        'event_sales' => ['label' => 'Sales Operations', 'slug' => 'events-organisation-sales', 'authority' => 'organisation', 'permissions' => [EventPermissions::READ, EventPermissions::SALES_PAUSE, EventPermissions::SALES_RESUME]],
+        'event_gate_manager' => ['label' => 'Gate Manager', 'slug' => 'events-organisation-gate-manager', 'authority' => 'organisation', 'permissions' => [EventPermissions::READ, EventPermissions::GATE_ASSIGNMENT_MANAGE, EventPermissions::ATTENDANCE_READ]],
+        'event_finance' => ['label' => 'Finance', 'slug' => 'events-organisation-finance', 'authority' => 'finance', 'permissions' => [EventPermissions::READ, EventPermissions::PRICE_APPROVE, EventPermissions::CURRENCY_ASSIGN]],
+    ];
     private const FINANCE_PERMISSIONS = [
         EventPermissions::PRICE_APPROVE,
         EventPermissions::CURRENCY_ASSIGN,
@@ -26,9 +35,8 @@ final class EventAssignmentManagementService
 
     public function __construct(
         private readonly IdentityModuleContract $identity,
-        private readonly OrganisationMembershipAuthority $membership,
+        private readonly EventOrganisationMembershipAuthority $membership,
         private readonly ScopedEventAuthorization $authorization,
-        private readonly BootstrapApprovalEvidenceVerifier $bootstrapEvidence,
     ) {}
 
     private function db(): Connection
@@ -45,22 +53,189 @@ final class EventAssignmentManagementService
         string $reasonCode,
         string $correlationId,
     ): array {
-        if (! in_array($permission, [EventPermissions::CREATE, EventPermissions::COMPLIMENTARY_APPROVE], true)) {
-            throw ValidationException::withMessages(['permission_slug' => 'Only event creation and complimentary approval authority can be assigned at organisation scope.']);
+        if (! in_array($permission, [
+            EventPermissions::CREATE,
+            EventPermissions::READ,
+            EventPermissions::UPDATE,
+            EventPermissions::COMPLIMENTARY_APPROVE,
+        ], true)) {
+            throw ValidationException::withMessages(['permission_slug' => 'Only event creation, reading, updating, and complimentary approval authority can be assigned at organisation scope.']);
         }
 
         return $this->grant('organisation', $organisationId, $organisationId, null, null, $targetActorId, $permission, $actorId, $reasonCode, $correlationId);
     }
 
+    /** @return list<array{key:string,label:string,permissions:list<string>}> */
+    public function teamRoleOptions(): array
+    {
+        return array_map(static fn (string $key, array $role): array => [
+            'key' => $key, 'label' => $role['label'], 'permissions' => $role['permissions'],
+        ], array_keys(self::TEAM_ROLES), array_values(self::TEAM_ROLES));
+    }
+
+    /** Assign a fixed Events role bundle without granting access to the global Roles module. */
+    public function assignTeamRole(string $organisationId, string $targetActorId, string $roleKey, string $scopeType, ?string $eventId, string $actorId, string $reasonCode, string $correlationId): array
+    {
+        $role = self::TEAM_ROLES[$roleKey] ?? null;
+        abort_if($role === null, 422, 'Choose one of the available Events team roles.');
+        abort_unless(in_array($scopeType, ['organisation', 'event'], true), 422, 'Choose organisation or event scope.');
+        if ($scopeType === 'event') {
+            abort_if($eventId === null, 422, 'Select an event for this role scope.');
+            $this->event($eventId, $organisationId);
+        } else {
+            abort_if($eventId !== null, 422, 'An organisation role cannot include an event identifier.');
+        }
+        abort_if($actorId === $targetActorId, 403, 'Self-assignment is prohibited.');
+        $this->membership->assertActiveStaffAffiliation($actorId, $organisationId);
+        $this->membership->assertActiveStaffAffiliation($targetActorId, $organisationId);
+        $this->requireOrganisationStaffManager($actorId, $organisationId);
+        $target = DB::connection('identity')->table('identity.users as user')
+            ->join('identity.admin_users as account', 'account.identity_user_id', '=', 'user.id')
+            ->where('user.id', $targetActorId)->where('user.actor_type', 'ADMIN')
+            ->where('user.status', 'active')->where('account.status', 'active')->exists();
+        abort_unless($target, 422, 'Events team roles can only be assigned to an active Admin account. Use gate assignment for Agent attendants.');
+
+        $insertedUserRoleId = null;
+        try {
+            $result = $this->db()->transaction(function () use ($organisationId, $targetActorId, $roleKey, $scopeType, $eventId, $role, $actorId, $reasonCode, $correlationId, &$insertedUserRoleId): array {
+            $active = $this->db()->table('community_services.event_team_role_assignments')
+                ->where('organisation_id', $organisationId)->where('actor_id', $targetActorId)
+                ->where('role_key', $roleKey)->where('scope_type', $scopeType)->where('event_id', $eventId)->whereNull('revoked_at')->first();
+            if ($active !== null) return (array) $active;
+
+            $identityDb = DB::connection('identity');
+            $identityRole = $identityDb->table('identity.roles')->where('slug', $role['slug'])->whereNull('deleted_at')->first(['id']);
+            abort_if($identityRole === null, 409, 'The Events role catalogue is not installed. Run the Events team-role migration first.');
+            $existingUserRole = $identityDb->table('identity.user_roles')->where('user_id', $targetActorId)
+                ->where('role_id', $identityRole->id)->where('actor_context', 'ADMIN')->first(['id']);
+            $globalUserRoleId = $existingUserRole === null ? (string) Uuid::uuid7() : null;
+            if ($existingUserRole === null) {
+                $insertedUserRoleId = $globalUserRoleId;
+                $identityDb->table('identity.user_roles')->insert([
+                    'id' => $globalUserRoleId, 'user_id' => $targetActorId, 'role_id' => $identityRole->id,
+                    'actor_context' => 'ADMIN', 'created_by_actor_id' => $actorId, 'created_at' => now(),
+                ]);
+            }
+
+            $roleAssignmentId = (string) Uuid::uuid7();
+            $now = now();
+            $this->db()->table('community_services.event_team_role_assignments')->insert([
+                'id' => $roleAssignmentId, 'organisation_id' => $organisationId, 'scope_type' => $scopeType,
+                'event_id' => $eventId, 'actor_id' => $targetActorId,
+                'role_key' => $roleKey, 'granted_by_actor_id' => $actorId, 'global_user_role_id' => $globalUserRoleId,
+                'reason_code' => $reasonCode, 'granted_at' => $now, 'created_at' => $now, 'updated_at' => $now,
+            ]);
+            $permissions = $scopeType === 'event'
+                ? array_values(array_filter($role['permissions'], static fn (string $permission): bool => $permission !== EventPermissions::CREATE))
+                : $role['permissions'];
+            foreach ($permissions as $permission) {
+                $scopeId = $scopeType === 'event' ? (string) $eventId : $organisationId;
+                $assignment = $this->grant($scopeType, $scopeId, $organisationId, $eventId, null,
+                    $targetActorId, $permission, $actorId, $reasonCode, $correlationId, $roleAssignmentId, $role['authority']);
+            }
+            $this->afterAudit('events.team_role.granted', 'event_team_role_assignment', $roleAssignmentId, $actorId, $correlationId, $roleKey.':'.$reasonCode);
+
+            return (array) $this->db()->table('community_services.event_team_role_assignments')->where('id', $roleAssignmentId)->first();
+            });
+        } catch (\Throwable $exception) {
+            if ($insertedUserRoleId !== null) {
+                DB::connection('identity')->table('identity.user_roles')->where('id', $insertedUserRoleId)->delete();
+            }
+            throw $exception;
+        }
+        app(PermissionResolverService::class)->invalidateCache($targetActorId);
+        return $result;
+    }
+
+    /** @return list<array<string, mixed>> */
+    public function listTeamRoles(string $organisationId, string $actorId): array
+    {
+        $this->membership->assertActiveStaffAffiliation($actorId, $organisationId);
+        $this->requireOrganisationStaffManager($actorId, $organisationId);
+        $rows = $this->db()->table('community_services.event_team_role_assignments as assignment')
+            ->join('identity.users as user', 'user.id', '=', 'assignment.actor_id')
+            ->where('assignment.organisation_id', $organisationId)->whereNull('assignment.revoked_at')
+            ->orderBy('user.email')->orderBy('assignment.role_key')
+            ->get(['assignment.id', 'assignment.actor_id', 'assignment.role_key', 'assignment.scope_type', 'assignment.event_id', 'assignment.reason_code', 'assignment.granted_at', 'user.email']);
+        return $rows->map(static fn (object $row): array => (array) $row)->all();
+    }
+
+    public function revokeTeamRole(string $organisationId, string $roleAssignmentId, string $actorId, string $reasonCode, string $correlationId): array
+    {
+        return $this->db()->transaction(function () use ($organisationId, $roleAssignmentId, $actorId, $reasonCode, $correlationId): array {
+            $roleAssignment = $this->db()->table('community_services.event_team_role_assignments')->where('id', $roleAssignmentId)
+                ->where('organisation_id', $organisationId)->lockForUpdate()->first();
+            abort_if($roleAssignment === null || $roleAssignment->revoked_at !== null, 404, 'Active team role assignment was not found.');
+            abort_if($actorId === (string) $roleAssignment->actor_id, 403, 'You cannot revoke your own team role. Ask another organisation staff manager.');
+            $role = self::TEAM_ROLES[(string) $roleAssignment->role_key] ?? null;
+            abort_if($role === null, 409, 'Team role definition is no longer available.');
+            $this->requireOrganisationStaffManager($actorId, $organisationId);
+            $assignments = $this->db()->table('community_services.event_authority_assignments')
+                ->where('team_role_assignment_id', $roleAssignmentId)->whereNull('revoked_at')->get();
+            foreach ($assignments as $assignment) {
+                $replacementRoleId = null;
+                $otherRoles = $this->db()->table('community_services.event_team_role_assignments')
+                    ->where('organisation_id', $organisationId)->where('actor_id', $roleAssignment->actor_id)
+                    ->where('id', '<>', $roleAssignmentId)->whereNull('revoked_at')->get();
+                foreach ($otherRoles as $otherRoleAssignment) {
+                    $otherRole = self::TEAM_ROLES[(string) $otherRoleAssignment->role_key] ?? null;
+                    if ($otherRole === null || ! in_array((string) $assignment->permission_slug, $otherRole['permissions'], true)) {
+                        continue;
+                    }
+                    $coversAssignment = $assignment->scope_type === 'organisation'
+                        ? $otherRoleAssignment->scope_type === 'organisation'
+                        : ($otherRoleAssignment->scope_type === 'organisation'
+                            || ($otherRoleAssignment->scope_type === 'event' && $otherRoleAssignment->event_id === $assignment->event_id));
+                    if ($coversAssignment) {
+                        $replacementRoleId = (string) $otherRoleAssignment->id;
+                        break;
+                    }
+                }
+                if ($replacementRoleId !== null) {
+                    $this->db()->table('community_services.event_authority_assignments')->where('id', $assignment->id)
+                        ->update(['team_role_assignment_id' => $replacementRoleId, 'updated_at' => now()]);
+                    continue;
+                }
+                $now = now();
+                $this->db()->table('community_services.event_authority_assignments')->where('id', $assignment->id)->update([
+                    'revoked_by_actor_id' => $actorId, 'revoked_at' => $now, 'updated_at' => $now,
+                ]);
+                $this->assignmentAudit($assignment, 'revoked', $actorId, $reasonCode, $correlationId);
+                $this->afterAudit('events.assignment.revoked', 'event_authority_assignment', (string) $assignment->id, $actorId, $correlationId, $reasonCode);
+            }
+            $now = now();
+            $this->db()->table('community_services.event_team_role_assignments')->where('id', $roleAssignmentId)->update([
+                'revoked_by_actor_id' => $actorId, 'revoked_at' => $now, 'reason_code' => $reasonCode, 'updated_at' => $now,
+            ]);
+            $roleSlug = $role['slug'];
+            $hasOtherRoleAssignment = $this->db()->table('community_services.event_team_role_assignments')
+                ->where('actor_id', $roleAssignment->actor_id)->where('role_key', $roleAssignment->role_key)->whereNull('revoked_at')->exists();
+            if (! $hasOtherRoleAssignment) {
+                $ownedUserRoleId = $this->db()->table('community_services.event_team_role_assignments')
+                    ->where('actor_id', $roleAssignment->actor_id)->where('role_key', $roleAssignment->role_key)
+                    ->whereNotNull('global_user_role_id')->value('global_user_role_id');
+                if ($ownedUserRoleId !== null) {
+                    DB::connection('identity')->table('identity.user_roles')->where('id', $ownedUserRoleId)->delete();
+                }
+            }
+            app(PermissionResolverService::class)->invalidateCache((string) $roleAssignment->actor_id);
+            $this->afterAudit('events.team_role.revoked', 'event_team_role_assignment', $roleAssignmentId, $actorId, $correlationId, $roleSlug.':'.$reasonCode);
+            return ['id' => $roleAssignmentId, 'role_key' => $roleSlug, 'revoked_at' => $now->toISOString()];
+        });
+    }
+
     /** @return list<array{id: string, display_name: string, email: ?string, mobile_number: ?string}> */
     public function listOrganisationMembers(string $organisationId, string $actorId): array
     {
-        $this->membership->assertActiveMembership($actorId, $organisationId);
-        abort_unless($this->identity->hasPermission($actorId, EventPermissions::ASSIGNMENT_GRANT), 403, 'Assignment administration permission is required.');
-        $users = DB::connection('identity')->table('identity.organisation_memberships as membership')
-            ->join('identity.users as user', 'user.id', '=', 'membership.user_id')
-            ->where('membership.organisation_id', $organisationId)->where('membership.status', 'active')
-            ->where('user.status', 'active')->orderBy('user.email')->get(['user.id', 'user.email', 'user.mobile_number']);
+        $this->membership->assertActiveStaffAffiliation($actorId, $organisationId);
+        $this->requireOrganisationStaffManager($actorId, $organisationId);
+        $staffIds = $this->db()->table('community_services.event_organisation_staff_affiliations')
+            ->where('organisation_id', $organisationId)->where('status', 'active')->pluck('user_id')->all();
+        $users = DB::connection('identity')->table('identity.users as user')
+            ->join('identity.admin_users as account', 'account.identity_user_id', '=', 'user.id')
+            ->where('user.actor_type', 'ADMIN')->where('user.status', 'active')->where('account.status', 'active')
+            ->whereIn('user.id', $staffIds)->orderBy('user.email')
+            ->get(['user.id', 'user.email', 'user.mobile_number']);
         return $this->presentActorOptions($users->all());
     }
 
@@ -69,7 +244,7 @@ final class EventAssignmentManagementService
     {
         $event = $this->event($eventId);
         $organisationId = (string) $event->organisation_id;
-        $this->membership->assertActiveMembership($actorId, $organisationId);
+        $this->membership->assertActiveStaffAffiliation($actorId, $organisationId);
         $this->authorization->assertEvent($actorId, $organisationId, $eventId, EventPermissions::UPDATE);
         $query = DB::connection('identity')->table('identity.users')->where('actor_type', 'CUSTOMER')->where('status', 'active');
         $search = trim((string) $search);
@@ -126,13 +301,13 @@ final class EventAssignmentManagementService
     {
         $event = $this->event($eventId);
         $organisationId = (string) $event->organisation_id;
-        $this->membership->assertActiveMembership($actorId, $organisationId);
+        $this->membership->assertActiveStaffAffiliation($actorId, $organisationId);
         $this->authorization->assertEvent($actorId, $organisationId, $eventId, EventPermissions::GATE_ASSIGNMENT_MANAGE);
         $name = trim($name);
         abort_if($name === '', 422, 'Gate name is required.');
 
         return $this->db()->transaction(function () use ($eventId, $organisationId, $name, $actorId, $correlationId): array {
-            $this->membership->assertActiveMembership($actorId, $organisationId);
+            $this->membership->assertActiveStaffAffiliation($actorId, $organisationId);
             $this->authorization->lockEventAssignment($actorId, $organisationId, $eventId, EventPermissions::GATE_ASSIGNMENT_MANAGE);
             $lockedEvent = $this->db()->table('community_services.event_drafts')
                 ->where('id', $eventId)->where('organisation_id', $organisationId)->lockForUpdate()->first();
@@ -161,15 +336,58 @@ final class EventAssignmentManagementService
     {
         $event = $this->event($eventId);
         $organisationId = (string) $event->organisation_id;
-        $this->membership->assertActiveMembership($actorId, $organisationId);
+        $this->membership->assertActiveStaffAffiliation($actorId, $organisationId);
         $this->authorization->assertEvent($actorId, $organisationId, $eventId, EventPermissions::GATE_ASSIGNMENT_MANAGE);
 
-        return $this->db()->table('community_services.event_gates')->where('event_id', $eventId)
+        $gates = $this->db()->table('community_services.event_gates')->where('event_id', $eventId)
             ->where('organisation_id', $organisationId)->orderBy('name')->get(['id', 'event_id', 'name', 'status'])
             ->map(static fn (object $gate): array => [
                 'id' => (string) $gate->id, 'event_id' => (string) $gate->event_id,
                 'name' => (string) $gate->name, 'status' => (string) $gate->status,
-            ])->all();
+                'assignments' => [],
+            ]);
+        $gateIds = $gates->pluck('id')->all();
+        if ($gateIds === []) return [];
+        $assignments = $this->db()->table('community_services.event_authority_assignments')
+            ->where('scope_type', 'gate')->whereIn('gate_id', $gateIds)->orderBy('granted_at')->get()
+            ->groupBy('gate_id');
+        $actorIds = $assignments->flatten(1)->pluck('actor_id')->unique()->values()->all();
+        $users = DB::connection('identity')->table('identity.users')->whereIn('id', $actorIds)
+            ->get(['id', 'email', 'mobile_number'])->keyBy('id');
+        return $gates->map(static function (array $gate) use ($assignments, $users): array {
+            $gate['assignments'] = ($assignments->get($gate['id']) ?? collect())->map(static function (object $assignment) use ($users): array {
+                $user = $users->get((string) $assignment->actor_id);
+                return [
+                    'id' => (string) $assignment->id, 'actor_id' => (string) $assignment->actor_id,
+                    'email' => $user?->email, 'mobile_number' => $user?->mobile_number,
+                    'permission_slug' => (string) $assignment->permission_slug,
+                    'revoked_at' => $assignment->revoked_at,
+                ];
+            })->all();
+            return $gate;
+        })->all();
+    }
+
+    /** Active, affiliated Agents who already hold the global gate validation permission. */
+    public function listGateAttendants(string $eventId, string $actorId): array
+    {
+        $event = $this->event($eventId);
+        $organisationId = (string) $event->organisation_id;
+        $this->membership->assertActiveStaffAffiliation($actorId, $organisationId);
+        $this->authorization->assertEvent($actorId, $organisationId, $eventId, EventPermissions::GATE_ASSIGNMENT_MANAGE);
+        $staffIds = $this->db()->table('community_services.event_organisation_staff_affiliations')
+            ->where('organisation_id', $organisationId)->where('status', 'active')->pluck('user_id')->all();
+        $activeAgentIds = DB::connection('platform')->table('agent.agents')->where('status', 'active')
+            ->whereIn('user_id', $staffIds)->pluck('user_id')->all();
+        $agents = DB::connection('identity')->table('identity.users as user')
+            ->whereIn('user.id', $activeAgentIds)->where('user.actor_type', 'AGENT')
+            ->where('user.status', 'active')
+            ->orderBy('user.email')->get(['user.id', 'user.email', 'user.mobile_number']);
+        return $agents->filter(fn (object $user): bool => $this->identity->hasPermission((string) $user->id, EventPermissions::GATE_VALIDATE))
+            ->map(static fn (object $user): array => [
+                'id' => (string) $user->id, 'display_name' => (string) ($user->email ?: $user->mobile_number ?: 'Agent'),
+                'email' => $user->email, 'mobile_number' => $user->mobile_number,
+            ])->values()->all();
     }
 
     /** @return array<string, mixed> */
@@ -177,6 +395,12 @@ final class EventAssignmentManagementService
     {
         abort_if($actorId === $targetActorId, 403, 'Gate managers cannot assign validation authority to themselves.');
         $gate = $this->gate($gateId);
+        $target = DB::connection('identity')->table('identity.users')
+            ->where('id', $targetActorId)->where('actor_type', 'AGENT')->where('status', 'active')->exists()
+            && DB::connection('platform')->table('agent.agents')->where('user_id', $targetActorId)->where('status', 'active')->exists();
+        abort_unless($target, 422, 'Gate validation can only be assigned to an approved, active Agent.');
+        abort_unless($this->identity->hasPermission($targetActorId, EventPermissions::GATE_VALIDATE), 422,
+            'The Agent must first receive the global Events Gate Validate permission.');
 
         return $this->grant('gate', $gateId, (string) $gate->organisation_id, (string) $gate->event_id, $gateId,
             $targetActorId, EventPermissions::GATE_VALIDATE, $actorId, $reasonCode, $correlationId);
@@ -190,7 +414,7 @@ final class EventAssignmentManagementService
                 ->where('id', $assignmentId)->lockForUpdate()->first();
             abort_if($assignment === null, 404, 'Events assignment not found.');
             if ($assignment->scope_type === 'gate') {
-                $this->membership->assertActiveMembership($actorId, (string) $assignment->organisation_id);
+                $this->membership->assertActiveStaffAffiliation($actorId, (string) $assignment->organisation_id);
                 $this->authorization->lockEventAssignment(
                     $actorId, (string) $assignment->organisation_id, (string) $assignment->event_id,
                     EventPermissions::GATE_ASSIGNMENT_MANAGE,
@@ -257,7 +481,7 @@ final class EventAssignmentManagementService
 
         return $this->db()->transaction(function () use ($organisationId, $targetActorId, $authorityType, $approvalReference, $actorId, $correlationId): array {
             $this->requireAssignmentAdministrator($actorId, $organisationId, $authorityType, 'grant');
-            $this->membership->assertActiveMembership($targetActorId, $organisationId);
+            $this->membership->assertActiveStaffAffiliation($targetActorId, $organisationId);
             foreach ([EventPermissions::ASSIGNMENT_GRANT, EventPermissions::ASSIGNMENT_REVOKE] as $requiredPermission) {
                 abort_unless($this->identity->hasPermission($targetActorId, $requiredPermission), 403, 'Target lacks the required assignment-administration permission.');
             }
@@ -308,79 +532,27 @@ final class EventAssignmentManagementService
     }
 
     /** @return array<string, mixed> */
-    public function bootstrapAdministrator(
-        string $organisationId,
-        string $targetActorId,
-        string $authorityType,
-        string $approverOneId,
-        string $approverTwoId,
-        string $approvalReference,
-        string $operatorActorId,
-        string $correlationId,
-    ): array {
-        $this->validateAuthorityType($authorityType);
-        if ($approverOneId === $approverTwoId || in_array($targetActorId, [$approverOneId, $approverTwoId], true)) {
-            throw ValidationException::withMessages(['approvers' => 'Two distinct approvers must differ from the target administrator.']);
-        }
-        abort_if($operatorActorId === $targetActorId, 403, 'Bootstrap operator cannot assign authority to themself.');
-
-        return $this->db()->transaction(function () use ($organisationId, $targetActorId, $authorityType, $approverOneId, $approverTwoId, $approvalReference, $operatorActorId, $correlationId): array {
-            $this->db()->selectOne('SELECT pg_advisory_xact_lock(hashtext(?))', ['p25-assignment-bootstrap:'.$organisationId.':'.$authorityType]);
-            $activeAdministrator = $this->db()->table('community_services.event_assignment_administrators')
-                ->where('organisation_id', $organisationId)->where('authority_type', $authorityType)->whereNull('revoked_at')->first();
-            if ($activeAdministrator !== null) {
-                abort_unless(
-                    $activeAdministrator->actor_id === $targetActorId
-                    && $activeAdministrator->granted_by_actor_id === $operatorActorId
-                    && $activeAdministrator->approver_one_actor_id === $approverOneId
-                    && $activeAdministrator->approver_two_actor_id === $approverTwoId
-                    && $activeAdministrator->approval_reference === $approvalReference,
-                    409,
-                    'An active administrator already exists; use the delegated authority path.',
-                );
-
-                return (array) $activeAdministrator;
-            }
-            $this->membership->assertActiveMembership($targetActorId, $organisationId);
-            $this->membership->assertActiveMembership($operatorActorId, $organisationId);
-            abort_unless($this->identity->hasPermission($operatorActorId, EventPermissions::ASSIGNMENT_BOOTSTRAP_EXECUTE), 403, 'Bootstrap execution requires its explicit permission.');
-            foreach ([$approverOneId, $approverTwoId] as $approverId) {
-                $this->membership->assertActiveMembership($approverId, $organisationId);
-                abort_unless($this->identity->hasPermission($approverId, EventPermissions::ASSIGNMENT_BOOTSTRAP_APPROVE), 403, 'Each bootstrap approver must hold the explicit bootstrap approval permission.');
-            }
-            foreach ([EventPermissions::ASSIGNMENT_GRANT, EventPermissions::ASSIGNMENT_REVOKE] as $requiredPermission) {
-                abort_unless($this->identity->hasPermission($targetActorId, $requiredPermission), 403, 'Target lacks the required assignment-administration permission.');
-            }
-            $this->assertApprovalReferenceAvailable($approvalReference);
-            $this->bootstrapEvidence->assertApproved(
-                $organisationId, $targetActorId, $authorityType, [$approverOneId, $approverTwoId], $approvalReference,
-            );
-            $record = $this->administratorRecord($organisationId, $targetActorId, $authorityType, 'bootstrap', $operatorActorId, $approverOneId, $approverTwoId, $approvalReference);
-            $this->db()->table('community_services.event_assignment_administrators')->insert($record);
-            $this->administratorAudit($record, 'bootstrapped', $operatorActorId, $correlationId, null);
-            $this->afterAudit('events.assignment_administrator.bootstrapped', 'event_assignment_administrator', $record['id'], $operatorActorId, $correlationId, $approvalReference);
-
-            return $record;
-        });
-    }
-
     /** @return array<string, mixed> */
-    private function grant(string $scopeType, string $scopeId, string $organisationId, ?string $eventId, ?string $gateId, string $targetActorId, string $permission, string $actorId, string $reasonCode, string $correlationId): array
+    private function grant(string $scopeType, string $scopeId, string $organisationId, ?string $eventId, ?string $gateId, string $targetActorId, string $permission, string $actorId, string $reasonCode, string $correlationId, ?string $teamRoleAssignmentId = null, ?string $authorityTypeOverride = null): array
     {
-        return $this->db()->transaction(function () use ($scopeType, $scopeId, $organisationId, $eventId, $gateId, $targetActorId, $permission, $actorId, $reasonCode, $correlationId): array {
+        return $this->db()->transaction(function () use ($scopeType, $scopeId, $organisationId, $eventId, $gateId, $targetActorId, $permission, $actorId, $reasonCode, $correlationId, $teamRoleAssignmentId, $authorityTypeOverride): array {
             if ($scopeType === 'gate') {
                 abort_unless($permission === EventPermissions::GATE_VALIDATE && $eventId !== null && $gateId !== null, 403, 'Gate managers may delegate gate validation only.');
                 $gate = $this->db()->table('community_services.event_gates')->where('id', $gateId)
                     ->where('event_id', $eventId)->where('organisation_id', $organisationId)
                     ->where('status', 'active')->lockForUpdate()->first();
                 abort_if($gate === null, 404, 'Active gate does not belong to the requested event.');
-                $this->membership->assertActiveMembership($actorId, $organisationId);
+                $this->membership->assertActiveStaffAffiliation($actorId, $organisationId);
                 $this->authorization->lockEventAssignment($actorId, $organisationId, $eventId, EventPermissions::GATE_ASSIGNMENT_MANAGE);
             } else {
-                $authorityType = $this->authorityType($permission);
-                $this->requireAssignmentAdministrator($actorId, $organisationId, $authorityType, 'grant');
+                if ($teamRoleAssignmentId !== null) {
+                    $this->requireOrganisationStaffManager($actorId, $organisationId);
+                } else {
+                    $authorityType = $authorityTypeOverride ?? $this->authorityType($permission);
+                    $this->requireAssignmentAdministrator($actorId, $organisationId, $authorityType, 'grant');
+                }
             }
-            $this->membership->assertActiveMembership($targetActorId, $organisationId);
+            $this->membership->assertActiveStaffAffiliation($targetActorId, $organisationId);
             if ($scopeType === 'event') {
                 $this->event((string) $eventId, $organisationId);
             }
@@ -396,6 +568,7 @@ final class EventAssignmentManagementService
                 'organisation_id' => $organisationId, 'event_id' => $eventId, 'gate_id' => $gateId,
                 'actor_id' => $targetActorId, 'permission_slug' => $permission,
                 'granted_by_actor_id' => $actorId, 'granted_at' => $now,
+                'team_role_assignment_id' => $teamRoleAssignmentId,
                 'revoked_by_actor_id' => null, 'revoked_at' => null,
                 'created_at' => $now, 'updated_at' => $now,
             ];
@@ -417,15 +590,34 @@ final class EventAssignmentManagementService
 
     private function requireAssignmentAdministrator(string $actorId, string $organisationId, string $authorityType, string $action): object
     {
+        if ($this->identity->hasPermission($actorId, EventOrganisationPermissions::STAFF_MANAGE)) {
+            $this->requireOrganisationStaffManager($actorId, $organisationId);
+            return (object) ['organisation_id' => $organisationId, 'actor_id' => $actorId, 'authority_type' => $authorityType];
+        }
         $permission = $action === 'grant' ? EventPermissions::ASSIGNMENT_GRANT : EventPermissions::ASSIGNMENT_REVOKE;
         abort_unless($this->identity->hasPermission($actorId, $permission), 403, 'Assignment administration permission is required.');
-        $this->membership->assertActiveMembership($actorId, $organisationId);
+        $this->membership->assertActiveStaffAffiliation($actorId, $organisationId);
         $record = $this->db()->table('community_services.event_assignment_administrators')
             ->where('organisation_id', $organisationId)->where('actor_id', $actorId)
             ->where('authority_type', $authorityType)->whereNull('revoked_at')->lockForUpdate()->first();
         abort_unless($record !== null, 403, 'An active organisation-scoped assignment-administrator designation is required.');
 
         return $record;
+    }
+
+    private function requireOrganisationStaffManager(string $actorId, string $organisationId): void
+    {
+        abort_unless($this->identity->hasPermission($actorId, EventOrganisationPermissions::STAFF_MANAGE), 403,
+            'Organisation staff management permission is required to assign Events team roles.');
+        $activeAdmin = DB::connection('identity')->table('identity.users as user')
+            ->join('identity.admin_users as account', 'account.identity_user_id', '=', 'user.id')
+            ->where('user.id', $actorId)->where('user.actor_type', 'ADMIN')
+            ->where('user.status', 'active')->where('account.status', 'active')->exists();
+        abort_unless($activeAdmin, 403, 'An active Admin account is required to manage Events team roles.');
+        $this->membership->assertActiveStaffAffiliation($actorId, $organisationId);
+        $activeOrganisation = $this->db()->table('community_services.event_organisations')
+            ->where('id', $organisationId)->where('status', 'active')->exists();
+        abort_unless($activeOrganisation, 409, 'Events team roles can only be managed for an approved, active organisation.');
     }
 
     private function authorityType(string $permission): string

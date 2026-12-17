@@ -12,7 +12,7 @@ interface AdminShellProps {
 export function AdminShell({ children }: AdminShellProps) {
     const pathname = usePathname();
     const router = useRouter();
-    const { phase } = useAuth();
+    const { phase, permissionsStatus, permissionError, retryPermissions } = useAuth();
     const [collapsed, setCollapsed] = useState(false);
     const [drawerOpen, setDrawerOpen] = useState(false);
     // Track whether the session was ever authenticated in this shell instance.
@@ -65,6 +65,15 @@ export function AdminShell({ children }: AdminShellProps) {
         document.addEventListener('keydown', handleKeyDown);
         return () => document.removeEventListener('keydown', handleKeyDown);
     }, [drawerOpen]);
+    if (phase === 'authenticated' && permissionsStatus === 'loading') {
+        return <div role="status" aria-live="polite" className="flex min-h-screen items-center justify-center text-sm text-text-secondary">Checking administrator permissions…</div>;
+    }
+    if (phase === 'authenticated' && permissionsStatus === 'error') {
+        return <div className="flex min-h-screen flex-col items-center justify-center gap-3 p-6 text-center">
+          <p role="alert" className="text-sm text-error">{permissionError ?? 'Could not load your permissions.'}</p>
+          <button type="button" onClick={retryPermissions} className="rounded-md border border-border px-4 py-2 text-sm font-medium">Retry permissions</button>
+        </div>;
+    }
     return (<div className="flex h-screen overflow-hidden bg-ok-background">
       {/* Desktop sidebar */}
       <div className="hidden lg:flex shrink-0">

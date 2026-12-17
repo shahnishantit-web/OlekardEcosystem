@@ -41,6 +41,19 @@ test('AC-1: valid registration returns 201 and relationship is created', functio
     expect($relationship)->not->toBeNull();
     expect($relationship->mobile_number)->toBe($phone);
     expect($relationship->first_name)->toBe('John');
+    expect(DB::connection('identity')->table('identity.customer_users')
+        ->where('identity_user_id', $customerId)->value('provisioning_source'))->toBe('agent_assisted');
+    expect(DB::connection('identity')->table('identity.customer_users')
+        ->where('identity_user_id', $customerId)->value('provisioned_by_identity_user_id'))->toBe($admin->id);
+    expect(DB::connection('identity')->table('identity.admin_users')
+        ->where('identity_user_id', $customerId)->exists())->toBeFalse();
+    expect(DB::connection('identity')->table('identity.customer_users')
+        ->where('identity_user_id', $customerId)->value('status'))->toBe('pending_kyc');
+
+    app(\App\Modules\Agent\Infrastructure\Listeners\ActivateAgentCustomerAfterKycApprovalListener::class)
+        ->handle('kyc.case.approved', ['user_id' => $customerId]);
+    expect(DB::connection('identity')->table('identity.customer_users')
+        ->where('identity_user_id', $customerId)->value('status'))->toBe('active');
 });
 
 test('AC-2: duplicate phone returns 422 PHONE_ALREADY_REGISTERED', function () {

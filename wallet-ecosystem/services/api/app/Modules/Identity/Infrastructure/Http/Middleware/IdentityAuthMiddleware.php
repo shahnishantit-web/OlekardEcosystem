@@ -56,11 +56,43 @@ final class IdentityAuthMiddleware
             return $this->unauthorized($request, 'Session has been revoked or expired.');
         }
 
+        $actorType = strtoupper((string) ($claims['actor_type'] ?? ''));
+        if ((string) $session->user_id !== (string) $claims['sub']
+            || $actorType === ''
+            || $actorType !== strtoupper((string) $session->actor_type)) {
+            return $this->unauthorized($request, 'Session context does not match the access token.');
+        }
+
+        $identity = DB::connection('identity')->table('identity.users')
+            ->where('id', $claims['sub'])->first(['status']);
+        if ($identity === null || $identity->status !== 'active') {
+            return $this->unauthorized($request, 'Identity is disabled or unavailable.');
+        }
+
+        $profileIsActive = match ($actorType) {
+            'CUSTOMER' => DB::connection('identity')->table('identity.customer_users')
+                ->where('identity_user_id', $claims['sub'])->where('status', 'active')->exists(),
+            'AGENT' => DB::connection('platform')->table('agent.agents')
+                ->where('user_id', $claims['sub'])->where('status', 'active')->exists(),
+            'ADMIN' => DB::connection('identity')->table('identity.admin_users')
+                ->where('identity_user_id', $claims['sub'])->where('status', 'active')->exists(),
+            default => false,
+        };
+        if (! $profileIsActive) {
+            return response()->json([
+                'success' => false, 'data' => null,
+                'error' => ['code' => 'ACCOUNT_CONTEXT_INACTIVE', 'message' => 'The selected account profile is unavailable.'],
+                'correlation_id' => $request->header('X-Correlation-ID'), 'meta' => null,
+            ], 403, ['Cache-Control' => 'no-store']);
+        }
+
         $request->attributes->set('identity.user_id', $claims['sub']);
         $request->attributes->set('identity.session_id', $claims['session_id']);
-        $request->attributes->set('identity.actor_type', $claims['actor_type'] ?? 'customer');
+        $request->attributes->set('identity.actor_type', $actorType);
+        $request->attributes->set('identity.session_actor_type', $session->actor_type);
         $request->attributes->set('identity.device_id', $claims['device_id'] ?? '');
-        $request->attributes->set('identity.permissions', (array) ($claims['permissions'] ?? []));
+        // Permission claims remain available in the signed token for client UI hints only.
+        // API authorization always resolves current assignments through IdentityModuleContract.
 
         // Agent-created accounts use a temporary PIN. Until it is replaced,
         // the bearer token may only change the PIN or end the session.

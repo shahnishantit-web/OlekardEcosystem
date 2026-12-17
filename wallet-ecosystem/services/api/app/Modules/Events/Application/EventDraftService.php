@@ -5,10 +5,11 @@ declare(strict_types=1);
 namespace App\Modules\Events\Application;
 
 use App\Modules\Events\Domain\Contracts\EventDraftAuthorizer;
+use App\Modules\Events\Domain\Contracts\EventOrganisationMembershipAuthority;
 use App\Modules\Events\Domain\Permissions\EventPermissions;
+use App\Modules\Events\Domain\Permissions\EventOrganisationPermissions;
 use App\Modules\Events\Domain\ValueObjects\EventVenueCountryCode;
 use App\Modules\Identity\Domain\Contracts\IdentityModuleContract;
-use App\Modules\Identity\Domain\Contracts\OrganisationMembershipAuthority;
 use App\Modules\Platform\Domain\Contracts\AuditServiceInterface;
 use App\Modules\Platform\Domain\ValueObjects\AuditEventData;
 use DateTimeImmutable;
@@ -24,7 +25,7 @@ use Ramsey\Uuid\Uuid;
 final class EventDraftService
 {
     public function __construct(
-        private readonly OrganisationMembershipAuthority $membership,
+        private readonly EventOrganisationMembershipAuthority $membership,
         private readonly EventDraftAuthorizer $authorizer,
         private readonly IdentityModuleContract $identity,
     ) {}
@@ -37,30 +38,53 @@ final class EventDraftService
     /** @return list<array{id: string, display_name: string, registry_reference: string, status: string}> */
     public function authoringOrganisations(string $actorId): array
     {
-        if (! $this->identity->hasPermission($actorId, EventPermissions::CREATE)) {
+        $canCreate = $this->identity->hasPermission($actorId, EventPermissions::CREATE);
+        $canRead = $this->identity->hasPermission($actorId, EventPermissions::READ);
+        $canManageOrganisationStaff = $this->identity->hasPermission($actorId, EventOrganisationPermissions::STAFF_MANAGE);
+        if (! $canCreate && ! $canRead && ! $canManageOrganisationStaff) {
             return [];
         }
 
-        $organisationIds = $this->db()->table('community_services.event_authority_assignments')
-            ->where('scope_type', 'organisation')
-            ->whereColumn('scope_id', 'organisation_id')
-            ->where('actor_id', $actorId)
-            ->where('permission_slug', EventPermissions::CREATE)
-            ->whereNull('revoked_at')
-            ->distinct()
-            ->pluck('organisation_id')
-            ->map(static fn ($id): string => (string) $id)
-            ->all();
+        $organisationIds = [];
+        if ($canCreate) {
+            $organisationIds = $this->db()->table('community_services.event_authority_assignments')
+                ->where('scope_type', 'organisation')->whereColumn('scope_id', 'organisation_id')
+                ->where('actor_id', $actorId)->where('permission_slug', EventPermissions::CREATE)
+                ->whereNull('revoked_at')->distinct()->pluck('organisation_id')
+                ->map(static fn ($id): string => (string) $id)->all();
+        }
+        if ($canManageOrganisationStaff) {
+            $managedIds = $this->db()->table('community_services.event_organisation_staff_affiliations')
+                ->where('user_id', $actorId)->where('status', 'active')->distinct()->pluck('organisation_id')
+                ->map(static fn ($id): string => (string) $id)->all();
+            $organisationIds = array_values(array_unique(array_merge($organisationIds, $managedIds)));
+        }
+        if ($canRead) {
+            $organisationReadIds = $this->db()->table('community_services.event_authority_assignments')
+                ->where('scope_type', 'organisation')->whereColumn('scope_id', 'organisation_id')
+                ->where('actor_id', $actorId)->where('permission_slug', EventPermissions::READ)
+                ->whereNull('revoked_at')->distinct()->pluck('organisation_id')
+                ->map(static fn ($id): string => (string) $id)->all();
+            $eventReadIds = $this->db()->table('community_services.event_authority_assignments as authority')
+                ->join('community_services.event_drafts as event', function ($join): void {
+                    $join->on('event.id', '=', 'authority.event_id')
+                        ->on('event.organisation_id', '=', 'authority.organisation_id');
+                })
+                ->where('authority.scope_type', 'event')->where('authority.actor_id', $actorId)
+                ->where('authority.permission_slug', EventPermissions::READ)->whereNull('authority.revoked_at')
+                ->distinct()->pluck('event.organisation_id')
+                ->map(static fn ($id): string => (string) $id)->all();
+            $organisationIds = array_values(array_unique(array_merge($organisationIds, $organisationReadIds, $eventReadIds)));
+        }
 
         if ($organisationIds === []) {
             return [];
         }
 
-        return DB::connection('identity')->table('identity.organisations as organisation')
-            ->join('identity.organisation_memberships as membership', function ($join) use ($actorId): void {
-                $join->on('membership.organisation_id', '=', 'organisation.id')
-                    ->where('membership.user_id', '=', $actorId)
-                    ->where('membership.status', '=', 'active');
+        return $this->db()->table('community_services.event_organisations as organisation')
+            ->join('community_services.event_organisation_staff_affiliations as affiliation', function ($join) use ($actorId): void {
+                $join->on('affiliation.organisation_id', '=', 'organisation.id')
+                    ->where('affiliation.user_id', '=', $actorId)->where('affiliation.status', '=', 'active');
             })
             ->whereIn('organisation.id', $organisationIds)
             ->where('organisation.status', 'active')
@@ -73,7 +97,7 @@ final class EventDraftService
     /** @param array<string, mixed> $input @return array<string, mixed> */
     public function create(string $organisationId, string $actorId, array $input): array
     {
-        $this->membership->assertActiveMembership($actorId, $organisationId);
+        $this->membership->assertActiveStaffAffiliation($actorId, $organisationId);
         $this->authorizer->assertCanCreate($actorId, $organisationId);
         $data = $this->validateDraft($input);
         $start = $this->parseEventInstant($data['starts_at'], (string) $data['timezone'], 'starts_at');
@@ -102,19 +126,29 @@ final class EventDraftService
             $draft = $this->db()->table('community_services.event_drafts')->where('id', $eventId)->lockForUpdate()->first();
             abort_if($draft === null, 404);
             abort_unless(($draft->lifecycle_state ?? 'active') === 'active', 409, 'A cancelled event cannot be edited.');
-            $this->membership->assertActiveMembership($actorId, (string) $draft->organisation_id);
+            $revision = $this->db()->table('community_services.event_draft_revisions')->where('event_id', $eventId)->lockForUpdate()->first();
+            abort_if($revision === null && in_array((string) $draft->workflow_state, ['pending_review', 'pending_approval', 'approved'], true), 409,
+                'A submitted or approved version is locked. Return it for changes before creating another version.');
+            abort_if($revision !== null && in_array((string) $revision->workflow_state, ['pending_review', 'pending_approval', 'approved'], true), 409,
+                'A submitted or approved version is locked. Return it for changes before creating another version.');
+            $this->membership->assertActiveStaffAffiliation($actorId, (string) $draft->organisation_id);
             $this->authorizer->assertCanUpdate($actorId, (string) $draft->organisation_id, $eventId);
-            if ((int) $draft->version !== $expectedVersion) {
+            $currentVersion = $revision === null ? (int) $draft->version : (int) $revision->version;
+            if ($currentVersion !== $expectedVersion) {
                 abort(409, 'Event draft has changed; reload before editing.');
             }
             $contributors = $this->db()->table('community_services.event_draft_version_contributors')
-                ->where('event_id', $eventId)->where('version', $expectedVersion)->pluck('actor_id')->map(static fn ($id): string => (string) $id)->all();
+                ->where('event_id', $eventId)->where('version', $currentVersion)->pluck('actor_id')->map(static fn ($id): string => (string) $id)->all();
             $contributors[] = (string) $draft->created_by;
             $contributors[] = $actorId;
             $data = $this->validateDraft($input);
-            $countryChanged = ($data['venue_country_code'] ?? null) !== $draft->venue_country_code;
-            $formatChanged = $data['event_format'] !== $draft->event_format;
-            $dayRows = $this->db()->table('community_services.event_days')->where('event_id', $eventId)->orderBy('local_date')->pluck('local_date')->map(static fn ($date): string => (string) $date)->all();
+            $priorContent = $revision === null ? (array) $draft : (array) json_decode((string) $revision->content, true, 512, JSON_THROW_ON_ERROR);
+            $current = (object) array_merge((array) $draft, $priorContent);
+            $countryChanged = ($data['venue_country_code'] ?? null) !== $current->venue_country_code;
+            $formatChanged = $data['event_format'] !== $current->event_format;
+            $dayRows = $revision === null
+                ? $this->db()->table('community_services.event_days')->where('event_id', $eventId)->orderBy('local_date')->pluck('local_date')->map(static fn ($date): string => (string) $date)->all()
+                : collect(json_decode((string) $revision->scheduled_days, true, 512, JSON_THROW_ON_ERROR))->pluck('local_date')->all();
             $hasIssuedTickets = $this->db()->table('community_services.event_tickets')->where('event_id', $eventId)->exists();
             $hasRegistrations = $this->db()->table('community_services.event_free_registrations')
                 ->where('event_id', $eventId)->where('status', 'registered')->exists();
@@ -125,10 +159,62 @@ final class EventDraftService
             if ($hasIssuedEntitlements && (($data['ticketing_mode'] ?? 'single_day') !== ($draft->ticketing_mode ?? 'single_day') || $data['scheduled_days'] !== $dayRows)) {
                 abort(409, 'Ticketing mode and scheduled days cannot change after a registration, ticket, order, or active hold exists. Existing entitlements remain valid; use the approved event change policy.');
             }
-            if ($draft->currency_locked_at !== null && ($countryChanged || $formatChanged)) {
+            if ($current->currency_locked_at !== null && ($countryChanged || $formatChanged)) {
                 abort(409, 'Event location scope cannot change after the first inventory hold or durable order.');
             }
-            $version = $expectedVersion + 1;
+            $version = $currentVersion + 1;
+            if ($draft->published_version !== null) {
+                $content = array_merge((array) $draft, $this->fields($data, preserveCurrency: true), ['version' => $version]);
+                if (($content['expires_at'] ?? null) instanceof \DateTimeInterface) {
+                    $content['expires_at'] = $content['expires_at']->format('Y-m-d H:i:sP');
+                }
+                $priorCategories = $revision === null
+                    ? $this->db()->table('community_services.event_draft_categories')->where('event_id', $eventId)->get()->keyBy('name')
+                    : collect(json_decode((string) $revision->categories, true, 512, JSON_THROW_ON_ERROR))->keyBy('name');
+                $categories = [];
+                foreach ($data['categories'] as $category) {
+                    $prior = $priorCategories->get($category['name']);
+                    $live = $this->db()->table('community_services.event_draft_categories')->where('event_id', $eventId)->where('name', $category['name'])->first();
+                    $activeHolds = $live === null ? 0 : (int) $this->db()->table('community_services.event_inventory_holds')
+                        ->where('event_id', $eventId)->where('category_id', $live->id)->where('status', 'held')->where('expires_at', '>', now())->sum('quantity');
+                    if ($live !== null && (int) $category['capacity'] < (int) $live->issued_quantity + $activeHolds) {
+                        throw ValidationException::withMessages(['categories' => 'Category capacity cannot be lower than issued tickets plus active holds.']);
+                    }
+                    $categories[] = [
+                        'id' => (string) ($prior?->id ?? $live?->id ?? Uuid::uuid7()), 'name' => $category['name'],
+                        'capacity' => (int) $category['capacity'], 'price_minor' => (int) $category['price_minor'],
+                        'allocation_type' => $category['allocation_type'] ?? 'paid',
+                        'complimentary_quota' => $category['complimentary_quota'] ?? null,
+                        'max_per_person' => $category['max_per_person'] ?? null,
+                    ];
+                }
+                foreach ($priorCategories as $prior) {
+                    $live = $this->db()->table('community_services.event_draft_categories')->where('event_id', $eventId)->where('id', $prior->id)->first();
+                    if ($live !== null && ! in_array($live->name, array_column($categories, 'name'), true)) {
+                        $activeHold = $this->db()->table('community_services.event_inventory_holds')->where('category_id', $live->id)->where('status', 'held')->where('expires_at', '>', now())->exists();
+                        abort_if((int) $live->issued_quantity > 0 || $activeHold, 409, 'A ticket category with commitments cannot be removed.');
+                    }
+                }
+                $dayIds = $revision === null
+                    ? $this->db()->table('community_services.event_days')->where('event_id', $eventId)->get()->keyBy('local_date')
+                    : collect(json_decode((string) $revision->scheduled_days, true, 512, JSON_THROW_ON_ERROR))->keyBy('local_date');
+                $scheduledDays = array_map(static fn (string $date): array => [
+                    'id' => (string) ($dayIds->get($date)?->id ?? Uuid::uuid7()), 'local_date' => $date,
+                    'capacity' => (int) $data['capacity'],
+                ], $data['scheduled_days']);
+                $this->db()->table('community_services.event_draft_revisions')->updateOrInsert(['event_id' => $eventId], [
+                    'id' => (string) ($revision->id ?? Uuid::uuid7()), 'version' => $version,
+                    'content' => json_encode($content, JSON_THROW_ON_ERROR), 'categories' => json_encode($categories, JSON_THROW_ON_ERROR),
+                    'scheduled_days' => json_encode($scheduledDays, JSON_THROW_ON_ERROR), 'workflow_state' => 'change_pending',
+                    'approval_workflow' => 'standard', 'submitted_version' => null, 'event_reviewer_id' => null,
+                    'reviewed_version' => null, 'approver_id' => null, 'approved_version' => null,
+                    'price_approver_id' => null, 'price_approved_version' => null, 'rejection_reason' => null,
+                    'created_at' => $revision?->created_at ?? now(), 'updated_at' => now(),
+                ]);
+                $this->recordVersionContributors($eventId, $version, $contributors);
+                $this->audit($eventId, $actorId, 'updated', $version);
+                return;
+            }
             $workflowState = $draft->published_version === null ? 'draft' : 'change_pending';
             $this->db()->table('community_services.event_drafts')->where('id', $eventId)->update(
                 $this->fields($data, preserveCurrency: true) + [
@@ -160,8 +246,8 @@ final class EventDraftService
     {
         $draft = $this->db()->table('community_services.event_drafts')->where('id', $eventId)->first();
         abort_if($draft === null, 404);
-        $this->membership->assertActiveMembership($actorId, (string) $draft->organisation_id);
         $this->authorizer->assertCanRead($actorId, (string) $draft->organisation_id, $eventId);
+        $this->membership->assertActiveStaffAffiliation($actorId, (string) $draft->organisation_id);
 
         return $this->present($eventId);
     }
@@ -169,7 +255,7 @@ final class EventDraftService
     /** @return list<array<string, mixed>> */
     public function listForOrganisation(string $organisationId, string $actorId, ?string $search = null): array
     {
-        $this->membership->assertActiveMembership($actorId, $organisationId);
+        $this->membership->assertActiveStaffAffiliation($actorId, $organisationId);
         $this->authorizer->assertCanList($actorId, $organisationId);
         $this->reportUnverifiedCreators($organisationId);
 
@@ -178,7 +264,7 @@ final class EventDraftService
         if ($this->isCreatorScopedActor($actorId)) {
             $query->where('event.created_by', $actorId);
         } else {
-            $query->where(static function ($scope) use ($actorId): void {
+            $query->where(static function ($scope) use ($actorId, $organisationId): void {
                 $scope->where('event.created_by', $actorId)
                     ->orWhereExists(static function ($assignment) use ($actorId): void {
                         $assignment->selectRaw('1')->from('community_services.event_authority_assignments as authority')
@@ -186,6 +272,12 @@ final class EventDraftService
                             ->whereColumn('authority.organisation_id', 'event.organisation_id')
                             ->where('authority.scope_type', 'event')->where('authority.actor_id', $actorId)
                             ->where('authority.permission_slug', EventPermissions::READ)
+                            ->whereNull('authority.revoked_at');
+                    })->orWhereExists(static function ($assignment) use ($actorId, $organisationId): void {
+                        $assignment->selectRaw('1')->from('community_services.event_authority_assignments as authority')
+                            ->whereColumn('authority.organisation_id', 'event.organisation_id')
+                            ->where('authority.scope_type', 'organisation')->where('authority.scope_id', $organisationId)
+                            ->where('authority.actor_id', $actorId)->where('authority.permission_slug', EventPermissions::READ)
                             ->whereNull('authority.revoked_at');
                     });
             });
@@ -240,27 +332,49 @@ final class EventDraftService
         $draft = $this->db()->table('community_services.event_drafts')->where('id', $eventId)->first();
         abort_if($draft === null, 404);
         $result = (array) $draft;
-        $result['sponsors'] = json_decode((string) $draft->sponsors, true, 512, JSON_THROW_ON_ERROR);
-        $result['gallery_image_urls'] = $draft->gallery_image_urls === null
-            ? []
-            : json_decode((string) $draft->gallery_image_urls, true, 512, JSON_THROW_ON_ERROR);
-        $result['status'] = $draft->workflow_state ?? 'draft';
+        $revision = $this->db()->table('community_services.event_draft_revisions')->where('event_id', $eventId)->first();
+        if ($revision !== null) {
+            $result = array_merge($result, (array) json_decode((string) $revision->content, true, 512, JSON_THROW_ON_ERROR));
+            $result['workflow_state'] = $revision->workflow_state;
+            $result['approval_workflow'] = $revision->approval_workflow;
+            $result['submitted_version'] = $revision->submitted_version;
+            $result['event_reviewer_id'] = $revision->event_reviewer_id;
+            $result['reviewed_version'] = $revision->reviewed_version;
+            $result['approver_id'] = $revision->approver_id;
+            $result['approved_version'] = $revision->approved_version;
+            $result['price_approver_id'] = $revision->price_approver_id;
+            $result['price_approved_version'] = $revision->price_approved_version;
+            $result['rejection_reason'] = $revision->rejection_reason;
+            $result['status'] = $revision->workflow_state;
+            $result['revision_pending'] = true;
+            $categories = json_decode((string) $revision->categories, true, 512, JSON_THROW_ON_ERROR);
+            $days = json_decode((string) $revision->scheduled_days, true, 512, JSON_THROW_ON_ERROR);
+        } else {
+            $result['status'] = $draft->workflow_state ?? 'draft';
+            $result['sales_state'] = $draft->sales_state ?? 'not_published';
+            $categories = $this->db()->table('community_services.event_draft_categories')
+                ->where('event_id', $eventId)->orderBy('name')->get([
+                    'id', 'name', 'capacity', 'price_minor', 'allocation_type', 'complimentary_quota', 'max_per_person',
+                ])->map(static fn (object $category): array => (array) $category)->all();
+            $days = $this->db()->table('community_services.event_days')->where('event_id', $eventId)
+                ->orderBy('local_date')->get(['id', 'local_date', 'capacity'])->map(static fn ($day): array => [
+                    'id' => (string) $day->id, 'local_date' => (string) $day->local_date,
+                    'capacity' => $day->capacity === null ? null : (int) $day->capacity,
+                ])->all();
+        }
+        $result['sponsors'] = is_string($result['sponsors'] ?? null) ? json_decode($result['sponsors'], true, 512, JSON_THROW_ON_ERROR) : ($result['sponsors'] ?? []);
+        $result['gallery_image_urls'] = is_string($result['gallery_image_urls'] ?? null)
+            ? json_decode($result['gallery_image_urls'], true, 512, JSON_THROW_ON_ERROR) : ($result['gallery_image_urls'] ?? []);
         $result['sales_state'] = $draft->sales_state ?? 'not_published';
         $result['published_snapshot'] = $draft->published_snapshot === null
             ? null
             : json_decode((string) $draft->published_snapshot, true, 512, JSON_THROW_ON_ERROR);
-        $result['categories'] = $this->db()->table('community_services.event_draft_categories')
-            ->where('event_id', $eventId)->orderBy('name')->get([
-                'id', 'name', 'capacity', 'price_minor', 'allocation_type', 'complimentary_quota',
-                'max_per_person',
-            ])->toArray();
-        $result['scheduled_days'] = $this->db()->table('community_services.event_days')->where('event_id', $eventId)
-            ->orderBy('local_date')->get(['id', 'local_date', 'capacity'])->map(static fn ($day): array => [
-                'id' => (string) $day->id, 'local_date' => (string) $day->local_date,
-                'capacity' => $day->capacity === null ? null : (int) $day->capacity,
-            ])->all();
-        $result['expiry_on'] = $draft->expires_at === null ? null : (new DateTimeImmutable((string) $draft->expires_at))
-            ->setTimezone(new DateTimeZone((string) $draft->timezone))->modify('-1 day')->format('Y-m-d');
+        // Preserve the existing in-process DTO shape (stdClass rows) while
+        // JSON responses remain the same object array used by both apps.
+        $result['categories'] = array_map(static fn (array $category): object => (object) $category, $categories);
+        $result['scheduled_days'] = $days;
+        $result['expiry_on'] = ($result['expires_at'] ?? null) === null ? null : (new DateTimeImmutable((string) $result['expires_at']))
+            ->setTimezone(new DateTimeZone((string) $result['timezone']))->modify('-1 day')->format('Y-m-d');
 
         return $result;
     }

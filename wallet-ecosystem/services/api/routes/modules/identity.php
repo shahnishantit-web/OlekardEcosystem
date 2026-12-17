@@ -50,7 +50,10 @@ Route::prefix('v1')->group(static function (): void {
             // Queue stage authorization is enforced by membershipQueue: reviewers and
             // requesters need not also hold the general registry read permission.
             Route::get('memberships', [$controller, 'indexMemberships']);
+            Route::get('staff-affiliations', [$controller, 'indexStaffAffiliations']);
+            Route::get('staff-candidates', [$controller, 'staffCandidates'])->middleware('identity.require-permission:organisation.registry.request');
             Route::get('membership-rule-reviews', [$controller, 'membershipRuleReviews'])->middleware('identity.require-permission:organisation.registry.read');
+            Route::post('membership-rule-reviews/{id}/resolve', [$controller, 'resolveMembershipRuleReview'])->middleware(['identity.require-permission:organisation.registry.review', 'idempotency:require-identity']);
             Route::get('{id}', [$controller, 'show'])->middleware('identity.require-permission:organisation.registry.read');
             Route::post('/', [$controller, 'requestOrganisation'])->middleware('identity.require-permission:organisation.registry.request');
             Route::put('{id}', [$controller, 'updateOrganisation'])->middleware('identity.require-permission:organisation.registry.request');
@@ -59,11 +62,15 @@ Route::prefix('v1')->group(static function (): void {
             Route::post('{id}/approve', [$controller, 'approveOrganisation'])->middleware('identity.require-permission:organisation.registry.approve');
             Route::post('{id}/suspend', [$controller, 'suspendOrganisation'])->middleware('identity.require-permission:organisation.registry.revoke');
             Route::post('{id}/memberships', [$controller, 'requestMembership'])->middleware('identity.require-permission:organisation.registry.request');
+            Route::post('{id}/staff-affiliations', [$controller, 'requestStaffAffiliation'])->middleware('identity.require-permission:organisation.registry.request');
             Route::get('{id}/membership-rule', [$controller, 'showMembershipRule'])->middleware('identity.require-permission:organisation.registry.read');
             Route::post('{id}/membership-rule/preview', [$controller, 'previewMembershipRule'])->middleware('identity.require-permission:organisation.registry.request');
             Route::put('{id}/membership-rule', [$controller, 'configureMembershipRule'])->middleware('identity.require-permission:organisation.registry.request');
+            Route::post('{id}/membership-rule/deactivate', [$controller, 'deactivateMembershipRule'])->middleware(['identity.require-permission:organisation.registry.request', 'idempotency:require-identity']);
             Route::post('memberships/{id}/review', [$controller, 'reviewMembership'])->middleware('identity.require-permission:organisation.registry.review');
             Route::post('memberships/{id}/revoke', [$controller, 'revokeMembership'])->middleware('identity.require-permission:organisation.registry.revoke');
+            Route::post('staff-affiliations/{id}/review', [$controller, 'reviewStaffAffiliation'])->middleware('identity.require-permission:organisation.registry.review');
+            Route::post('staff-affiliations/{id}/revoke', [$controller, 'revokeStaffAffiliation'])->middleware('identity.require-permission:organisation.registry.revoke');
         });
 
     // -------------------------------------------------------------------------
@@ -127,6 +134,7 @@ Route::prefix('v1')->group(static function (): void {
 
     // Session management — requires valid Bearer JWT
     Route::middleware(['throttle:identity-auth', 'identity.auth'])->group(static function (): void {
+        Route::get('auth/permissions', [\App\Modules\Identity\Infrastructure\Http\Controllers\SessionController::class, 'permissions']);
         Route::get('auth/sessions',              [\App\Modules\Identity\Infrastructure\Http\Controllers\SessionController::class, 'index']);
         Route::post('auth/logout',               [\App\Modules\Identity\Infrastructure\Http\Controllers\SessionController::class, 'logout']);
         Route::delete('auth/sessions',           [\App\Modules\Identity\Infrastructure\Http\Controllers\SessionController::class, 'logoutAll']);
@@ -165,6 +173,8 @@ Route::prefix('v1')->group(static function (): void {
         'identity.auth',
         'identity.require-actor-type:admin',
     ])->prefix('admin')->group(static function (): void {
+
+        Route::get('auth/context', [\App\Modules\Identity\Infrastructure\Http\Controllers\SessionController::class, 'adminContext']);
 
         // Session management
         Route::middleware('identity.require-permission:session.admin.revoke')
@@ -206,8 +216,21 @@ Route::prefix('v1')->group(static function (): void {
             ->get('users', [\App\Modules\Identity\Infrastructure\Http\Controllers\AdminUserController::class, 'index']);
         Route::middleware('identity.require-permission:admin.user.read')
             ->get('users/{id}', [\App\Modules\Identity\Infrastructure\Http\Controllers\AdminUserController::class, 'show']);
+        Route::middleware('identity.require-permission:admin.user.read')
+            ->get('users/{id}/account', [\App\Modules\Identity\Infrastructure\Http\Controllers\AdminUserController::class, 'accountDetails']);
         Route::middleware('identity.require-permission:admin.user.deactivate')
             ->patch('users/{id}/status', [\App\Modules\Identity\Infrastructure\Http\Controllers\AdminUserController::class, 'updateStatus']);
+        Route::middleware(['identity.require-permission:admin.user.create', 'idempotency:require-identity'])
+            ->post('users/{id}/account/verify', [\App\Modules\Identity\Infrastructure\Http\Controllers\AdminUserController::class, 'verifyLegacyAccount']);
+        Route::middleware(['identity.require-permission:admin.user.deactivate', 'idempotency:require-identity'])
+            ->patch('users/{id}/account-lifecycle', [\App\Modules\Identity\Infrastructure\Http\Controllers\AdminUserController::class, 'setAccountLifecycle']);
+
+        // Customer account-entity operations have their own resource path and
+        // cannot read or mutate Admin account records through this namespace.
+        Route::middleware('identity.require-permission:admin.user.read')
+            ->get('customers/{id}/account', [\App\Modules\Identity\Infrastructure\Http\Controllers\AdminUserController::class, 'customerAccountDetails']);
+        Route::middleware(['identity.require-permission:admin.user.deactivate', 'idempotency:require-identity'])
+            ->patch('customers/{id}/account-lifecycle', [\App\Modules\Identity\Infrastructure\Http\Controllers\AdminUserController::class, 'setCustomerAccountLifecycle']);
 
         // Role assignments on users (E04 — Phase 11)
         Route::middleware('identity.require-permission:admin.user.read')

@@ -17,6 +17,8 @@ export interface AuthenticatedTokenResponse {
   token_type: 'Bearer';
   expires_in: number;
   session_id: string;
+  admin?: { id: string; account_id: string; email: string; name: string };
+  permissions?: string[];
 }
 
 export type LoginApiResponse = MfaPendingResponse | AuthenticatedTokenResponse;

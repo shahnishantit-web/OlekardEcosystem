@@ -1,6 +1,5 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
-import 'package:wallet_customer/core/api/feature_read_cache.dart';
 
 class GeographicAddressFields extends StatefulWidget {
   const GeographicAddressFields(
@@ -33,22 +32,24 @@ class GeographicAddressFieldsState extends State<GeographicAddressFields> {
         : 'District';
   }
 
-  Map<String, dynamic>? get address =>
-      _country == null || _state == null || _district == null || _city == null
-          ? null
-          : {
-              'line_1': _line1.text.trim(),
-              'line_2': _line2.text.trim(),
-              'postal_code': _postal.text.trim(),
-              'country_id': _country,
-              'state_province_id': _state,
-              'district_id': _district,
-              'city_id': _city
-            };
+  Map<String, dynamic>? get address => _country == null ||
+          (_states.isNotEmpty && _state == null) ||
+          _district == null ||
+          _city == null
+      ? null
+      : {
+          'line_1': _line1.text.trim(),
+          'line_2': _line2.text.trim(),
+          'postal_code': _postal.text.trim(),
+          'country_id': _country,
+          'state_province_id': _state,
+          'district_id': _district,
+          'city_id': _city
+        };
   bool validate() =>
       _line1.text.trim().isNotEmpty &&
       _country != null &&
-      _state != null &&
+      (_states.isEmpty || _state != null) &&
       _district != null &&
       _city != null;
 
@@ -79,25 +80,36 @@ class GeographicAddressFieldsState extends State<GeographicAddressFields> {
   Future<void> _initialize() async {
     try {
       final initial = widget.initialAddress;
-      // Refresh the in-memory catalogue after admin imports or edits, then
-      // let the cache store the current API response for subsequent lookups.
-      FeatureReadCache.instance.invalidateTag('locations');
-      final items = await _load(null);
+      // Reuse the account-scoped feature cache. If a previous response was
+      // empty, the forced retry below lets newly imported locations appear.
+      var items = await _load(null);
+      // A cached empty response can outlive an Admin import. Retry an empty
+      // catalogue against the API before telling the customer locations are
+      // unavailable.
+      if (items.isEmpty) items = await _load(null, forceRefresh: true);
       var states = <Map<String, dynamic>>[];
       var districts = <Map<String, dynamic>>[];
       var cities = <Map<String, dynamic>>[];
       if (initial != null && initial['country_id'] != null) {
-        states = (await _load(initial['country_id'].toString()))
-            .where((item) => item['level'] == 'state_province')
-            .toList();
+        states =
+            (await _loadWithRefreshIfEmpty(initial['country_id'].toString()))
+                .where((item) => item['level'] == 'state_province')
+                .toList();
         if (initial['state_province_id'] != null)
-          districts = (await _load(initial['state_province_id'].toString()))
+          districts = (await _loadWithRefreshIfEmpty(
+                  initial['state_province_id'].toString()))
               .where((item) => item['level'] == 'district')
               .toList();
+        else if (states.isEmpty)
+          districts =
+              (await _loadWithRefreshIfEmpty(initial['country_id'].toString()))
+                  .where((item) => item['level'] == 'district')
+                  .toList();
         if (initial['district_id'] != null)
-          cities = (await _load(initial['district_id'].toString()))
-              .where((item) => item['level'] == 'city')
-              .toList();
+          cities =
+              (await _loadWithRefreshIfEmpty(initial['district_id'].toString()))
+                  .where((item) => item['level'] == 'city')
+                  .toList();
       }
       if (mounted) {
         setState(() {
@@ -126,11 +138,15 @@ class GeographicAddressFieldsState extends State<GeographicAddressFields> {
     }
   }
 
-  Future<List<Map<String, dynamic>>> _load(String? parent) async {
+  Future<List<Map<String, dynamic>>> _load(String? parent,
+      {bool forceRefresh = false}) async {
     final response = await widget.dio.get(
       '/v1/identity/locations',
       queryParameters:
           parent == null ? const {'level': 'country'} : {'parent_id': parent},
+      options: forceRefresh
+          ? Options(extra: const {'forceFeatureReadRefresh': true})
+          : null,
     );
     final rows = response.data is Map ? response.data['data'] : const [];
     final list = rows is List ? rows : const <dynamic>[];
@@ -138,6 +154,13 @@ class GeographicAddressFieldsState extends State<GeographicAddressFields> {
         .whereType<Map>()
         .map((item) => Map<String, dynamic>.from(item))
         .toList();
+  }
+
+  Future<List<Map<String, dynamic>>> _loadWithRefreshIfEmpty(
+      String? parent) async {
+    final rows = await _load(parent);
+    if (rows.isNotEmpty) return rows;
+    return _load(parent, forceRefresh: true);
   }
 
   Future<void> _select(String level, String? value) async {
@@ -161,12 +184,16 @@ class GeographicAddressFieldsState extends State<GeographicAddressFields> {
     });
     if (value == null || level == 'city') return;
     try {
-      final items = await _load(value);
+      final items = await _loadWithRefreshIfEmpty(value);
       if (!mounted) return;
       setState(() {
         if (level == 'country') {
           _states =
               items.where((item) => item['level'] == 'state_province').toList();
+          if (_states.isEmpty) {
+            _districts =
+                items.where((item) => item['level'] == 'district').toList();
+          }
         }
         if (level == 'state') {
           _districts =
@@ -206,12 +233,14 @@ class GeographicAddressFieldsState extends State<GeographicAddressFields> {
         _dropdown('Country', _countries, _country, (v) => _select('country', v),
             enabled: !_loading),
         const SizedBox(height: 12),
-        _dropdown('State', _states, _state, (v) => _select('state', v),
-            enabled: _country != null),
-        const SizedBox(height: 12),
+        if (_states.isNotEmpty) ...[
+          _dropdown('State', _states, _state, (v) => _select('state', v),
+              enabled: _country != null),
+          const SizedBox(height: 12),
+        ],
         _dropdown(_districtLabel, _districts, _district,
             (v) => _select('district', v),
-            enabled: _state != null),
+            enabled: _country != null && (_states.isEmpty || _state != null)),
         const SizedBox(height: 12),
         _dropdown('City / Town / Village / Locality', _cities, _city,
             (v) => _select('city', v),

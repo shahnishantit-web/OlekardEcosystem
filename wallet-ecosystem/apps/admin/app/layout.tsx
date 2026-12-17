@@ -23,6 +23,7 @@ export default function RootLayout({ children, }: {
     const cookieStore = cookies();
     const token = readTokenCookie(cookieStore);
     const sessionId = cookieStore.get('admin_sid')?.value;
+    const mfaEnrollmentRequired = cookieStore.get('admin_mfa_setup')?.value === 'required';
     let user: ActorDTO | undefined;
     const userRaw = cookieStore.get('admin_user')?.value;
     if (userRaw !== undefined && userRaw !== '') {
@@ -36,7 +37,7 @@ export default function RootLayout({ children, }: {
     }
     return (<html lang="en" data-theme="admin" suppressHydrationWarning>
       <body className="bg-bg-primary text-text-primary min-h-screen">
-        <Providers {...(token !== undefined && token !== '' ? { initialToken: token } : {})} {...(user ? { initialUser: user } : {})} {...(sessionId !== undefined && sessionId !== '' ? { initialSessionId: sessionId } : {})}>
+        <Providers {...(token !== undefined && token !== '' ? { initialToken: token } : {})} {...(user ? { initialUser: user } : {})} {...(sessionId !== undefined && sessionId !== '' ? { initialSessionId: sessionId } : {})} {...(mfaEnrollmentRequired ? { initialMfaEnrollmentRequired: true } : {})}>
           <PublicStatusBoundary>{children}</PublicStatusBoundary>
         </Providers>
       </body>

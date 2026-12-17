@@ -15,6 +15,7 @@ use App\Modules\Wallet\Infrastructure\Http\Resources\BalanceResource;
 use App\Modules\Wallet\Infrastructure\Http\Resources\PocketResource;
 use App\Modules\Wallet\Infrastructure\Repositories\EloquentCurrencyPocketRepository;
 use App\Modules\Wallet\Infrastructure\Repositories\EloquentWalletRepository;
+use App\Modules\Identity\Domain\Contracts\IdentityModuleContract;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
@@ -28,6 +29,7 @@ final class WalletPocketController extends Controller
         private readonly EloquentCurrencyPocketRepository $pocketRepository,
         private readonly EloquentWalletRepository         $walletRepository,
         private readonly MetricsCollectorInterface        $metrics,
+        private readonly IdentityModuleContract            $identity,
     ) {}
 
     public function index(Request $request, string $id): JsonResponse
@@ -87,11 +89,10 @@ final class WalletPocketController extends Controller
     {
         $correlationId = $request->header('X-Correlation-ID', (string) Str::uuid());
         $callerId      = $request->attributes->get('identity.user_id');
-        $hasReadAny    = (array) $request->attributes->get('identity.permissions', []);
 
         // IDOR check
         $wallet = $this->walletRepository->findById($id);
-        $canReadAny = in_array('wallet.read.any', $hasReadAny, true);
+        $canReadAny = $this->identity->hasPermission((string) $callerId, 'wallet.read.any');
 
         if ($wallet === null || (!$canReadAny && $wallet->owner_id !== $callerId)) {
             $this->metrics->increment('wallet.idor.blocked', ['endpoint' => 'balance']);

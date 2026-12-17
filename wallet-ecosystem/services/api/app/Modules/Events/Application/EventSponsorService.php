@@ -37,10 +37,10 @@ final class EventSponsorService
     {
         $this->guardPoc();
         $this->authorization->assertOrganisation($actorId, $organisationId, EventPermissions::UPDATE);
-        $users = DB::connection('identity')->table('identity.organisation_memberships as membership')
-            ->join('identity.users as user', 'user.id', '=', 'membership.user_id')
-            ->where('membership.organisation_id', $organisationId)->where('membership.status', 'active')
-            ->where('user.status', 'active')->orderBy('user.email')->get(['user.id', 'user.email', 'user.mobile_number']);
+        $userIds = $this->db()->table('community_services.event_organisation_staff_affiliations')
+            ->where('organisation_id', $organisationId)->where('status', 'active')->pluck('user_id')->all();
+        $users = DB::connection('identity')->table('identity.users')->whereIn('id', $userIds)->where('status', 'active')
+            ->orderBy('email')->get(['id', 'email', 'mobile_number']);
 
         return $users->map(static function (object $user): array {
             $email = $user->email === null ? null : (string) $user->email;
@@ -77,10 +77,7 @@ final class EventSponsorService
         $this->db()->transaction(function () use ($id, $organisationId, $actorId, $data): void {
             $this->authorization->lockOrganisationAssignment($actorId, $organisationId, EventPermissions::UPDATE);
             if (($data['report_actor_id'] ?? null) !== null) {
-                $memberIsActive = DB::connection('identity')->table('identity.organisation_memberships as membership')
-                    ->join('identity.users as user', 'user.id', '=', 'membership.user_id')
-                    ->where('membership.organisation_id', $organisationId)->where('membership.user_id', $data['report_actor_id'])
-                    ->where('membership.status', 'active')->where('user.status', 'active')->exists();
+                $memberIsActive = $this->isActiveStaffAffiliation($organisationId, (string) $data['report_actor_id']);
                 abort_unless($memberIsActive, 422, 'Sponsor report viewers must be active members of the event organisation.');
             }
             $this->db()->table('community_services.event_sponsors')->insert([
@@ -147,10 +144,7 @@ final class EventSponsorService
                 ->where('id', $sponsorId)->where('organisation_id', $organisationId)->lockForUpdate()->first();
             abort_if($sponsor === null, 404, 'Sponsor was not found.');
             if (array_key_exists('report_actor_id', $data) && $data['report_actor_id'] !== null) {
-                $memberIsActive = DB::connection('identity')->table('identity.organisation_memberships as membership')
-                    ->join('identity.users as user', 'user.id', '=', 'membership.user_id')
-                    ->where('membership.organisation_id', $organisationId)->where('membership.user_id', $data['report_actor_id'])
-                    ->where('membership.status', 'active')->where('user.status', 'active')->exists();
+                $memberIsActive = $this->isActiveStaffAffiliation($organisationId, (string) $data['report_actor_id']);
                 abort_unless($memberIsActive, 422, 'Sponsor report viewers must be active members of the event organisation.');
             }
             if (isset($data['name'])) {
@@ -187,10 +181,7 @@ final class EventSponsorService
         $event = $this->db()->table('community_services.event_drafts')->where('id', $eventId)
             ->where('workflow_state', 'published')->first();
         abort_if($event === null, 404, 'Published event was not found.');
-        abort_unless(DB::connection('identity')->table('identity.organisation_memberships as membership')
-            ->join('identity.users as user', 'user.id', '=', 'membership.user_id')
-            ->where('membership.organisation_id', $event->organisation_id)->where('membership.user_id', $actorId)
-            ->where('membership.status', 'active')->where('user.status', 'active')->exists(),
+        abort_unless($this->isActiveStaffAffiliation((string) $event->organisation_id, $actorId),
             403, 'An active membership in the event organisation is required for sponsor reporting.');
         abort_unless($this->db()->table('community_services.event_sponsors as s')
             ->join('community_services.event_sponsor_links as l', 'l.sponsor_id', '=', 's.id')
@@ -214,16 +205,17 @@ final class EventSponsorService
     {
         $this->guardPoc();
 
-        return $this->db()->table('community_services.event_sponsors as s')
+        $activeIdentity = DB::connection('identity')->table('identity.users')->where('id', $actorId)->where('status', 'active')->exists();
+        abort_unless($activeIdentity, 403, 'An active identity is required for sponsor reporting.');
+        $rows = $this->db()->table('community_services.event_sponsors as s')
             ->join('community_services.event_sponsor_links as l', 'l.sponsor_id', '=', 's.id')
             ->join('community_services.event_drafts as e', 'e.id', '=', 'l.event_id')
-            ->join('identity.organisation_memberships as m', function ($join): void {
+            ->join('community_services.event_organisation_staff_affiliations as m', function ($join): void {
                 $join->on('m.organisation_id', '=', 's.organisation_id')->on('m.user_id', '=', 's.report_actor_id');
             })
-            ->join('identity.users as u', 'u.id', '=', 'm.user_id')
-            ->join('identity.organisations as o', 'o.id', '=', 's.organisation_id')
+            ->join('community_services.event_organisations as o', 'o.id', '=', 's.organisation_id')
             ->where('s.report_actor_id', $actorId)->where('s.active', true)
-            ->where('m.status', 'active')->where('u.status', 'active')->where('e.workflow_state', 'published')
+            ->where('m.status', 'active')->where('e.workflow_state', 'published')
             ->select('e.id as event_id', 'e.title as event_title', 'e.starts_at as event_starts_at',
                 'o.display_name as organisation_name', 's.name as sponsor_name')
             ->orderBy('e.starts_at')->orderBy('e.title')->orderBy('s.name')->get();
@@ -241,6 +233,14 @@ final class EventSponsorService
         }
 
         return array_values($events);
+    }
+
+    private function isActiveStaffAffiliation(string $organisationId, string $actorId): bool
+    {
+        $affiliated = $this->db()->table('community_services.event_organisation_staff_affiliations')
+            ->where('organisation_id', $organisationId)->where('user_id', $actorId)->where('status', 'active')->exists();
+        $activeIdentity = DB::connection('identity')->table('identity.users')->where('id', $actorId)->where('status', 'active')->exists();
+        return $affiliated && $activeIdentity;
     }
 
     private function guardPoc(): void

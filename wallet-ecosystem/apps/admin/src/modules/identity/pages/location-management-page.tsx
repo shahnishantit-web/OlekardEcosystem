@@ -79,8 +79,6 @@ export function LocationManagementPage({ level }: PageProps) {
     if (!parent.active || !config.parents.includes(parent.level)) return false;
     return true;
   });
-  const selectedParent = parents.find(parent => parent.id === draft.parent_id);
-
   function startEdit(location: Location) {
     setEditing(location);
     setDraft({ parent_id:location.parent_id ?? '', code:location.code, iso_alpha3:location.iso_alpha3 ?? '', display_name:location.display_name, location_type:location.location_type ?? '' });

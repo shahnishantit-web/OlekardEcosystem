@@ -104,6 +104,9 @@ Route::prefix('v1/admin-app')->middleware(['identity.auth', AddCorrelationIdHead
     Route::get('/agent-applications', [AgentController::class, 'applicationIndex'])
         ->middleware('identity.require-permission:adminapp.agents.manage');
 
+    Route::get('/agent-approval-requests', [AgentController::class, 'approvalQueue'])
+        ->middleware(['identity.admin-account', 'identity.require-permission:adminapp.agents.approve']);
+
     Route::get('/agents/{agent_id}', [AgentController::class, 'show'])
         ->middleware('identity.require-permission:adminapp.agents.manage');
 
@@ -152,8 +155,8 @@ Route::prefix('v1/admin-app')->middleware(['identity.auth', AddCorrelationIdHead
 
     // --- Maker-Checker Approvals ---
     Route::post('/approvals/{approval_id}/approve', [ApprovalController::class, 'approve'])
-        ->middleware([RequireIdempotencyKey::class]);
+        ->middleware(['identity.admin-account', RequireIdempotencyKey::class]);
 
     Route::post('/approvals/{approval_id}/reject', [ApprovalController::class, 'reject'])
-        ->middleware([RequireIdempotencyKey::class]);
+        ->middleware(['identity.admin-account', RequireIdempotencyKey::class]);
 });

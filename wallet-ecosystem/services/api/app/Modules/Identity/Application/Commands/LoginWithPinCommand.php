@@ -15,5 +15,6 @@ final readonly class LoginWithPinCommand
         public string  $rawDeviceFingerprint,
         public string  $deviceName,
         public string  $platform,
+        public ?string $actorContext = null,
     ) {}
 }

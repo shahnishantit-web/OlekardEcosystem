@@ -316,7 +316,8 @@ final class FreeEventRegistrationService
                     'credential_encrypted' => $credential['encrypted'], 'status' => 'valid',
                     'issued_at' => $now, 'created_at' => $now, 'updated_at' => $now,
                 ]);
-                foreach ($mode === 'full_event' ? $selectedDayIds : [(string) $dayId] as $ticketDayId) {
+                $ticketDayIds = $mode === 'separate_days' ? [(string) $dayId] : $selectedDayIds;
+                foreach ($ticketDayIds as $ticketDayId) {
                     $db->table('community_services.event_ticket_days')->insert(['ticket_id' => $ticketId, 'event_id' => $eventId,
                         'event_day_id' => $ticketDayId, 'created_at' => $now]);
                 }

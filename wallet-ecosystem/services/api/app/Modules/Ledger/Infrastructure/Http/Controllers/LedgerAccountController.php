@@ -8,6 +8,7 @@ use App\Modules\Ledger\Application\Services\LedgerAccountService;
 use App\Modules\Ledger\Application\Services\LedgerBalanceService;
 use App\Modules\Ledger\Infrastructure\Http\Requests\RegisterAccountRequest;
 use App\Modules\Platform\Domain\Contracts\IdempotencyServiceInterface;
+use App\Modules\Identity\Domain\Contracts\IdentityModuleContract;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -19,6 +20,7 @@ final class LedgerAccountController
         private readonly LedgerBalanceService $balanceService,
         private readonly LedgerAccountService $accountService,
         private readonly IdempotencyServiceInterface $idempotencyService,
+        private readonly IdentityModuleContract $identity,
     ) {}
 
     public function balance(Request $request, string $reference): JsonResponse
@@ -42,10 +44,9 @@ final class LedgerAccountController
         }
 
         // IDOR check: unless actor has ledger.read.any, verify owner_reference matches actor
-        $actorPermissions = $request->attributes->get('identity.permissions', []);
         $actorId          = (string) $request->attributes->get('identity.user_id', '');
 
-        if (!in_array('ledger.read.any', $actorPermissions, true)) {
+        if (!$this->identity->hasPermission($actorId, 'ledger.read.any')) {
             if ($account->owner_reference !== null && $account->owner_reference !== $actorId) {
                 return $this->notFound($correlationId);
             }
@@ -84,10 +85,9 @@ final class LedgerAccountController
         }
 
         // IDOR check
-        $actorPermissions = $request->attributes->get('identity.permissions', []);
         $actorId          = (string) $request->attributes->get('identity.user_id', '');
 
-        if (!in_array('ledger.read.any', $actorPermissions, true)) {
+        if (!$this->identity->hasPermission($actorId, 'ledger.read.any')) {
             if ($account->owner_reference !== null && $account->owner_reference !== $actorId) {
                 return $this->notFound($correlationId);
             }

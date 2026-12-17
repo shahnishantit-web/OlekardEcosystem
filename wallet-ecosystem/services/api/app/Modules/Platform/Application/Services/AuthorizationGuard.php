@@ -23,7 +23,7 @@ final class AuthorizationGuard
      */
     public function require(ActorContract $actor, string $permission, string $correlationId): void
     {
-        $granted = $this->identity->hasPermission($actor->id(), $permission);
+        $granted = $this->identity->hasPermission($actor->id(), $permission, strtoupper($actor->type()));
 
         if (! $granted) {
             $this->audit->record(new AuditEventData(

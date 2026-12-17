@@ -29,7 +29,7 @@ Widget _buildShell({String initialLocation = '/dashboard'}) {
 }
 
 void main() {
-  group('AgentShell — 5-tab navigation', () {
+  group('AgentShell — service navigation', () {
     testWidgets('renders 5 NavigationDestination labels', (tester) async {
       await tester.pumpWidget(_buildShell());
       await tester.pumpAndSettle();
@@ -37,7 +37,7 @@ void main() {
       expect(find.text('Dashboard'), findsOneWidget);
       expect(find.text('Customers'), findsOneWidget);
       expect(find.text('Transactions'), findsOneWidget);
-      expect(find.text('Activity'), findsOneWidget);
+      expect(find.text('Funeral'), findsOneWidget);
       expect(find.text('Account'), findsOneWidget);
     });
 
@@ -54,14 +54,15 @@ void main() {
       expect(state.matchedLocation, startsWith('/customers'));
     });
 
-    testWidgets('Agent Blue indicatorColor is set in NavigationBar',
+    testWidgets('brand indicator color is configured in NavigationBar',
         (tester) async {
       await tester.pumpWidget(_buildShell());
       await tester.pumpAndSettle();
 
       final navBar = tester.widget<NavigationBar>(find.byType(NavigationBar));
-      // indicatorColor resolves to AppColors.primary (Agent Blue)
-      expect(AppColors.primary.toARGB32(), const Color(0xFF2563EB).toARGB32());
+      // The app uses its shared gold accent for selected navigation items.
+      expect(AppTheme.dark.navigationBarTheme.indicatorColor,
+          AppColors.surfaceVariant);
       expect(navBar.selectedIndex, equals(0)); // starts on dashboard
     });
 

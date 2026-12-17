@@ -7,6 +7,7 @@ namespace Tests\Feature\Modules\Identity;
 use App\Modules\Identity\Domain\Services\PermissionResolverService;
 use App\Modules\Identity\Infrastructure\Cache\IdentityRedisKeys;
 use Tests\Support\IdentityTestCase;
+use Tests\Support\UnavailableRedisConnection;
 
 /**
  * T079 — PermissionResolverService integration tests.
@@ -15,6 +16,7 @@ use Tests\Support\IdentityTestCase;
 final class PermissionResolverServiceTest extends IdentityTestCase
 {
     private string $actorId;
+
     private PermissionResolverService $resolver;
 
     protected function setUp(): void
@@ -29,14 +31,14 @@ final class PermissionResolverServiceTest extends IdentityTestCase
             ->first(['id']);
 
         \DB::connection('identity')->table('identity.users')->insert([
-            'id'             => $this->actorId,
-            'email'          => 'resolver@t.local',
-            'mobile_number'  => '+1000002000',
-            'status'         => 'active',
-            'actor_type'     => 'ADMIN',
+            'id'              => $this->actorId,
+            'email'           => 'resolver@t.local',
+            'mobile_number'   => '+1000002000',
+            'status'          => 'active',
+            'actor_type'      => 'ADMIN',
             'default_role_id' => $adminRole?->id,
-            'created_at'     => now(),
-            'updated_at'     => now(),
+            'created_at'      => now(),
+            'updated_at'      => now(),
         ]);
     }
 
@@ -103,6 +105,16 @@ final class PermissionResolverServiceTest extends IdentityTestCase
         $this->assertSame(['fake.permission.only'], $permissions2);
     }
 
+    public function test_redis_outage_falls_back_to_authoritative_database_permissions(): void
+    {
+        $this->setPermissionCacheTtl('300');
+        $this->replaceIdentityRedis(new UnavailableRedisConnection);
+
+        $permissions = $this->resolver->resolveAllForActor($this->actorId);
+
+        $this->assertContains('admin.role.read', $permissions);
+    }
+
     // -------------------------------------------------------------------------
     // hasPermission
     // -------------------------------------------------------------------------
@@ -158,6 +170,52 @@ final class PermissionResolverServiceTest extends IdentityTestCase
         }
     }
 
+    public function test_role_permissions_are_isolated_to_the_selected_actor_context(): void
+    {
+        $this->setPermissionCacheTtl('0');
+        $roleId = (string) \Ramsey\Uuid\Uuid::uuid7();
+        $permissionId = (string) \Ramsey\Uuid\Uuid::uuid7();
+        $agentPermission = 'ctx.agent.' . str_replace('-', '', $permissionId);
+        \DB::connection('identity')->table('identity.roles')->insert([
+            'id' => $roleId,
+            'slug' => 'ctx-agent-' . str_replace('-', '', $roleId),
+            'display_name' => 'Test Agent Context Role',
+            'is_system_role' => false,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        \DB::connection('identity')->table('identity.permissions')->insert([
+            'id' => $permissionId,
+            'slug' => $agentPermission,
+            'display_name' => 'Test Agent Context Permission',
+            'module' => 'agent',
+            'is_system_permission' => false,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        \DB::connection('identity')->table('identity.role_permissions')->insert([
+            'id' => (string) \Ramsey\Uuid\Uuid::uuid7(),
+            'role_id' => $roleId,
+            'permission_id' => $permissionId,
+            'created_at' => now(),
+        ]);
+        \DB::connection('identity')->table('identity.user_roles')->insert([
+            'id' => (string) \Ramsey\Uuid\Uuid::uuid7(),
+            'user_id' => $this->actorId,
+            'role_id' => $roleId,
+            'actor_context' => 'AGENT',
+            'created_at' => now(),
+        ]);
+
+        $adminPermissions = $this->resolver->resolveAllForActor($this->actorId, 'ADMIN');
+        $agentPermissions = $this->resolver->resolveAllForActor($this->actorId, 'AGENT');
+
+        $this->assertContains($agentPermission, $agentPermissions);
+        $this->assertNotContains($agentPermission, $adminPermissions);
+        $this->assertFalse($this->resolver->hasPermission($this->actorId, $agentPermission, 'ADMIN'));
+        $this->assertTrue($this->resolver->hasPermission($this->actorId, $agentPermission, 'AGENT'));
+    }
+
     // -------------------------------------------------------------------------
     // invalidateCache
     // -------------------------------------------------------------------------
@@ -197,5 +255,14 @@ final class PermissionResolverServiceTest extends IdentityTestCase
         // Invalidate the cached config value so ConfigurationService re-reads from DB on next call
         $this->app->make(\App\Modules\Platform\Domain\Contracts\ConfigurationServiceInterface::class)
             ->invalidate('auth.permission_cache_ttl');
+    }
+
+    private function replaceIdentityRedis(object $connection): void
+    {
+        $manager = $this->app->make('redis');
+        $reflection = new \ReflectionProperty($manager, 'connections');
+        $connections = $reflection->getValue($manager);
+        $connections['identity'] = $connection;
+        $reflection->setValue($manager, $connections);
     }
 }

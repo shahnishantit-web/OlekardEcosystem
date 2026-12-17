@@ -2,6 +2,7 @@ import { throwForSystemStatus } from '@/lib/system/http-status';
 import { generateCorrelationId } from '@/lib/utils/correlation';
 import { isApiError, type ApiError } from '@/lib/utils/errors';
 import { reportApiFailure } from '@/lib/system/api-failure';
+import { normalizePaginationQuery } from '@/lib/api/pagination';
 export interface ApiResponse<T> {
     success: true;
     data: T;
@@ -34,7 +35,7 @@ export class ApiClient {
         if (!this.baseUrl) {
             throw new Error('NEXT_PUBLIC_API_URL is not configured for the Admin Panel.');
         }
-        const url = `${this.baseUrl}${path}`;
+        const url = `${this.baseUrl}${normalizePaginationQuery(path)}`;
         let response: Response;
         try {
             response = await fetch(url, {

@@ -11,4 +11,7 @@ return [
     'poc_enabled' => (bool) env('EVENTS_POC_ENABLED', false),
     'poc_demo_sponsor_enabled' => (bool) env('EVENTS_POC_DEMO_SPONSORS_ENABLED', false),
     'poc_demo_notifications_enabled' => (bool) env('EVENTS_POC_DEMO_NOTIFICATIONS_ENABLED', false),
+    // Default checkout inventory reservation window when an event has no override.
+    // Keep aligned with the local paid-event fixture (10 minutes).
+    'inventory_hold_duration_seconds' => (int) env('EVENTS_INVENTORY_HOLD_DURATION_SECONDS', 600),
 ];

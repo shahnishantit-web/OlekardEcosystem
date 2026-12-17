@@ -83,7 +83,7 @@ export async function suspendAccount(
   reason: string,
 ): Promise<{ account_status: string }> {
   const res = await client.post<{ account_status: string }>(
-    `/v1/admin/users/${userId}/suspend`,
+    `/v1/admin/customers/${userId}/suspend`,
     { reason },
     { idempotencyKey: generateCorrelationId() },
   );
@@ -96,7 +96,7 @@ export async function reactivateAccount(
   reason?: string,
 ): Promise<{ account_status: string }> {
   const res = await client.post<{ account_status: string }>(
-    `/v1/admin/users/${userId}/reactivate`,
+    `/v1/admin/customers/${userId}/reactivate`,
     reason ? { reason } : {},
     { idempotencyKey: generateCorrelationId() },
   );

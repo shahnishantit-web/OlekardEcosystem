@@ -1,6 +1,5 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
-import 'package:wallet_consumer/core/api/feature_read_cache.dart';
 
 class GeographicAddressFields extends StatefulWidget {
   const GeographicAddressFields(
@@ -33,22 +32,24 @@ class GeographicAddressFieldsState extends State<GeographicAddressFields> {
         : 'District';
   }
 
-  Map<String, dynamic>? get address =>
-      _country == null || _state == null || _district == null || _city == null
-          ? null
-          : {
-              'line_1': _line1.text.trim(),
-              'line_2': _line2.text.trim(),
-              'postal_code': _postal.text.trim(),
-              'country_id': _country,
-              'state_province_id': _state,
-              'district_id': _district,
-              'city_id': _city
-            };
+  Map<String, dynamic>? get address => _country == null ||
+          (_states.isNotEmpty && _state == null) ||
+          _district == null ||
+          _city == null
+      ? null
+      : {
+          'line_1': _line1.text.trim(),
+          'line_2': _line2.text.trim(),
+          'postal_code': _postal.text.trim(),
+          'country_id': _country,
+          'state_province_id': _state,
+          'district_id': _district,
+          'city_id': _city
+        };
   bool validate() =>
       _line1.text.trim().isNotEmpty &&
       _country != null &&
-      _state != null &&
+      (_states.isEmpty || _state != null) &&
       _district != null &&
       _city != null;
 
@@ -79,7 +80,6 @@ class GeographicAddressFieldsState extends State<GeographicAddressFields> {
   Future<void> _initialize() async {
     try {
       final initial = widget.initialAddress;
-      FeatureReadCache.instance.invalidateTag('locations');
       var items = await _load(null);
       // A previously cached empty catalogue can outlive the first location
       // import. Revalidate empty results so selectors recover without an app
@@ -98,6 +98,11 @@ class GeographicAddressFieldsState extends State<GeographicAddressFields> {
                   initial['state_province_id'].toString()))
               .where((item) => item['level'] == 'district')
               .toList();
+        else if (states.isEmpty)
+          districts =
+              (await _loadWithRefreshIfEmpty(initial['country_id'].toString()))
+                  .where((item) => item['level'] == 'district')
+                  .toList();
         if (initial['district_id'] != null)
           cities =
               (await _loadWithRefreshIfEmpty(initial['district_id'].toString()))
@@ -181,6 +186,9 @@ class GeographicAddressFieldsState extends State<GeographicAddressFields> {
         if (level == 'country') {
           _states =
               items.where((item) => item['level'] == 'state_province').toList();
+          if (_states.isEmpty)
+            _districts =
+                items.where((item) => item['level'] == 'district').toList();
         }
         if (level == 'state') {
           _districts =
@@ -220,12 +228,14 @@ class GeographicAddressFieldsState extends State<GeographicAddressFields> {
         _dropdown('Country', _countries, _country, (v) => _select('country', v),
             enabled: !_loading),
         const SizedBox(height: 12),
-        _dropdown('State', _states, _state, (v) => _select('state', v),
-            enabled: _country != null),
-        const SizedBox(height: 12),
+        if (_states.isNotEmpty) ...[
+          _dropdown('State', _states, _state, (v) => _select('state', v),
+              enabled: _country != null),
+          const SizedBox(height: 12),
+        ],
         _dropdown(_districtLabel, _districts, _district,
             (v) => _select('district', v),
-            enabled: _state != null),
+            enabled: _country != null && (_states.isEmpty || _state != null)),
         const SizedBox(height: 12),
         _dropdown('City / Town / Village / Locality', _cities, _city,
             (v) => _select('city', v),

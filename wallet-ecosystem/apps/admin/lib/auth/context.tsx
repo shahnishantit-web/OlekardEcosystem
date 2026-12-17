@@ -4,6 +4,7 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -15,6 +16,7 @@ import { isApiError } from '@/lib/utils/errors';
 import type { ApiError } from '@/lib/utils/errors';
 import { AuthenticatedApiClient } from '@/lib/api/authenticated-client';
 import { tokenCookieParts, TOKEN_COOKIE_NAMES } from '@/lib/auth/token-cookies';
+import { reportApiFailure } from '@/lib/system/api-failure';
 
 export interface ActorDTO {
   id: string;
@@ -27,13 +29,51 @@ export type MfaMethod = 'totp' | 'fido2';
 export type AuthPhase =
   | { kind: 'unauthenticated'; error?: string; errorCode?: string }
   | { kind: 'mfa_pending'; mfaToken: string; methods: MfaMethod[]; error?: string }
-  | { kind: 'authenticated'; user: ActorDTO; sessionId: string };
+  | { kind: 'authenticated'; user: ActorDTO; sessionId: string; mfaEnrollmentRequired?: boolean };
+
+export type PermissionLoadStatus = 'idle' | 'loading' | 'loaded' | 'error';
+
+const permissionRequests = new Map<string, Promise<string[]>>();
+// Keep the permission result in memory across Next.js client route transitions
+// that remount the auth provider. It is keyed by the signed-in token and cleared
+// on sign-out; a hard refresh still revalidates through the API.
+const permissionCache = new Map<string, string[]>();
+
+function fetchSessionPermissions(token: string, signOut: () => void): Promise<string[]> {
+  const existing = permissionRequests.get(token);
+  if (existing) return existing;
+  const client = new AuthenticatedApiClient(token, undefined, signOut);
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 8000);
+  const request = client.get<{ permissions: string[] }>('/v1/auth/permissions', { signal: controller.signal })
+    .then((response) => {
+      const permissions = response.data.permissions ?? [];
+      permissionCache.set(token, permissions);
+      return permissions;
+    })
+    .catch((error: unknown) => {
+      permissionRequests.delete(token);
+      if (controller.signal.aborted) {
+        const timeoutError = new Error('Permission loading timed out. Check the API and Redis connection, then reload the page.');
+        reportApiFailure(timeoutError, undefined, timeoutError.message);
+        throw timeoutError;
+      }
+      throw error;
+    })
+    .finally(() => window.clearTimeout(timeout));
+  permissionRequests.set(token, request);
+  return request;
+}
 
 export interface AuthContextValue {
   phase: AuthPhase['kind'];
   user: ActorDTO | null;
   mfaMethods: MfaMethod[] | null;
   isAuthenticated: boolean;
+  mfaEnrollmentRequired?: boolean;
+  permissionsStatus?: PermissionLoadStatus;
+  permissionError?: string | null;
+  retryPermissions?: () => void;
   authError: string | null;
   authErrorCode: string | null;
   authenticatedClient: AuthenticatedApiClient | null;
@@ -42,24 +82,6 @@ export interface AuthContextValue {
   login: (email: string, password: string) => Promise<void>;
   completeMfa: (method: MfaMethod, code: string) => Promise<void>;
   signOut: () => void;
-}
-
-// Decode the `permissions` claim from a JWT payload without signature verification.
-// Used for client-side nav filtering only — server-side API enforces real authorization.
-function decodeJwtPermissions(token: string): string[] {
-  try {
-    const part = token.split('.')[1];
-    if (!part) return [];
-    const b64 = part.replace(/-/g, '+').replace(/_/g, '/');
-    const payload: unknown = JSON.parse(atob(b64));
-    if (payload && typeof payload === 'object' && 'permissions' in payload) {
-      const p = (payload as Record<string, unknown>).permissions;
-      return Array.isArray(p) ? (p as string[]) : [];
-    }
-    return [];
-  } catch {
-    return [];
-  }
 }
 
 function decodeJwtSub(token: string): string {
@@ -83,7 +105,7 @@ function decodeJwtSub(token: string): string {
 // admin_user        — JSON-serialised ActorDTO; lets the server layout restore React
 //                     state without a /me round-trip; max-age = expires_in
 // admin_sid         — session ID used by the session-management pages
-// Permissions are decoded from the same token; no duplicate permission cookie.
+// Permissions are fetched once from the authenticated permissions endpoint and held in memory.
 
 function writeCookie(name: string, value: string, maxAge: number): void {
   if (typeof document === 'undefined') return;
@@ -125,6 +147,10 @@ const AuthContext = createContext<AuthContextValue>({
   user: null,
   mfaMethods: null,
   isAuthenticated: false,
+  mfaEnrollmentRequired: false,
+  permissionsStatus: 'idle',
+  permissionError: null,
+  retryPermissions: () => {},
   authError: null,
   authErrorCode: null,
   authenticatedClient: null,
@@ -144,6 +170,7 @@ interface AuthProviderProps {
   initialAccessToken?: string;
   initialUser?: ActorDTO | null;
   initialSessionId?: string;
+  initialMfaEnrollmentRequired?: boolean;
   /** Used by tests that need to inject an explicit starting phase. */
   initialPhase?: AuthPhase;
 }
@@ -153,12 +180,16 @@ export function AuthProvider({
   initialAccessToken,
   initialUser,
   initialSessionId,
+  initialMfaEnrollmentRequired = false,
   initialPhase,
 }: AuthProviderProps) {
+  const cachedInitialPermissions = initialAccessToken === undefined
+    ? undefined
+    : permissionCache.get(initialAccessToken);
   const [state, setState] = useState<AuthPhase>(() => {
     if (initialPhase) return initialPhase;
     if (initialAccessToken && initialUser) {
-      return { kind: 'authenticated', user: initialUser, sessionId: initialSessionId ?? '' };
+      return { kind: 'authenticated', user: initialUser, sessionId: initialSessionId ?? '', mfaEnrollmentRequired: initialMfaEnrollmentRequired };
     }
     return { kind: 'unauthenticated' };
   });
@@ -167,14 +198,18 @@ export function AuthProvider({
     initialAccessToken ?? null,
   );
 
-  const [permissions, setPermissions] = useState<string[]>(() =>
-    initialAccessToken ? decodeJwtPermissions(initialAccessToken) : [],
+  const [permissions, setPermissions] = useState<string[]>(cachedInitialPermissions ?? []);
+  const [permissionsStatus, setPermissionsStatus] = useState<PermissionLoadStatus>(
+    initialAccessToken ? (cachedInitialPermissions === undefined ? 'loading' : 'loaded') : 'idle',
   );
+  const [permissionError, setPermissionError] = useState<string | null>(null);
+  const [permissionRetry, setPermissionRetry] = useState(0);
 
   // Carries the email through the two-step credentials → MFA flow so that
   // completeMfa can populate user.email (the MFA verify response doesn't
   // include it).
   const pendingEmailRef = useRef('');
+  const loginPermissionsTokenRef = useRef<string | null>(null);
 
   const login = useCallback(async (email: string, password: string): Promise<void> => {
     try {
@@ -189,15 +224,24 @@ export function AuthProvider({
         });
       } else {
         const userId = decodeJwtSub(response.access_token);
-        const user: ActorDTO = { id: userId, email, name: email };
-        const userPerms = decodeJwtPermissions(response.access_token);
+        const admin = response.admin;
+        const user: ActorDTO = admin
+          ? { id: admin.id || userId, email: admin.email || email, name: admin.name || email }
+          : { id: userId, email, name: email };
+        const sessionPermissions = response.permissions;
+        if (sessionPermissions !== undefined) {
+          permissionCache.set(response.access_token, sessionPermissions);
+          setPermissions(sessionPermissions);
+          setPermissionsStatus('loaded');
+          setPermissionError(null);
+          loginPermissionsTokenRef.current = response.access_token;
+        }
         setAccessToken(response.access_token);
-        setPermissions(userPerms);
         saveSession(response.access_token, user, response.session_id, response.expires_in);
         if (response.mfa_enrollment_required) {
           writeCookie('admin_mfa_setup', 'required', response.expires_in);
         }
-        setState({ kind: 'authenticated', user, sessionId: response.session_id });
+        setState({ kind: 'authenticated', user, sessionId: response.session_id, mfaEnrollmentRequired: response.mfa_enrollment_required === true });
       }
     } catch (err) {
       const code = isApiError(err) ? (err as ApiError).error.code : undefined;
@@ -218,12 +262,20 @@ export function AuthProvider({
       const response = await verifyMfa(state.mfaToken, method, code);
       const email = pendingEmailRef.current;
       const userId = decodeJwtSub(response.access_token);
-      const user: ActorDTO = { id: userId, email, name: email };
-      const userPerms = decodeJwtPermissions(response.access_token);
+      const admin = response.admin;
+      const user: ActorDTO = admin
+        ? { id: admin.id || userId, email: admin.email || email, name: admin.name || email }
+        : { id: userId, email, name: email };
+      if (response.permissions !== undefined) {
+        permissionCache.set(response.access_token, response.permissions);
+        setPermissions(response.permissions);
+        setPermissionsStatus('loaded');
+        setPermissionError(null);
+        loginPermissionsTokenRef.current = response.access_token;
+      }
       setAccessToken(response.access_token);
-      setPermissions(userPerms);
       saveSession(response.access_token, user, response.session_id, response.expires_in);
-      setState({ kind: 'authenticated', user, sessionId: response.session_id });
+      setState({ kind: 'authenticated', user, sessionId: response.session_id, mfaEnrollmentRequired: false });
     } catch (err) {
       const message = isApiError(err)
         ? (err as ApiError).error.message
@@ -235,12 +287,75 @@ export function AuthProvider({
   }, [state]);
 
   const signOut = useCallback(() => {
+    permissionRequests.clear();
+    permissionCache.clear();
     setAccessToken(null);
     setPermissions([]);
+    setPermissionsStatus('idle');
+    setPermissionError(null);
+    loginPermissionsTokenRef.current = null;
     clearSession();
     pendingEmailRef.current = '';
     setState({ kind: 'unauthenticated' });
   }, []);
+
+  const retryPermissions = useCallback(() => {
+    if (accessToken === null) return;
+    permissionRequests.delete(accessToken);
+    permissionCache.delete(accessToken);
+    setPermissionError(null);
+    setPermissionsStatus('loading');
+    setPermissionRetry((attempt) => attempt + 1);
+  }, [accessToken]);
+
+  useEffect(() => {
+    if (!accessToken) {
+      setPermissions([]);
+      setPermissionsStatus('idle');
+      setPermissionError(null);
+      return;
+    }
+
+    if (state.kind === 'authenticated' && state.mfaEnrollmentRequired === true) {
+      setPermissionsStatus('loaded');
+      return;
+    }
+
+    const cachedPermissions = permissionCache.get(accessToken);
+    if (cachedPermissions !== undefined) {
+      setPermissions(cachedPermissions);
+      setPermissionsStatus('loaded');
+      setPermissionError(null);
+      return;
+    }
+
+    if (loginPermissionsTokenRef.current === accessToken) {
+      loginPermissionsTokenRef.current = null;
+      setPermissionsStatus('loaded');
+      return;
+    }
+
+    let active = true;
+    setPermissions([]);
+    setPermissionError(null);
+    setPermissionsStatus('loading');
+    void fetchSessionPermissions(accessToken, signOut)
+      .then((sessionPermissions) => {
+        if (active) {
+          setPermissions(sessionPermissions);
+          setPermissionsStatus('loaded');
+        }
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setPermissions([]);
+          setPermissionsStatus('error');
+          setPermissionError(error instanceof Error ? error.message : 'Could not load permissions. Retry before continuing.');
+        }
+      });
+
+    return () => { active = false; };
+  }, [accessToken, permissionRetry, signOut, state]);
 
   const authenticatedClient = useMemo(
     () => (accessToken ? new AuthenticatedApiClient(accessToken, undefined, signOut) : null),
@@ -261,7 +376,11 @@ export function AuthProvider({
       user: isAuthenticated ? state.user : null,
       mfaMethods: state.kind === 'mfa_pending' ? state.methods : null,
       isAuthenticated,
-      authError: state.kind !== 'authenticated' ? (state.error ?? null) : null,
+      mfaEnrollmentRequired: state.kind === 'authenticated' && state.mfaEnrollmentRequired === true,
+      permissionsStatus,
+      permissionError,
+      retryPermissions,
+      authError: state.kind !== 'authenticated' ? (state.error ?? null) : permissionError,
       authErrorCode:
         state.kind === 'unauthenticated' ? (state.errorCode ?? null) : null,
       authenticatedClient,
@@ -271,7 +390,7 @@ export function AuthProvider({
       completeMfa,
       signOut,
     }),
-    [state, isAuthenticated, authenticatedClient, permissions, hasPermission, login, completeMfa, signOut],
+    [state, isAuthenticated, authenticatedClient, permissions, permissionsStatus, permissionError, retryPermissions, hasPermission, login, completeMfa, signOut],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

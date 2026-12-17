@@ -226,6 +226,22 @@ abstract class KycTestCase extends IdentityTestCase
             'updated_at'      => now(),
         ]);
 
+        $accountTable = match (strtoupper($actorType)) {
+            'ADMIN' => 'identity.admin_users',
+            'CUSTOMER' => 'identity.customer_users',
+            default => null,
+        };
+        if ($accountTable !== null && \Illuminate\Support\Facades\Schema::connection('identity')->hasTable($accountTable)) {
+            DB::connection('identity')->table($accountTable)->insertOrIgnore([
+                'id' => (string) Uuid::uuid7(),
+                'identity_user_id' => $userId,
+                'status' => 'active',
+                'provisioning_source' => 'test_fixture',
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        }
+
         return (object) [
             'id'         => $userId,
             'email'      => $email,

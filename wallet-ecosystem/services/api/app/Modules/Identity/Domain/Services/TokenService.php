@@ -28,7 +28,6 @@ final class TokenService implements TokenServiceContract
         private readonly JwksProviderContract $jwksProvider,
         private readonly SessionRepositoryInterface $sessions,
         private readonly ConfigurationSecurityService $config,
-        private readonly PermissionResolverService $permissions,
         private readonly RoleRepositoryInterface $roleRepository,
     ) {}
 
@@ -63,7 +62,6 @@ final class TokenService implements TokenServiceContract
             ->withClaim('session_id', $sessionId)
             ->withClaim('actor_type', $actorType)
             ->withClaim('roles', $this->roleRepository->getActorRoleSlugs($user->id))
-            ->withClaim('permissions', $this->permissions->resolveAllForActor($user->id))
             ->withClaim('device_id', $deviceId)
             ->withClaim('correlation_id', $correlationId)
             ->withHeader('kid', $signingKey->kid)
@@ -134,7 +132,6 @@ final class TokenService implements TokenServiceContract
             ->withClaim('session_id', $sessionId)
             ->withClaim('actor_type', $actorType)
             ->withClaim('roles', $this->roleRepository->getActorRoleSlugs($userId))
-            ->withClaim('permissions', $this->permissions->resolveAllForActor($userId))
             ->withClaim('device_id', $deviceId)
             ->withClaim('correlation_id', $correlationId)
             ->withHeader('kid', $signingKey->kid)

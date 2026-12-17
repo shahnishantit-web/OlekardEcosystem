@@ -42,7 +42,7 @@ final class NullIdentityModule implements IdentityModuleContract
         throw new ModuleNotImplementedException('Identity', 'updateUserContact');
     }
 
-    public function hasPermission(string $actorId, string $permission): bool
+    public function hasPermission(string $actorId, string $permission, ?string $actorContext = null): bool
     {
         throw new ModuleNotImplementedException('Identity', 'hasPermission');
     }

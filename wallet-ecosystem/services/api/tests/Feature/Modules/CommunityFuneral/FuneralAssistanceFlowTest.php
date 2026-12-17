@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature\Modules\CommunityFuneral;
 
 use App\Modules\CommunityFuneral\Application\FuneralAssistanceService;
+use App\Modules\CommunityFuneral\Application\FuneralCaseService;
 use App\Modules\CommunityFuneral\Application\FuneralObligationResolver;
 use App\Modules\CommunityFuneral\Application\Jobs\DispatchFuneralPrivateNotice;
 use App\Modules\CommunityFuneral\Domain\Contracts\OrganisationMembershipVerifier;
@@ -14,6 +15,7 @@ use App\Modules\Payment\Infrastructure\Models\PayoutBeneficiaryModel;
 use App\Modules\Wallet\Domain\Contracts\WalletModuleContract;
 use App\Modules\Notification\Application\Services\NotificationTemplateService;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 use Ramsey\Uuid\Uuid;
@@ -27,8 +29,13 @@ final class FuneralAssistanceFlowTest extends IntegrationTestCase
     {
         parent::setUp();
         config(['community_funeral.http_enabled' => true, 'queue.default' => 'sync']);
+        DB::connection('platform')->table('platform.configuration_values')
+            ->where('config_key', 'community_funeral.http_enabled')->where('status', 'active')
+            ->update(['config_value' => 'true', 'updated_at' => now()]);
+        Cache::forget('platform:config:community_funeral.http_enabled');
         $this->app->instance(OrganisationMembershipVerifier::class, new class implements OrganisationMembershipVerifier {
             public function assertActiveMembership(string $actorId, string $organisationId): void {}
+            public function assertActiveStaffAffiliation(string $actorId, string $organisationId): void {}
         });
     }
 
@@ -41,6 +48,124 @@ final class FuneralAssistanceFlowTest extends IntegrationTestCase
         }
         $this->assertTrue(DB::connection('identity')->table('identity.permissions')
             ->where('slug', 'payment.payout.manage_beneficiaries')->exists());
+    }
+
+    public function test_expired_case_is_closed_once_and_audited_by_system(): void
+    {
+        $actor = $this->actor('ADMIN');
+        $community = app(FuneralAssistanceService::class)->createCommunity((string) Uuid::uuid7(), 'Deadline test '.substr((string) Uuid::uuid7(), -8), $actor->id);
+        $caseId = (string) Uuid::uuid7();
+        DB::connection('community_services')->table('community_services.funeral_cases')->insert([
+            'id' => $caseId, 'community_id' => $community['id'], 'status' => 'open_for_contributions',
+            'summary' => 'Deadline test case', 'public_description' => 'Test only',
+            'contribution_deadline' => now()->subMinute(), 'approval_workflow' => 'standard',
+            'version' => 1, 'created_by' => $actor->id, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        $cases = app(FuneralCaseService::class);
+        $this->assertSame(1, $cases->closeExpiredCases());
+        $this->assertSame(0, $cases->closeExpiredCases());
+        $this->assertSame('closed', DB::connection('community_services')->table('community_services.funeral_cases')->where('id', $caseId)->value('status'));
+        $audit = DB::connection('community_services')->table('community_services.funeral_case_audit_events')->where('case_id', $caseId)->first();
+        $this->assertSame('deadline_closed', $audit->action);
+        $this->assertSame('00000000-0000-0000-0000-000000000000', $audit->actor_id);
+    }
+
+    public function test_public_cases_require_an_active_customer_account_entity(): void
+    {
+        $customer = $this->actor('CUSTOMER');
+        $this->expectException(\Symfony\Component\HttpKernel\Exception\HttpException::class);
+        app(FuneralCaseService::class)->publicCases($customer->id);
+    }
+
+    public function test_case_cannot_open_for_contributions_without_approved_payout_recipient(): void
+    {
+        $manager=$this->actor('ADMIN');$reviewer=$this->actor('ADMIN');
+        $community=app(FuneralAssistanceService::class)->createCommunity((string)Uuid::uuid7(),'Payout gate '.substr((string)Uuid::uuid7(),-8),$manager->id);
+        app(FuneralAssistanceService::class)->addCommunityStaff($community['id'],$reviewer->id,'reviewer',$manager->id);
+        $caseId=(string)Uuid::uuid7();
+        DB::connection('community_services')->table('community_services.funeral_cases')->insert([
+            'id'=>$caseId,'community_id'=>$community['id'],'status'=>'approved','summary'=>'Recipient gate test',
+            'public_description'=>'Test only','approval_workflow'=>'standard','version'=>1,'submitted_version'=>1,
+            'approved_version'=>1,'created_by'=>$manager->id,'created_at'=>now(),'updated_at'=>now(),
+        ]);
+        try {
+            app(FuneralCaseService::class)->decide($caseId,$reviewer->id,'publish',null);
+            $this->fail('A case with no approved payout recipient must remain closed to contributions.');
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $exception) {
+            $this->assertSame(409,$exception->getStatusCode());
+            $this->assertSame('approved',DB::connection('community_services')->table('community_services.funeral_cases')->where('id',$caseId)->value('status'));
+        }
+    }
+
+    public function test_case_recipient_approval_is_versioned_and_requires_case_authority(): void
+    {
+        $manager=$this->actor('ADMIN');$reviewer=$this->actor('ADMIN');$recipient=$this->actor('CUSTOMER');
+        $community=app(FuneralAssistanceService::class)->createCommunity((string)Uuid::uuid7(),'Recipient review '.substr((string)Uuid::uuid7(),-8),$manager->id);
+        app(FuneralAssistanceService::class)->addCommunityStaff($community['id'],$reviewer->id,'reviewer',$manager->id);
+        DB::connection('identity')->table('identity.customer_users')->insert(['id'=>(string)Uuid::uuid7(),'identity_user_id'=>$recipient->id,'status'=>'active','provisioning_source'=>'self_registration','created_at'=>now(),'updated_at'=>now()]);
+        $householdId=(string)Uuid::uuid7();
+        DB::connection('community_services')->table('community_services.funeral_households')->insert(['id'=>$householdId,'community_id'=>$community['id'],'private_reference'=>'RECIPIENT-'.substr((string)Uuid::uuid7(),-8),'status'=>'eligible','created_by'=>$manager->id,'created_at'=>now(),'updated_at'=>now()]);
+        DB::connection('community_services')->table('community_services.funeral_representatives')->insert(['id'=>(string)Uuid::uuid7(),'household_id'=>$householdId,'actor_id'=>$recipient->id,'status'=>'verified','evidence_reference'=>'CASE-AUTHORITY-TEST','verified_by'=>$reviewer->id,'verified_at'=>now(),'created_at'=>now(),'updated_at'=>now()]);
+        $caseId=(string)Uuid::uuid7();
+        DB::connection('community_services')->table('community_services.funeral_cases')->insert(['id'=>$caseId,'community_id'=>$community['id'],'status'=>'submitted','summary'=>'Recipient version test','public_description'=>'Test only','beneficiary_actor_id'=>$recipient->id,'created_by'=>$manager->id,'currency_code'=>'BWP','version'=>1,'created_at'=>now(),'updated_at'=>now()]);
+        $wallet=$this->createMock(WalletModuleContract::class);$wallet->method('findPrimaryWalletId')->with($recipient->id)->willReturn((string)Uuid::uuid7());$this->app->instance(WalletModuleContract::class,$wallet);
+        $result=app(FuneralCaseService::class)->approvePayoutRecipient($caseId,$reviewer->id,$recipient->id,'Verified household representative authorized for this case','wallet');
+        $this->assertSame(1,(int)$result['payout_recipient_version']);
+        $this->assertSame(1,(int)$result['payout_recipient_approved_version']);
+        $this->assertSame($reviewer->id,$result['payout_recipient_approved_by']);
+    }
+
+    public function test_case_payout_uses_dual_control_and_test_ledger_never_completes_case(): void
+    {
+        $maker=$this->actor('ADMIN');$checker=$this->actor('ADMIN');$recipient=$this->actor('CUSTOMER');
+        foreach([$maker,$checker] as $admin){DB::connection('identity')->table('identity.admin_users')->insert(['id'=>(string)Uuid::uuid7(),'identity_user_id'=>$admin->id,'status'=>'active','provisioning_source'=>'test','created_at'=>now(),'updated_at'=>now()]);}
+        DB::connection('identity')->table('identity.customer_users')->insert(['id'=>(string)Uuid::uuid7(),'identity_user_id'=>$recipient->id,'status'=>'active','provisioning_source'=>'test','created_at'=>now(),'updated_at'=>now()]);
+        $community=app(FuneralAssistanceService::class)->createCommunity((string)Uuid::uuid7(),'Payout test '.substr((string)Uuid::uuid7(),-8),$maker->id);
+        app(FuneralAssistanceService::class)->addCommunityStaff($community['id'],$checker->id,'reviewer',$maker->id);
+        $household=(string)Uuid::uuid7();
+        DB::connection('community_services')->table('community_services.funeral_households')->insert(['id'=>$household,'community_id'=>$community['id'],'private_reference'=>'PAYOUT-'.substr((string)Uuid::uuid7(),-8),'status'=>'eligible','created_by'=>$maker->id,'created_at'=>now(),'updated_at'=>now()]);
+        DB::connection('community_services')->table('community_services.funeral_representatives')->insert(['id'=>(string)Uuid::uuid7(),'household_id'=>$household,'actor_id'=>$recipient->id,'status'=>'verified','evidence_reference'=>'AUTH-CASE-REF','verified_by'=>$checker->id,'verified_at'=>now(),'created_at'=>now(),'updated_at'=>now()]);
+        $caseId=(string)Uuid::uuid7();
+        DB::connection('community_services')->table('community_services.funeral_cases')->insert(['id'=>$caseId,'community_id'=>$community['id'],'status'=>'closed','summary'=>'Payout test','public_description'=>'Test only','beneficiary_actor_id'=>$recipient->id,'payout_recipient_actor_id'=>$recipient->id,'payout_recipient_authority_basis'=>'Verified for this case','payout_destination_type'=>'wallet','payout_recipient_version'=>1,'payout_recipient_approved_version'=>1,'payout_recipient_approved_by'=>$checker->id,'payout_recipient_approved_at'=>now(),'created_by'=>$maker->id,'currency_code'=>'BWP','version'=>1,'created_at'=>now(),'updated_at'=>now()]);
+        DB::connection('community_services')->table('community_services.funeral_case_contributions')->insert(['id'=>(string)Uuid::uuid7(),'case_id'=>$caseId,'contributor_actor_id'=>$recipient->id,'amount_minor'=>1000,'fee_amount_minor'=>100,'refunded_amount_minor'=>0,'currency_code'=>'BWP','status'=>'confirmed','idempotency_key'=>'case-payout-test-contribution','created_at'=>now(),'updated_at'=>now()]);
+        $ledger=$this->createMock(LedgerModuleContract::class);$ledger->method('getBalance')->willReturn(900);$journalId=(string)Uuid::uuid7();$ledger->method('postEntry')->willReturn($journalId);
+        // The idempotency key is payout-specific, so return matching immutable evidence for the key supplied by the service.
+        $ledger->method('findPostedJournalEvidence')->willReturnCallback(function(string $key)use($journalId,$caseId):PostedJournalEvidence{return new PostedJournalEvidence($journalId,'posted','debit',$caseId,$key,'BWP',[]);});
+        $wallet=$this->createMock(WalletModuleContract::class);$wallet->method('findPrimaryWalletId')->willReturn((string)Uuid::uuid7());$wallet->method('getPocketLedgerAccountRef')->willReturn((string)Uuid::uuid7());
+        $this->app->instance(LedgerModuleContract::class,$ledger);$this->app->instance(WalletModuleContract::class,$wallet);config(['payment.mock_bank.local_funeral_ledger_enabled'=>true]);
+        $cases=app(FuneralCaseService::class);$payout=$cases->prepareCasePayout($caseId,$maker->id,'case-payout-prepare-'.$caseId);
+        $this->assertSame(900,(int)$payout['amount_minor']);
+        try{$cases->approveCasePayout($caseId,$maker->id);$this->fail('Payout maker cannot approve their own request.');}
+        catch(\Symfony\Component\HttpKernel\Exception\HttpException $exception){$this->assertSame(409,$exception->getStatusCode());}
+        $approved=$cases->approveCasePayout($caseId,$checker->id);
+        $this->assertSame('test_settled',$approved['status']);
+        $this->assertSame($journalId,$approved['ledger_journal_id']);
+        try{$cases->verifySettlementAndComplete($caseId,$checker->id,(string)$approved['settlement_reference'],'verified test settlement evidence');$this->fail('A test adapter posting is not settlement evidence.');}
+        catch(\Symfony\Component\HttpKernel\Exception\HttpException $exception){$this->assertSame(409,$exception->getStatusCode());}
+        $this->assertSame('closed',DB::connection('community_services')->table('community_services.funeral_cases')->where('id',$caseId)->value('status'));
+    }
+
+    public function test_approved_external_case_payout_completes_only_after_reconciled_evidence(): void
+    {
+        $maker=$this->actor('ADMIN');$approver=$this->actor('ADMIN');$recipient=$this->actor('CUSTOMER');
+        foreach([$maker,$approver] as $admin)DB::connection('identity')->table('identity.admin_users')->insert(['id'=>(string)Uuid::uuid7(),'identity_user_id'=>$admin->id,'status'=>'active','provisioning_source'=>'test','created_at'=>now(),'updated_at'=>now()]);
+        DB::connection('identity')->table('identity.customer_users')->insert(['id'=>(string)Uuid::uuid7(),'identity_user_id'=>$recipient->id,'status'=>'active','provisioning_source'=>'test','created_at'=>now(),'updated_at'=>now()]);
+        $community=app(FuneralAssistanceService::class)->createCommunity((string)Uuid::uuid7(),'External payout '.substr((string)Uuid::uuid7(),-8),$maker->id);
+        $caseId=(string)Uuid::uuid7();
+        DB::connection('community_services')->table('community_services.funeral_cases')->insert(['id'=>$caseId,'community_id'=>$community['id'],'status'=>'closed','summary'=>'External payout test','public_description'=>'Test only','beneficiary_actor_id'=>$recipient->id,'payout_recipient_actor_id'=>$recipient->id,'payout_recipient_authority_basis'=>'Verified case recipient','payout_destination_type'=>'wallet','payout_recipient_version'=>1,'payout_recipient_approved_version'=>1,'payout_recipient_approved_by'=>$approver->id,'payout_recipient_approved_at'=>now(),'created_by'=>$maker->id,'currency_code'=>'BWP','version'=>1,'created_at'=>now(),'updated_at'=>now()]);
+        DB::connection('community_services')->table('community_services.funeral_case_contributions')->insert(['id'=>(string)Uuid::uuid7(),'case_id'=>$caseId,'contributor_actor_id'=>$recipient->id,'amount_minor'=>1000,'fee_amount_minor'=>100,'refunded_amount_minor'=>0,'currency_code'=>'BWP','status'=>'confirmed','idempotency_key'=>'external-case-settlement-'.$caseId,'created_at'=>now(),'updated_at'=>now()]);
+        $ledger=$this->createMock(LedgerModuleContract::class);$ledger->method('getBalance')->willReturn(900);
+        $wallet=$this->createMock(WalletModuleContract::class);$wallet->method('findPrimaryWalletId')->willReturn((string)Uuid::uuid7());$wallet->method('getPocketLedgerAccountRef')->willReturn((string)Uuid::uuid7());
+        $this->app->instance(LedgerModuleContract::class,$ledger);$this->app->instance(WalletModuleContract::class,$wallet);config(['payment.mock_bank.local_funeral_ledger_enabled'=>false]);
+        $cases=app(FuneralCaseService::class);$prepared=$cases->prepareCasePayout($caseId,$maker->id,'external-case-payout-'.$caseId);
+        $this->assertSame(900,(int)$prepared['amount_minor']);
+        $approved=$cases->approveCasePayout($caseId,$approver->id);
+        $this->assertSame('approved',$approved['status']);
+        $completed=$cases->verifySettlementAndComplete($caseId,$approver->id,'BANK-SETTLEMENT-REF','BANK-STATEMENT-ROW-88');
+        $this->assertSame('completed',$completed['status']);
+        $this->assertSame('settled',DB::connection('community_services')->table('community_services.funeral_case_payouts')->where('case_id',$caseId)->value('status'));
+        $this->assertSame('BANK-STATEMENT-ROW-88',DB::connection('community_services')->table('community_services.funeral_case_payouts')->where('case_id',$caseId)->value('settlement_evidence_reference'));
     }
 
     public function test_activation_freezes_one_bwp20_obligation_and_restricts_its_resolver(): void
@@ -73,7 +198,10 @@ final class FuneralAssistanceFlowTest extends IntegrationTestCase
         $this->assertCount(1, $notices);
         $this->assertSame($context['customer_id'], $notices[0]->recipient_actor_id);
         $this->assertSame('delivered', $notices[0]->status);
-        $notification = DB::connection('notification')->table('notification.notifications')->where('id', $notices[0]->id)->first();
+        // The private notice id is the source event id; inbox notifications use their own id.
+        $notification = DB::connection('notification')->table('notification.notifications')
+            ->where('source_event_id', $notices[0]->id)->first();
+        $this->assertNotNull($notification);
         $this->assertSame('/services/funeral?collection_id='.$context['collection_id'], $notification->deep_link);
         $this->assertStringContainsString('BWP 20.00', $notification->body);
         $this->assertSame([], $service->obligationsForActor($outsider->id));
@@ -81,9 +209,12 @@ final class FuneralAssistanceFlowTest extends IntegrationTestCase
             ->where('source_event_id', $notices[0]->id)->first();
         $this->assertNotNull($inbox);
         $this->assertSame($context['customer_id'], $inbox->recipient_id);
-        $this->assertSame('["in_app"]', $inbox->rule_channels);
-        $this->assertSame(0, DB::connection('notification')->table('notification.notification_deliveries')
-            ->where('notification_id', $inbox->id)->count());
+        $this->assertEqualsCanonicalizing(['push', 'sms', 'email', 'in_app'], json_decode((string) $inbox->rule_channels, true, 512, JSON_THROW_ON_ERROR));
+        $deliveryChannels = DB::connection('notification')->table('notification.notification_deliveries')
+            ->where('notification_id', $inbox->id)->pluck('channel')->all();
+        $this->assertContains('in_app', $deliveryChannels);
+        $this->assertContains('sms', $deliveryChannels);
+        $this->assertContains('email', $deliveryChannels);
         $this->assertSame(1, DB::connection('notification')->table('notification.notifications')
             ->where('source_event_id', $notices[0]->id)->count());
         DB::connection('community_services')->table('community_services.funeral_private_notices')

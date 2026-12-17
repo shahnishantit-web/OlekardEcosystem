@@ -8,4 +8,7 @@ namespace App\Modules\Identity\Domain\Contracts;
 interface OrganisationMembershipAuthority
 {
     public function assertActiveMembership(string $actorId, string $organisationId): void;
+
+    /** Staff affiliation is reviewed explicitly and is distinct from city-derived customer membership. */
+    public function assertActiveStaffAffiliation(string $actorId, string $organisationId): void;
 }

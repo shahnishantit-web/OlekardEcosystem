@@ -218,6 +218,7 @@ final class IdentityServiceProvider extends ServiceProvider
         $router->aliasMiddleware('identity.latency', AuthLatencyMiddleware::class);
         $router->aliasMiddleware('identity.require-permission', RequirePermissionMiddleware::class);
         $router->aliasMiddleware('identity.require-actor-type', RequireActorTypeMiddleware::class);
+        $router->aliasMiddleware('identity.admin-account', \App\Modules\Identity\Infrastructure\Http\Middleware\RequireAdminAccountContextMiddleware::class);
 
         // Named rate limiters for identity throttle aliases (spec §24.6; T237)
         // Limits are sourced from ConfigurationSecurityService — never hard-coded here.

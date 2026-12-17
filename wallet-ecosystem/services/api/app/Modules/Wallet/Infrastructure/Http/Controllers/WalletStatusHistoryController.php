@@ -7,6 +7,7 @@ namespace App\Modules\Wallet\Infrastructure\Http\Controllers;
 use App\Modules\Wallet\Infrastructure\Http\Resources\WalletStatusHistoryResource;
 use App\Modules\Wallet\Infrastructure\Repositories\EloquentWalletRepository;
 use App\Modules\Wallet\Infrastructure\Repositories\WalletStatusHistoryRepository;
+use App\Modules\Identity\Domain\Contracts\IdentityModuleContract;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
@@ -17,14 +18,14 @@ final class WalletStatusHistoryController extends Controller
     public function __construct(
         private readonly WalletStatusHistoryRepository $historyRepository,
         private readonly EloquentWalletRepository      $walletRepository,
+        private readonly IdentityModuleContract       $identity,
     ) {}
 
     public function index(Request $request, string $id): JsonResponse
     {
         $correlationId = $request->header('X-Correlation-ID', (string) Str::uuid());
         $callerId      = $request->attributes->get('identity.user_id');
-        $permissions   = (array) $request->attributes->get('identity.permissions', []);
-        $canReadAny    = in_array('wallet.read.any', $permissions, true);
+        $canReadAny    = $this->identity->hasPermission((string) $callerId, 'wallet.read.any');
 
         $wallet = $this->walletRepository->findById($id);
 

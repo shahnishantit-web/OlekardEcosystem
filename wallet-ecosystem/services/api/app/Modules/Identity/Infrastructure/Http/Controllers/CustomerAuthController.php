@@ -9,6 +9,7 @@ use App\Modules\Identity\Application\Commands\CreatePinCommand;
 use App\Modules\Identity\Application\Commands\RegisterUserCommand;
 use App\Modules\Identity\Application\Commands\VerifyOtpCommand;
 use App\Modules\Identity\Application\Services\PhoneNumberNormalizer;
+use App\Modules\Identity\Application\Services\ReviewedOrganisationMembershipService;
 use App\Modules\Identity\Domain\Contracts\TokenServiceContract;
 use App\Modules\Identity\Domain\Contracts\UserRepositoryInterface;
 use App\Modules\Identity\Domain\Exceptions\AccountLockedException;
@@ -54,6 +55,7 @@ final class CustomerAuthController extends Controller
         private readonly IpHasher              $ipHasher,
         private readonly AuditServiceInterface $audit,
         private readonly PhoneNumberNormalizer $phoneNumbers,
+        private readonly ReviewedOrganisationMembershipService $organisationRegistry,
     ) {}
 
     // -------------------------------------------------------------------------
@@ -79,17 +81,17 @@ final class CustomerAuthController extends Controller
             'address.postal_code' => ['nullable', 'string', 'max:32'],
             'address.country_id' => ['nullable', 'uuid', 'required_with:address.city_id'],
             'address.district_id' => ['nullable', 'uuid', 'required_with:address.city_id'],
-            'address.state_province_id' => ['nullable', 'uuid', 'required_with:address.city_id'],
-            'address.city_id' => ['nullable', 'uuid', 'required_with:address.country_id,address.district_id,address.state_province_id'],
+            'address.state_province_id' => ['nullable', 'uuid'],
+            'address.city_id' => ['nullable', 'uuid', 'required_with:address.country_id,address.district_id'],
             'address.country_code' => ['nullable', 'string', 'size:2'],
         ]);
         $address = (array) $request->input('address', []);
-        if (isset($address['country_id'], $address['district_id'], $address['state_province_id'], $address['city_id'])) {
+        if (isset($address['country_id'], $address['district_id'], $address['city_id'])) {
             if (empty($address['line_1'])) {
                 throw \Illuminate\Validation\ValidationException::withMessages(['address.line_1' => 'Address line is required when selecting a city.']);
             }
             app(\App\Modules\Identity\Application\Services\GeographicMembershipService::class)->assertHierarchy(
-                $address['country_id'], $address['state_province_id'], $address['district_id'], $address['city_id'],
+                $address['country_id'], $address['state_province_id'] ?? null, $address['district_id'], $address['city_id'],
             );
         }
         $idempotencyKey = $request->header('X-Idempotency-Key', '');
@@ -150,7 +152,7 @@ final class CustomerAuthController extends Controller
                     ->whereNull('onboarding_channel')->update(['onboarding_channel' => 'customer_app', 'updated_at' => now()]);
             }
 
-            if (isset($address['country_id'], $address['district_id'], $address['state_province_id'], $address['city_id'])) {
+            if (isset($address['country_id'], $address['district_id'], $address['city_id'])) {
                 app(\App\Modules\Identity\Application\Services\GeographicMembershipService::class)->upsertAddress(
                     (string) $challenge->user_id, $address, 'customer_self_service', (string) $challenge->user_id,
                 );
@@ -280,8 +282,17 @@ final class CustomerAuthController extends Controller
                     'first_name' => trim($data['first_name']), 'last_name' => trim($data['last_name']),
                     'mobile_number' => $user->mobile_number, 'created_at' => now(), 'updated_at' => now(),
                 ]], ['user_id'], ['first_name', 'last_name', 'mobile_number', 'updated_at']);
-                DB::connection('identity')->table('identity.users')->where('id', (string) $userId)
-                    ->where('status', 'pending_verification')->update(['status' => 'active', 'updated_at' => now()]);
+                DB::connection('identity')->transaction(function () use ($userId): void {
+                    $activated = DB::connection('identity')->table('identity.users')->where('id', (string) $userId)
+                        ->where('status', 'pending_verification')->update(['status' => 'active', 'updated_at' => now()]);
+                    if ($activated > 0) {
+                        DB::connection('identity')->table('identity.customer_users')
+                            ->where('identity_user_id', (string) $userId)
+                            ->whereNotIn('status', ['suspended', 'closed', 'deactivated'])
+                            ->update(['status' => 'active', 'updated_at' => now()]);
+                    }
+                    $this->organisationRegistry->completePendingStaffInvitations((string) $userId);
+                });
 
                 $termsVersion = (string) config('identity.customer_terms_version', 'customer-onboarding-v1');
                 $this->audit->record(new AuditEventData(
@@ -383,12 +394,13 @@ final class CustomerAuthController extends Controller
     {
         $correlationId = $request->header('X-Correlation-ID', (string) Str::uuid());
 
-        $phone  = (string) $request->input('phone', '');
+        $phoneInput = (string) $request->input('phone', '');
         $method = (string) $request->input('method', 'pin');
 
-        if ($phone === '') {
+        if ($phoneInput === '') {
             return $this->errorResponse('VALIDATION', 'phone is required.', 422, $correlationId);
         }
+        $phone = $this->phoneNumbers->normalize($phoneInput);
 
         // Store phone + method in Redis; hand client an opaque challenge token.
         $rawToken   = base64_encode(random_bytes(32));
@@ -457,6 +469,7 @@ final class CustomerAuthController extends Controller
                 rawDeviceFingerprint: $rawFingerprint,
                 deviceName:           'Customer App',
                 platform:             'mobile',
+                actorContext:         'CUSTOMER',
             ));
 
             // Consume challenge (single-use).

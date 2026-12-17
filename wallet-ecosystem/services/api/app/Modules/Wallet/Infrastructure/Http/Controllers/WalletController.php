@@ -19,6 +19,7 @@ use App\Modules\Wallet\Infrastructure\Http\Requests\UnfreezeWalletRequest;
 use App\Modules\Wallet\Infrastructure\Http\Requests\UpdateWalletStatusRequest;
 use App\Modules\Wallet\Infrastructure\Http\Resources\WalletResource;
 use App\Modules\Wallet\Infrastructure\Repositories\EloquentWalletRepository;
+use App\Modules\Identity\Domain\Contracts\IdentityModuleContract;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
@@ -30,6 +31,7 @@ final class WalletController extends Controller
         private readonly WalletProvisioningService $provisioningService,
         private readonly WalletService             $walletService,
         private readonly EloquentWalletRepository  $walletRepository,
+        private readonly IdentityModuleContract   $identity,
     ) {}
 
     /** POST /v1/wallets — Admin creates wallet manually */
@@ -80,7 +82,7 @@ final class WalletController extends Controller
     {
         $correlationId = $request->header('X-Correlation-ID', (string) Str::uuid());
         $callerId      = $request->attributes->get('identity.user_id');
-        $hasReadAny    = $request->attributes->get('identity.permissions', []);
+        $canReadAny    = $this->identity->hasPermission((string) $callerId, 'wallet.read.any');
 
         $wallet = $this->walletRepository->findById($id);
 
@@ -89,7 +91,6 @@ final class WalletController extends Controller
         }
 
         // IDOR prevention: customers without wallet.read.any get 404 on other users' wallets
-        $canReadAny = in_array('wallet.read.any', (array) $hasReadAny, true);
         if (!$canReadAny && $wallet->owner_id !== $callerId) {
             return $this->error('WALLET_NOT_FOUND', 'Wallet not found.', 404, $correlationId);
         }

@@ -18,12 +18,12 @@ use Illuminate\Support\Facades\Route;
 */
 
 Route::prefix('v1/admin')->middleware(['identity.auth'])->group(static function (): void {
-    // Identity owns /users for administrator accounts. Customer portal reads use
-    // an explicit resource path to avoid provider-order route collisions.
+    // Admin user lifecycle is owned by Identity under /admin/users. Customer
+    // console operations use the explicit /admin/customers resource path.
     Route::get('customers', [AdminUserController::class, 'list'])
         ->middleware('identity.require-permission:admin.read');
     Route::post('customers/onboarding', [AdminUserController::class, 'initiateOnboarding'])
-        ->middleware('identity.require-permission:admin.write');
+        ->middleware(['identity.admin-account', 'identity.require-permission:adminapp.users.write']);
     Route::get('customers/{userId}', [AdminUserController::class, 'show'])
         ->middleware('identity.require-permission:admin.read');
 
@@ -46,19 +46,15 @@ Route::prefix('v1/admin')->middleware(['identity.auth'])->group(static function 
         ->middleware('identity.require-permission:admin.read');
 
     // — User Management (US-ADMIN-009–014) ————————————————————————
-    Route::get('users', [AdminUserController::class, 'list'])
-        ->middleware('identity.require-permission:admin.read');
-    Route::get('users/{userId}', [AdminUserController::class, 'show'])
-        ->middleware('identity.require-permission:admin.read');
-    Route::post('users/{userId}/suspend', [AdminUserController::class, 'suspend'])
+    Route::post('customers/{userId}/suspend', [AdminUserController::class, 'suspend'])
         ->middleware('identity.require-permission:admin.write');
-    Route::post('users/{userId}/reactivate', [AdminUserController::class, 'reactivate'])
+    Route::post('customers/{userId}/reactivate', [AdminUserController::class, 'reactivate'])
         ->middleware('identity.require-permission:admin.write');
-    Route::post('users/{userId}/reset-auth', [AdminUserController::class, 'resetAuth'])
+    Route::post('customers/{userId}/reset-auth', [AdminUserController::class, 'resetAuth'])
         ->middleware('identity.require-permission:admin.write');
-    Route::get('users/{userId}/sessions', [AdminUserController::class, 'sessions'])
+    Route::get('customers/{userId}/sessions', [AdminUserController::class, 'sessions'])
         ->middleware('identity.require-permission:admin.read');
-    Route::delete('users/{userId}/sessions/{sessionId}', [AdminUserController::class, 'terminateSession'])
+    Route::delete('customers/{userId}/sessions/{sessionId}', [AdminUserController::class, 'terminateSession'])
         ->middleware('identity.require-permission:admin.write');
 
     // — Wallet Management (US-ADMIN-015–021) —————————————————————

@@ -2,8 +2,8 @@ import { redirect } from 'next/navigation';
 import { cookies } from 'next/headers';
 import { readTokenCookie } from '@/lib/auth/token-cookies';
 
-/** Root index — redirect based on session cookie presence. */
+/** Route through the client auth gate so permissions load before dashboard navigation. */
 export default function RootPage() {
   const token = readTokenCookie(cookies());
-  redirect(token ? '/dashboard' : '/login');
+  redirect(token ? '/login?callbackUrl=%2Fdashboard' : '/login');
 }

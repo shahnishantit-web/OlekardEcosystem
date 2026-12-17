@@ -1,6 +1,7 @@
 <?php
 
 use App\Modules\Integration\Infrastructure\Jobs\DeliverAdminRetryIntentsJob;
+use App\Modules\CommunityFuneral\Application\Jobs\CloseExpiredFuneralCases;
 use App\Modules\Payment\Application\Jobs\MonitorDisputeDeadlinesJob;
 use App\Modules\Payment\Application\Jobs\PayoutReservationExpiryJob;
 use App\Modules\Payment\Application\Jobs\SettlementAgeingCheckJob;
@@ -52,3 +53,6 @@ Schedule::job(SettlementAgeingCheckJob::class)->daily()->withoutOverlapping();
 
 // P18: Expire payout reservations that have passed their awaiting_approval window
 Schedule::job(PayoutReservationExpiryJob::class)->hourly()->withoutOverlapping();
+
+// Close Funeral Assistance cases promptly at their configured contribution deadline.
+Schedule::job(CloseExpiredFuneralCases::class)->everyMinute()->withoutOverlapping();

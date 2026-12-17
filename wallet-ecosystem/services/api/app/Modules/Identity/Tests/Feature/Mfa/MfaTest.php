@@ -46,6 +46,18 @@ function mfaCreateUser(string $mobile, string $fingerprint = 'mfa-device-fp', st
         'actor_type'    => $actorType,
     ]);
 
+    \DB::connection('identity')->table($actorType === 'ADMIN' ? 'identity.admin_users' : 'identity.customer_users')
+        ->updateOrInsert(
+            ['identity_user_id' => $user->id],
+            [
+                'id' => (string) \Ramsey\Uuid\Uuid::uuid7(),
+                'status' => 'active',
+                'provisioning_source' => 'test_fixture',
+                'created_at' => now(),
+                'updated_at' => now(),
+            ],
+        );
+
     $credRepo->create([
         'user_id'         => $user->id,
         'credential_type' => 'pin',

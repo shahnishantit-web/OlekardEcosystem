@@ -6,7 +6,7 @@ namespace App\Modules\Events\Application;
 
 use App\Modules\Events\Domain\Exceptions\CurrencyReviewRequired;
 use App\Modules\Events\Domain\Permissions\EventPermissions;
-use App\Modules\Identity\Domain\Contracts\OrganisationMembershipAuthority;
+use App\Modules\Events\Domain\Contracts\EventOrganisationMembershipAuthority;
 use App\Modules\MultiCurrency\Domain\Contracts\CurrencyDefinitionGuard;
 use App\Modules\Platform\Domain\Contracts\AuditServiceInterface;
 use App\Modules\Platform\Domain\ValueObjects\AuditEventData;
@@ -20,7 +20,7 @@ final class EventCurrencyAssignmentService
     public function __construct(
         private readonly ScopedEventAuthorization $authorization,
         private readonly CurrencyDefinitionGuard $currencyDefinitions,
-        private readonly OrganisationMembershipAuthority $membership,
+        private readonly EventOrganisationMembershipAuthority $membership,
     ) {}
 
     /** @return array<string, mixed> */
@@ -43,7 +43,7 @@ final class EventCurrencyAssignmentService
             $db = DB::connection('community_services');
             $event = $db->table('community_services.event_drafts')->where('id', $eventId)->lockForUpdate()->first();
             abort_if($event === null, 404, 'Event was not found.');
-            $this->membership->assertActiveMembership($actorId, (string) $event->organisation_id);
+            $this->membership->assertActiveStaffAffiliation($actorId, (string) $event->organisation_id);
             $this->authorization->lockEventAssignment($actorId, (string) $event->organisation_id, $eventId, EventPermissions::CURRENCY_ASSIGN);
             if ($event->currency_locked_at !== null) {
                 abort(409, 'Event currency and precision are locked by its first durable order or inventory hold.');

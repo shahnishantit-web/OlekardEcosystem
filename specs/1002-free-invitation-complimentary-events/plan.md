@@ -165,3 +165,22 @@ Overall P26 remains PARTIAL. Production bootstrap, publication, sales, deploymen
 ## Final authority and closure reconciliation (2026-11-04)
 
 T028's current accepted development scope is the protected Platform API plus Events integration; the checked-in plan/acceptance criteria do not require a dedicated terms UI. The scoped PHPStan timeout was superseded by a completed zero-error run. The terms guard now has successful-path lock-conflict and callback-exception release tests; no process-termination test or global cross-service atomicity claim is made. T014 is formally dispositioned for P26 scope by P26-SC-014; only Constitution Principle 15 release acceptance remains for a release, with its actual approver not specified in repository policy. The precise external owner records, governing sources, role authorities and closure evidence are in the consolidated acceptance request at the end of `remediation-register.md`.
+
+## 2026-12-14 implementation plan addendum
+
+### Workstream priorities
+1. Keep event organisation registration, review, approval, and staff affiliations inside the Events bounded context; preserve existing IDs by an additive, repeatable backfill. Keep Identity as the source of person identity and shared authentication only.
+2. Keep event creation, review, approval, and publication permissions event scoped, audited, and server enforced. Staff affiliation to an approved event organisation becomes active immediately after authorised assignment; it does not require the organisation creator/reviewer/approver chain again.
+3. Require Customer authentication and verified recipient matching for invitations. Keep Customer and Consumer variants aligned until client approval to retire one.
+4. Keep gate admission online-only and fail closed on unavailable or ambiguous server responses; no offline cache or admission.
+5. Verify migrations, permissions, invitation/admission, both attendee variants, and Admin organisation authoring through isolated services and a connected Android device where supported.
+
+### Boundaries and compatibility
+Events-owned organisation IDs use the existing UUIDs during backfill so event drafts, assignments, sponsors, and reports remain referentially readable. Shared Identity user IDs, authentication, role/permission checks, and account eligibility remain authoritative. No organisation or staff record is written back to Identity from the Events onboarding flow. Existing Identity organisations remain available to their current non-Events consumers.
+
+### Release gates
+No production activation, payment, publication, or offline admission is implied. Preserve existing P25/P26 production deny-by-default gates and owner decisions. Customer/Consumer retirement is pending client approval.
+
+## 2026-12-14 delivery status
+
+The Events-owned organisation, API, Admin, backfill, and focused regression work is implemented. The migration is additive and ID preserving, and the isolated replay test verifies repeatability. Customer and Consumer remain separate supported variants; Agent admission remains online-only. Do not migrate production until the generated migration conflict log is reviewed. Deployment order is API/migration, verify records and permissions, Admin, then verify the installed mobile variants. Client retirement approval and release/security acceptance remain pending. Device end-to-end is unverified because no OleKard apps were installed on the attached device.

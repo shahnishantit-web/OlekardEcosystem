@@ -9,7 +9,47 @@ use Illuminate\Support\Facades\Route;
 Route::get('api/v1/community/funeral/readiness', [FuneralAssistanceController::class, 'readiness'])
     ->middleware('identity.auth');
 
+Route::post('api/v1/community/funeral/admin/users/{userId}/address/verify', [FuneralAssistanceController::class, 'verifyCustomerAddress'])
+    ->middleware(['identity.auth','identity.admin-account','identity.require-permission:community.funeral.manage','idempotency:require-identity']);
+
 Route::prefix('api/v1/community/funeral')->middleware(['identity.auth', FuneralReadinessGate::class])->group(function (): void {
+    Route::get('/cases', [FuneralAssistanceController::class, 'publicCases'])->middleware('identity.require-actor-type:customer');
+    Route::get('/cases/{caseId}', [FuneralAssistanceController::class, 'publicCase'])->middleware('identity.require-actor-type:customer');
+    Route::get('/my/cases', [FuneralAssistanceController::class, 'myCases'])->middleware('identity.require-actor-type:customer');
+    Route::get('/agent/my-cases', [FuneralAssistanceController::class, 'operatorCases'])->middleware('identity.require-actor-type:agent');
+    Route::get('/agent/communities', [FuneralAssistanceController::class, 'communities'])->middleware('identity.require-actor-type:agent');
+    Route::get('/agent/communities/{communityId}/customer-candidates', [FuneralAssistanceController::class, 'agentCaseCustomerCandidates'])->middleware('identity.require-actor-type:agent');
+    Route::patch('/cases/{caseId}/resubmit', [FuneralAssistanceController::class, 'resubmitCase'])->middleware('idempotency:require-identity');
+    Route::get('/my/location-eligibility', [FuneralAssistanceController::class, 'myLocationEligibility'])->middleware('identity.require-actor-type:customer');
+    Route::get('/my/eligible-communities', [FuneralAssistanceController::class, 'eligibleCommunities'])->middleware('identity.require-actor-type:customer');
+    Route::get('/my/case-contributions', [FuneralAssistanceController::class, 'myCaseContributions'])->middleware('identity.require-actor-type:customer');
+    Route::post('/cases/{caseId}/contributions', [FuneralAssistanceController::class, 'contributeToCase'])->middleware(['identity.require-actor-type:customer','idempotency:require-identity']);
+    Route::post('/cases/customer', [FuneralAssistanceController::class, 'createCase'])->middleware(['identity.require-actor-type:customer','idempotency:require-identity']);
+    Route::post('/cases/admin', [FuneralAssistanceController::class, 'createCase'])
+        ->middleware(['identity.admin-account','identity.require-permission:community.funeral.manage','idempotency:require-identity']);
+    Route::post('/cases/agent', [FuneralAssistanceController::class, 'createCase'])
+        ->middleware(['identity.require-actor-type:agent','identity.require-permission:community.funeral.manage','idempotency:require-identity']);
+    Route::get('/communities/{communityId}/cases', [FuneralAssistanceController::class, 'communityCases'])
+        ->middleware(['identity.admin-account','identity.require-permission:community.funeral.manage']);
+    Route::get('/communities/{communityId}/customer-candidates', [FuneralAssistanceController::class, 'caseCustomerCandidates'])
+        ->middleware(['identity.admin-account','identity.require-permission:community.funeral.manage']);
+    Route::post('/cases/{caseId}/decisions/{action}', [FuneralAssistanceController::class, 'decideCase'])
+        ->whereIn('action', ['forward','approve','return','reject','publish','close'])
+        ->middleware(['identity.admin-account','identity.require-permission:community.funeral.review','idempotency:require-identity']);
+    Route::post('/cases/{caseId}/complete', [FuneralAssistanceController::class, 'completeCase'])
+        ->middleware(['identity.admin-account','identity.require-permission:community.funeral.payout.approve','idempotency:require-identity']);
+    Route::post('/cases/{caseId}/payout-recipient/approve', [FuneralAssistanceController::class, 'approveCasePayoutRecipient'])
+        ->middleware(['identity.admin-account','identity.require-permission:community.funeral.review','idempotency:require-identity']);
+    Route::post('/cases/{caseId}/payout/reconcile', [FuneralAssistanceController::class, 'reconcileCasePayout'])
+        ->middleware(['identity.admin-account','identity.require-permission:community.funeral.payout.request','idempotency:require-identity']);
+    Route::post('/cases/{caseId}/payout/prepare', [FuneralAssistanceController::class, 'prepareCasePayout'])
+        ->middleware(['identity.admin-account','identity.require-permission:community.funeral.payout.request','idempotency:require-identity']);
+    Route::post('/cases/{caseId}/payout/approve', [FuneralAssistanceController::class, 'approveCasePayout'])
+        ->middleware(['identity.admin-account','identity.require-permission:community.funeral.payout.approve','idempotency:require-identity']);
+    Route::post('/cases/{caseId}/payout/hold-resolution', [FuneralAssistanceController::class, 'requestPayoutHoldResolution'])
+        ->middleware(['identity.admin-account','identity.require-permission:community.funeral.payout.request','idempotency:require-identity']);
+    Route::post('/cases/{caseId}/payout/hold-resolution/approve', [FuneralAssistanceController::class, 'approvePayoutHoldResolution'])
+        ->middleware(['identity.admin-account','identity.require-permission:community.funeral.payout.approve','idempotency:require-identity']);
     Route::get('/organisations', [FuneralAssistanceController::class, 'organisations']);
     Route::get('/communities', [FuneralAssistanceController::class, 'communities']);
     Route::get('/communities/{communityId}/workspace', [FuneralAssistanceController::class, 'workspace']);

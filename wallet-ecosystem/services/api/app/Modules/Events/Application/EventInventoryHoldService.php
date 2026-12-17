@@ -65,7 +65,10 @@ final class EventInventoryHoldService
                     || $event->expires_at === null || $event->expiry_review_required || $event->schedule_review_required || now()->greaterThanOrEqualTo($event->expires_at)) {
                     abort(409, 'Inventory can be held only for the active, current published event version.');
                 }
-                if ($event->hold_duration_seconds === null || (int) $event->hold_duration_seconds < 1) {
+                $holdDurationSeconds = $event->hold_duration_seconds === null
+                    ? (int) config('events.inventory_hold_duration_seconds', 0)
+                    : (int) $event->hold_duration_seconds;
+                if ($holdDurationSeconds < 1) {
                     abort(409, 'No positive inventory hold duration is configured.');
                 }
                 $salesStart = new DateTimeImmutable((string) $event->sales_start_at);
@@ -118,7 +121,7 @@ final class EventInventoryHoldService
                 abort_if($issuedCategoryTotal + $heldCategoryTotal + $orderQuantity > (int) $category->capacity, 409,
                     'Requested quantity exceeds remaining ticket-category capacity.');
 
-                $requestedExpiry = $now->modify('+'.(int) $event->hold_duration_seconds.' seconds');
+                $requestedExpiry = $now->modify('+'.$holdDurationSeconds.' seconds');
                 $expiresAt = $requestedExpiry < $eventStart ? $requestedExpiry : $eventStart;
                 if ($expiresAt <= $now) {
                     abort(409, 'The configured hold cannot extend beyond the event start.');

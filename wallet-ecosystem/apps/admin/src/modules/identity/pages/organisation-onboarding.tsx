@@ -11,17 +11,23 @@ import { Ban, Pencil, Trash2 } from 'lucide-react';
 
 type Organisation = {
   id: string; registry_reference: string; display_name: string; status: string;
+  organisation_type?: string;
+  country_id?: string | null;
   evidence_reference: string; requested_by: string; creator_email?: string;
   reviewed_by?: string | null; reviewer_email?: string | null; reviewer_comments?: string | null;
   approved_by?: string | null; approver_email?: string | null; approver_comments?: string | null;
   created_at: string; updated_at: string;
 };
+type CountryOption = { id: string; display_name: string; level: string };
 type Stage = 'mine' | 'review' | 'approval';
 
 export function OrganisationOnboardingPage() {
   const { authenticatedClient, hasPermission } = useAuth();
   const [registryReference, setRegistryReference] = useState('');
   const [displayName, setDisplayName] = useState('');
+  const [organisationType, setOrganisationType] = useState('other');
+  const [countryId, setCountryId] = useState('');
+  const [countries, setCountries] = useState<CountryOption[]>([]);
   const [evidenceReference, setEvidenceReference] = useState('');
   const [queue, setQueue] = useState<Organisation[]>([]);
   const [organisationDirectory, setOrganisationDirectory] = useState<Organisation[]>([]);
@@ -29,6 +35,8 @@ export function OrganisationOnboardingPage() {
   const [deletingOrganisation, setDeletingOrganisation] = useState<Organisation | null>(null);
   const [editRegistryReference, setEditRegistryReference] = useState('');
   const [editDisplayName, setEditDisplayName] = useState('');
+  const [editOrganisationType, setEditOrganisationType] = useState('other');
+  const [editCountryId, setEditCountryId] = useState('');
   const [selected, setSelected] = useState<Organisation | null>(null);
   const [queueView, setQueueView] = useState<Stage | null>(null);
   const [comments, setComments] = useState('');
@@ -51,6 +59,12 @@ export function OrganisationOnboardingPage() {
     } catch (cause) { setError(readError(cause)); }
   }, [authenticatedClient, stage]);
   useEffect(() => { void loadQueue(); }, [loadQueue]);
+  useEffect(() => {
+    if (!authenticatedClient) return;
+    void authenticatedClient.get<CountryOption[]>('/v1/identity/locations?level=country')
+      .then(response => setCountries(response.data))
+      .catch(cause => setError(readError(cause)));
+  }, [authenticatedClient]);
 
   const loadOrganisationDirectory = useCallback(async () => {
     if (!authenticatedClient || !canRead) return;
@@ -77,10 +91,10 @@ export function OrganisationOnboardingPage() {
     setBusy(true); setError(''); setNotice('');
     try {
       const response = await authenticatedClient.post<{ id: string; status: string }>('/v1/identity/organisations/', {
-        registry_reference: registryReference.trim(), display_name: displayName.trim(), evidence_reference: evidenceReference.trim(),
+        registry_reference: registryReference.trim(), display_name: displayName.trim(), evidence_reference: evidenceReference.trim(), organisation_type: organisationType, country_id: countryId || null,
       }, { idempotencyKey: crypto.randomUUID() });
       setNotice(`Organisation request ${response.data.id} submitted for review.`);
-      setRegistryReference(''); setDisplayName(''); setEvidenceReference(''); await loadQueue();
+      setRegistryReference(''); setDisplayName(''); setEvidenceReference(''); setOrganisationType('other'); setCountryId(''); await loadQueue();
     } catch (cause) { setError(readError(cause)); } finally { setBusy(false); }
   }
 
@@ -103,6 +117,8 @@ export function OrganisationOnboardingPage() {
     setEditingId(org.id);
     setEditRegistryReference(org.registry_reference);
     setEditDisplayName(org.display_name);
+    setEditOrganisationType(org.organisation_type ?? 'other');
+    setEditCountryId(org.country_id ?? '');
     setError('');
   }
 
@@ -112,7 +128,7 @@ export function OrganisationOnboardingPage() {
     setBusy(true); setError(''); setNotice('');
     try {
       await authenticatedClient.put(`/v1/identity/organisations/${encodeURIComponent(editingId)}`, {
-        registry_reference: editRegistryReference.trim(), display_name: editDisplayName.trim(),
+        registry_reference: editRegistryReference.trim(), display_name: editDisplayName.trim(), organisation_type: editOrganisationType, country_id: editCountryId || null,
       }, { idempotencyKey: crypto.randomUUID() });
       setNotice('Organisation details updated.');
       setEditingId(null);
@@ -161,6 +177,8 @@ export function OrganisationOnboardingPage() {
       <form onSubmit={(event) => void requestOrganisation(event)} className="grid max-w-2xl gap-4">
         <label className="grid gap-1 text-sm">Registry reference<input required maxLength={120} value={registryReference} onChange={e => setRegistryReference(e.target.value)} className="rounded border border-border px-3 py-2" /></label>
         <label className="grid gap-1 text-sm">Organisation name<input required maxLength={200} value={displayName} onChange={e => setDisplayName(e.target.value)} className="rounded border border-border px-3 py-2" /></label>
+        <label className="grid gap-1 text-sm">Organisation type<select required value={organisationType} onChange={e => setOrganisationType(e.target.value)} className="rounded border border-border px-3 py-2">{organisationTypes.map(([value,label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+        <label className="grid gap-1 text-sm">Country<select value={countryId} onChange={e => setCountryId(e.target.value)} className="rounded border border-border px-3 py-2"><option value="">Select country (optional)</option>{countries.map(country => <option key={country.id} value={country.id}>{country.display_name}</option>)}</select></label>
         <label className="grid gap-1 text-sm">Evidence reference<input required maxLength={255} value={evidenceReference} onChange={e => setEvidenceReference(e.target.value)} className="rounded border border-border px-3 py-2" /></label>
         <Button type="submit" disabled={busy}>Submit organisation</Button>
       </form>
@@ -177,7 +195,7 @@ export function OrganisationOnboardingPage() {
     {selected && <Card className="p-5">
       <div className="mb-4 flex items-center justify-between"><h2 className="text-base font-semibold">Organisation details</h2><Button type="button" variant="secondary" onClick={() => setSelected(null)}>Close</Button></div>
       <dl className="mb-6 grid gap-3 sm:grid-cols-2">{[
-        ['Request ID', selected.id], ['Organisation name', selected.display_name], ['Registry reference', selected.registry_reference], ['Status', selected.status.replaceAll('_', ' ')], ['Evidence reference', selected.evidence_reference], ['Creator', selected.creator_email ?? selected.requested_by], ['Submitted', new Date(selected.created_at).toLocaleString()], ['Reviewer', selected.reviewer_email ?? selected.reviewed_by ?? 'Not reviewed'], ['Reviewer comments', displayComment(selected.reviewer_comments, 'No reviewer comments')], ['Approver', selected.approver_email ?? selected.approved_by ?? 'Not approved'], ['Approver comments', displayComment(selected.approver_comments, 'No approver comments')],
+        ['Request ID', selected.id], ['Organisation name', selected.display_name], ['Organisation type', organisationTypeLabel(selected.organisation_type)], ['Registry reference', selected.registry_reference], ['Status', selected.status.replaceAll('_', ' ')], ['Evidence reference', selected.evidence_reference], ['Creator', selected.creator_email ?? selected.requested_by], ['Submitted', new Date(selected.created_at).toLocaleString()], ['Reviewer', selected.reviewer_email ?? selected.reviewed_by ?? 'Not reviewed'], ['Reviewer comments', displayComment(selected.reviewer_comments, 'No reviewer comments')], ['Approver', selected.approver_email ?? selected.approved_by ?? 'Not approved'], ['Approver comments', displayComment(selected.approver_comments, 'No approver comments')],
       ].map(([label,value]) => <div key={label}><dt className="text-xs font-medium text-text-secondary">{label}</dt><dd className="break-words text-sm">{value}</dd></div>)}</dl>
       {((canReview && selected.status === 'pending_review') || (canApprove && selected.status === 'pending_approval')) && <form onSubmit={(event) => void processRequest(event)} className="grid max-w-2xl gap-4 border-t border-border pt-4">
         <h3 className="font-semibold">{selected.status === 'pending_review' ? 'Reviewer decision' : 'Approver decision'}</h3>
@@ -196,9 +214,9 @@ export function OrganisationOnboardingPage() {
       {!canRead ? <p className="text-sm text-text-secondary">You need organisation registry read permission to view the organisation directory.</p>
         : organisationDirectory.length === 0 ? <p className="text-sm text-text-secondary">No organisation records found.</p>
           : <table className="w-full min-w-[1000px] border-collapse text-left text-sm">
-            <thead><tr className="border-b border-border"><th className="p-2">Organisation</th><th className="p-2">Registry reference</th><th className="p-2">Submitted by</th><th className="p-2">Status</th><th className="p-2">Updated</th><th className="p-2">Actions</th></tr></thead>
+            <thead><tr className="border-b border-border"><th className="p-2">Organisation</th><th className="p-2">Type</th><th className="p-2">Registry reference</th><th className="p-2">Submitted by</th><th className="p-2">Status</th><th className="p-2">Updated</th><th className="p-2">Actions</th></tr></thead>
             <tbody>{organisationDirectory.map(org => <tr key={org.id} className="border-b border-border align-top">
-              <td className="p-2">{org.display_name}</td><td className="p-2">{org.registry_reference}</td><td className="p-2">{org.creator_email ?? org.requested_by}</td><td className="p-2 capitalize">{org.status.replaceAll('_', ' ')}</td><td className="p-2">{new Date(org.updated_at).toLocaleString()}</td>
+              <td className="p-2">{org.display_name}</td><td className="p-2">{organisationTypeLabel(org.organisation_type)}</td><td className="p-2">{org.registry_reference}</td><td className="p-2">{org.creator_email ?? org.requested_by}</td><td className="p-2 capitalize">{org.status.replaceAll('_', ' ')}</td><td className="p-2">{new Date(org.updated_at).toLocaleString()}</td>
               <td className="whitespace-nowrap p-2"><div className="inline-flex min-w-max flex-nowrap items-center gap-2">
                 {canRequest && org.status !== 'deleted' && <Button type="button" variant="secondary" title="Edit" aria-label={`Edit ${org.display_name}`} className="w-10 px-0" disabled={busy} onClick={() => beginEdit(org)}><Pencil className="h-4 w-4" aria-hidden="true" /></Button>}
                 {hasPermission('organisation.registry.revoke') && org.status === 'active' && <Button type="button" variant="secondary" title="Deactivate" aria-label={`Deactivate ${org.display_name}`} className="w-10 px-0" disabled={busy} onClick={() => void deactivateOrganisation(org)}><Ban className="h-4 w-4" aria-hidden="true" /></Button>}
@@ -217,6 +235,8 @@ export function OrganisationOnboardingPage() {
       <form onSubmit={event => void saveEdit(event)} className="grid gap-4">
         <label className="grid gap-1 text-sm">Organisation name<input required maxLength={200} value={editDisplayName} onChange={event => setEditDisplayName(event.target.value)} className="rounded border border-border px-3 py-2" /></label>
         <label className="grid gap-1 text-sm">Registry reference<input required maxLength={120} value={editRegistryReference} onChange={event => setEditRegistryReference(event.target.value)} className="rounded border border-border px-3 py-2" /></label>
+        <label className="grid gap-1 text-sm">Organisation type<select required value={editOrganisationType} onChange={event => setEditOrganisationType(event.target.value)} className="rounded border border-border px-3 py-2">{organisationTypes.map(([value,label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+        <label className="grid gap-1 text-sm">Country<select value={editCountryId} onChange={event => setEditCountryId(event.target.value)} className="rounded border border-border px-3 py-2"><option value="">Keep current / unset</option>{countries.map(country => <option key={country.id} value={country.id}>{country.display_name}</option>)}</select></label>
         <div className="flex justify-end gap-2"><Button type="button" variant="secondary" disabled={busy} onClick={() => setEditingId(null)}>Cancel</Button><Button type="submit" disabled={busy}>Save changes</Button></div>
       </form>
     </Dialog>
@@ -237,4 +257,14 @@ function readError(cause: unknown): string {
 function displayComment(value: string | null | undefined, emptyLabel: string): string {
   const comment = value?.trim() ?? '';
   return comment.length > 0 ? comment : emptyLabel;
+}
+
+const organisationTypes = [
+  ['sports_club', 'Sports club'], ['social_club', 'Social club'], ['church', 'Church / religious organisation'],
+  ['school', 'School / education'], ['ngo', 'NGO'], ['community_organisation', 'Community organisation'],
+  ['event_organiser', 'Event organiser'], ['promoter', 'Promoter'], ['business', 'Business'], ['other', 'Other'],
+] as const;
+
+function organisationTypeLabel(value?: string): string {
+  return organisationTypes.find(([key]) => key === value)?.[1] ?? 'Other';
 }

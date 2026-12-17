@@ -18,6 +18,12 @@ type EventDraft = {
   lineup?: string | null;
   gallery_image_urls?: string[] | null;
   status: string;
+  approval_workflow?: 'standard' | 'separate_review';
+  submitted_version?: number | null;
+  approved_version?: number | null;
+  published_version?: number | null;
+  rejection_reason?: string | null;
+  published_snapshot?: Record<string, unknown> | null;
   sales_state: string;
   lifecycle_state?: string;
   event_format: 'physical' | 'online' | 'hybrid';
@@ -46,6 +52,7 @@ type EventDraft = {
   categories: EventCategory[];
   [key: string]: unknown;
 };
+type EventReviewAudit = { id: string; actor_id: string; admin_account_id: string | null; action: string; version: number; comment: string | null; created_at: string };
 
 type EventCategory = { id?: string; name: string; capacity: number; price_minor: number; allocation_type: 'paid' | 'free' | 'complimentary'; complimentary_quota?: number | null; max_per_person?: number | null };
 type OrganisationOption = { id: string; display_name: string; registry_reference: string; status: string };
@@ -104,6 +111,22 @@ type IssuedAuthorityAssignment = {
   permission_slug: string;
   revoked_at: string | null;
 };
+type EventGate = {
+  id: string;
+  event_id: string;
+  name: string;
+  status: string;
+  assignments: Array<{ id: string; actor_id: string; email: string | null; mobile_number: string | null; permission_slug: string; revoked_at: string | null }>;
+};
+type TeamRoleAssignment = { id: string; actor_id: string; role_key: string; scope_type: 'organisation' | 'event'; event_id: string | null; reason_code: string; granted_at: string; email: string | null };
+const teamRoleOptions = [
+  { key: 'event_creator', label: 'Event Creator' },
+  { key: 'event_reviewer', label: 'Event Reviewer' },
+  { key: 'event_publisher', label: 'Event Publisher' },
+  { key: 'event_finance', label: 'Finance' },
+  { key: 'event_sales', label: 'Sales Operations' },
+  { key: 'event_gate_manager', label: 'Gate Manager' },
+] as const;
 
 type AttendanceCategory = {
   category: string;
@@ -119,6 +142,11 @@ export function EventAuthoringPage() {
   const { authenticatedClient, hasPermission, user } = useAuth();
   const [organisationId, setOrganisationId] = useState('');
   const [organisations, setOrganisations] = useState<OrganisationOption[]>([]);
+  const [teamAssigneeId, setTeamAssigneeId] = useState('');
+  const [teamRoleKey, setTeamRoleKey] = useState<string>('event_creator');
+  const [teamRoleScope, setTeamRoleScope] = useState<'organisation' | 'event'>('organisation');
+  const [teamRoleReason, setTeamRoleReason] = useState('');
+  const [teamRoleAssignments, setTeamRoleAssignments] = useState<TeamRoleAssignment[]>([]);
   const [currencies, setCurrencies] = useState<CurrencyOption[]>([]);
   const [currencyCode, setCurrencyCode] = useState('');
   const [currencyApprovalReference, setCurrencyApprovalReference] = useState('');
@@ -142,9 +170,17 @@ export function EventAuthoringPage() {
   const [eventId, setEventId] = useState('');
   const [draft, setDraft] = useState<EventDraft | null>(null);
   const [eventForm, setEventForm] = useState<EventForm>(emptyEventForm);
+  const [draftValidationMessage, setDraftValidationMessage] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
+  const [separateReview, setSeparateReview] = useState(true);
+  const [reviewHistory, setReviewHistory] = useState<EventReviewAudit[]>([]);
   const [attendance, setAttendance] = useState<AttendanceCategory[] | null>(null);
+  const [gates, setGates] = useState<EventGate[]>([]);
+  const [gateAttendants, setGateAttendants] = useState<ActorOption[]>([]);
+  const [newGateName, setNewGateName] = useState('');
+  const [gateAssigneeId, setGateAssigneeId] = useState('');
+  const [gateAssignmentReason, setGateAssignmentReason] = useState('event_gate_assignment');
   const [eventReport, setEventReport] = useState<EventReport | null>(null);
   const [cancellationRequests, setCancellationRequests] = useState<CancellationRequest[]>([]);
   const [cancellationReason, setCancellationReason] = useState('');
@@ -172,6 +208,7 @@ export function EventAuthoringPage() {
   const updateEventForm = <K extends keyof EventForm>(field: K, value: EventForm[K]) => {
     createDraftIdempotencyKey.current = null;
     saveDraftIdempotencyKey.current = null;
+    setDraftValidationMessage('');
     setEventForm(current => ({ ...current, [field]: value }));
   };
   const categoryCapacityTotal = eventForm.categories.reduce((total, category) => total + (Number(category.capacity) || 0), 0);
@@ -186,27 +223,36 @@ export function EventAuthoringPage() {
     void authenticatedClient.get<CurrencyOption[]>('/v1/multi-currency/currencies')
       .then(response => setCurrencies(response.data.filter(currency => currency.is_active)))
       .catch(() => setCurrencies([]));
-  }, [authenticatedClient]);
+  }, [authenticatedClient, hasPermission]);
 
   useEffect(() => {
-    if (!authenticatedClient || !organisationId) { setEventRows([]); setEventId(''); setOrganisationMembers([]); setSponsorReportViewers([]); return; }
-    if (hasPermission('events.assignment.grant')) {
+    if (!authenticatedClient || !organisationId) { setEventRows([]); setEventId(''); setOrganisationMembers([]); setTeamRoleAssignments([]); setSponsorReportViewers([]); return; }
+    if (hasPermission('events.organisation.staff.manage')) {
+      setTeamRoleAssignments([]);
       void authenticatedClient.get<ActorOption[]>(`/v1/events/organisations/${organisationId}/members`)
         .then(response => setOrganisationMembers(response.data))
         .catch(() => setOrganisationMembers([]));
+      void authenticatedClient.get<TeamRoleAssignment[]>(`/v1/events/organisations/${organisationId}/team-roles`)
+        .then(response => setTeamRoleAssignments(response.data))
+        .catch(() => setTeamRoleAssignments([]));
     } else setOrganisationMembers([]);
     if (hasPermission('events.event.update')) {
       void authenticatedClient.get<ActorOption[]>(`/v1/events/organisations/${organisationId}/sponsor-report-viewers`)
         .then(response => setSponsorReportViewers(response.data))
         .catch(() => setSponsorReportViewers([]));
     } else setSponsorReportViewers([]);
-    void authenticatedClient.get<SponsorOption[]>(`/v1/events/organisations/${organisationId}/sponsors`)
-      .then(response => { setSponsors(response.data); setSponsorPocEnabled(true); })
-      .catch(() => { setSponsors([]); setSponsorPocEnabled(false); });
+    if (hasPermission('events.event.update')) {
+      void authenticatedClient.get<SponsorOption[]>(`/v1/events/organisations/${organisationId}/sponsors`)
+        .then(response => { setSponsors(response.data); setSponsorPocEnabled(true); })
+        .catch(() => { setSponsors([]); setSponsorPocEnabled(false); });
+    } else {
+      setSponsors([]);
+      setSponsorPocEnabled(false);
+    }
   }, [authenticatedClient, organisationId, hasPermission]);
 
   useEffect(() => {
-    if (!authenticatedClient || !organisationId) {
+    if (!authenticatedClient || !organisationId || !hasPermission('events.event.read')) {
       setEventRows([]);
       return;
     }
@@ -219,7 +265,7 @@ export function EventAuthoringPage() {
       .then(response => { if (active) setEventRows(response.data); })
       .catch(error => { if (active) showError(error); });
     return () => { active = false; };
-  }, [authenticatedClient, organisationId, eventSearch]);
+  }, [authenticatedClient, organisationId, eventSearch, hasPermission]);
 
   const createSponsor = async () => {
     if (!authenticatedClient || !organisationId) return;
@@ -404,6 +450,7 @@ export function EventAuthoringPage() {
 
   const acceptDraft = (value: EventDraft) => {
     setDraft(value);
+    setSeparateReview(true);
     setEventId(value.id);
     setOrganisationId(value.organisation_id);
     setEventForm({
@@ -422,11 +469,15 @@ export function EventAuthoringPage() {
 
   const createDraft = async () => {
     if (!authenticatedClient || !organisationId) return;
-    if (categoryCapacityExceeded || scheduleErrors.length > 0) {
-      setMessage(scheduleErrors.length > 0 ? scheduleErrors.join(' ') : `Ticket category capacities total ${categoryCapacityTotal}, exceeding the event capacity of ${eventForm.capacity}.`);
+    if (eventForm.categories.length === 0) {
+      setDraftValidationMessage('Add at least one ticket category before creating the draft.');
       return;
     }
-    setBusy(true); setMessage('');
+    if (categoryCapacityExceeded || scheduleErrors.length > 0) {
+      setDraftValidationMessage(scheduleErrors.length > 0 ? scheduleErrors.join(' ') : `Ticket category capacities total ${categoryCapacityTotal}, exceeding the event capacity of ${eventForm.capacity}.`);
+      return;
+    }
+    setBusy(true); setMessage(''); setDraftValidationMessage('');
     try {
       const response = await authenticatedClient.post<EventDraft>(
         `/v1/events/organisations/${organisationId}/drafts`,
@@ -447,6 +498,8 @@ export function EventAuthoringPage() {
     try {
       const response = await authenticatedClient.get<EventDraft>(`/v1/events/${eventId}`);
       acceptDraft(response.data);
+      const reviewResponse = await authenticatedClient.get<EventReviewAudit[]>(`/v1/events/${eventId}/review-history`);
+      setReviewHistory(reviewResponse.data);
       const linkedSponsorsResponse = await authenticatedClient.get<LinkedSponsor[]>(`/v1/events/${eventId}/sponsors`);
       setLinkedSponsors(linkedSponsorsResponse.data);
       await loadPocEventEnd(eventId);
@@ -496,6 +549,40 @@ export function EventAuthoringPage() {
       setComplimentaryAssignments(items => [...items.filter(item => item.id !== response.data.id), response.data]);
       setMessage('Organisation-scoped approval assignment granted by the authorized assignment service.');
       setComplimentaryAssigneeId(''); setComplimentaryAssignmentReason('');
+    } catch (error) { showError(error); }
+    finally { setBusy(false); }
+  };
+
+  const assignTeamRole = async () => {
+    if (!authenticatedClient || !organisationId || !teamAssigneeId || !teamRoleReason.trim()) return;
+    setBusy(true); setMessage('');
+    try {
+      await authenticatedClient.post(`/v1/events/organisations/${organisationId}/staff/${teamAssigneeId}/roles`, {
+        role_key: teamRoleKey,
+        scope_type: teamRoleScope,
+        event_id: teamRoleScope === 'event' ? eventId : null,
+        reason_code: teamRoleReason.trim(),
+      }, { idempotencyKey: crypto.randomUUID() });
+      const response = await authenticatedClient.get<TeamRoleAssignment[]>(`/v1/events/organisations/${organisationId}/team-roles`);
+      setTeamRoleAssignments(response.data);
+      setMessage(`${teamRoleOptions.find(role => role.key === teamRoleKey)?.label ?? 'Events role'} assigned with ${teamRoleScope} scope.`);
+      setTeamAssigneeId(''); setTeamRoleReason('');
+    } catch (error) { showError(error); }
+    finally { setBusy(false); }
+  };
+
+  const revokeTeamRole = async (assignmentId: string) => {
+    if (!authenticatedClient || !organisationId) return;
+    const reason = window.prompt('Reason for removing this organisation Events role');
+    if (reason === null || reason.trim() === '') return;
+    setBusy(true); setMessage('');
+    try {
+      await authenticatedClient.delete(`/v1/events/organisations/${organisationId}/team-roles/${assignmentId}`, {
+        body: { reason_code: reason.trim() }, idempotencyKey: crypto.randomUUID(),
+      });
+      const response = await authenticatedClient.get<TeamRoleAssignment[]>(`/v1/events/organisations/${organisationId}/team-roles`);
+      setTeamRoleAssignments(response.data);
+      setMessage('Organisation Events role revoked. Other staff assignments are unchanged.');
     } catch (error) { showError(error); }
     finally { setBusy(false); }
   };
@@ -597,7 +684,7 @@ export function EventAuthoringPage() {
     finally { setBusy(false); }
   };
 
-  const transition = async (action: string, extra: Record<string, string> = {}) => {
+  const transition = async (action: string, extra: Record<string, string | boolean> = {}) => {
     if (!authenticatedClient || !draft) return;
     setBusy(true); setMessage('');
     try {
@@ -608,6 +695,8 @@ export function EventAuthoringPage() {
       );
       delete transitionIdempotencyKeys.current[action];
       acceptDraft(response.data);
+      const history = await authenticatedClient.get<EventReviewAudit[]>(`/v1/events/${draft.id}/review-history`);
+      setReviewHistory(history.data);
     } catch (error) { showError(error); }
     finally { setBusy(false); }
   };
@@ -618,6 +707,63 @@ export function EventAuthoringPage() {
     try {
       const response = await authenticatedClient.get<AttendanceCategory[]>(`/v1/events/${draft.id}/attendance`);
       setAttendance(response.data);
+    } catch (error) { showError(error); }
+    finally { setBusy(false); }
+  };
+
+  const loadGateManagement = async () => {
+    if (!authenticatedClient || !draft) return;
+    setBusy(true); setMessage('');
+    try {
+      const [gateResponse, attendantResponse] = await Promise.all([
+        authenticatedClient.get<EventGate[]>(`/v1/events/${draft.id}/gates`),
+        authenticatedClient.get<ActorOption[]>(`/v1/events/${draft.id}/gate-attendants`),
+      ]);
+      setGates(gateResponse.data);
+      setGateAttendants(attendantResponse.data);
+      setMessage('Gate list and eligible affiliated Agents loaded.');
+    } catch (error) { showError(error); }
+    finally { setBusy(false); }
+  };
+
+  const createEventGate = async () => {
+    if (!authenticatedClient || !draft || !newGateName.trim()) return;
+    setBusy(true); setMessage('');
+    try {
+      await authenticatedClient.post(`/v1/events/${draft.id}/gates`, { name: newGateName.trim() }, { idempotencyKey: crypto.randomUUID() });
+      setNewGateName('');
+      const response = await authenticatedClient.get<EventGate[]>(`/v1/events/${draft.id}/gates`);
+      setGates(response.data);
+      setMessage('Gate created. Assign an eligible Agent to this gate.');
+    } catch (error) { showError(error); }
+    finally { setBusy(false); }
+  };
+
+  const assignGateAttendant = async (gate: EventGate) => {
+    if (!authenticatedClient || !gateAssigneeId || !gateAssignmentReason.trim()) return;
+    setBusy(true); setMessage('');
+    try {
+      await authenticatedClient.post(`/v1/events/gates/${gate.id}/validation-assignments`, {
+        target_actor_id: gateAssigneeId, reason_code: gateAssignmentReason.trim(),
+      }, { idempotencyKey: crypto.randomUUID() });
+      setGateAssigneeId('');
+      await loadGateManagement();
+      setMessage(`Gate attendant assigned to ${gate.name}.`);
+    } catch (error) { showError(error); }
+    finally { setBusy(false); }
+  };
+
+  const revokeGateAssignment = async (assignmentId: string) => {
+    if (!authenticatedClient) return;
+    const reason = window.prompt('Reason for revoking gate access');
+    if (reason === null || reason.trim() === '') return;
+    setBusy(true); setMessage('');
+    try {
+      await authenticatedClient.delete(`/v1/events/assignments/${assignmentId}`, {
+        body: { reason_code: reason.trim() }, idempotencyKey: crypto.randomUUID(),
+      });
+      await loadGateManagement();
+      setMessage('Gate validation assignment revoked.');
     } catch (error) { showError(error); }
     finally { setBusy(false); }
   };
@@ -677,6 +823,10 @@ export function EventAuthoringPage() {
     finally { setBusy(false); }
   };
 
+  const revisionFields = ['title', 'description', 'starts_at', 'ends_at', 'venue_name', 'venue_city', 'venue_address', 'expires_at', 'sales_start_at', 'sales_end_at', 'capacity', 'ticketing_mode', 'entry_policy', 'cancellation_policy', 'transfer_policy'];
+  const revisionDiff = draft?.revision_pending === true && draft.published_snapshot !== null && draft.published_snapshot !== undefined
+    ? revisionFields.filter(field => JSON.stringify(draft[field]) !== JSON.stringify(draft.published_snapshot?.[field]))
+    : [];
   return (
     <PageContainer>
       <PageHeader title="Events · authoring and review" />
@@ -700,19 +850,37 @@ export function EventAuthoringPage() {
             </select>
           </label>
           <label className="flex flex-col gap-1 text-sm">Existing event
-            <select value={eventId} onChange={event => setEventId(event.target.value)} disabled={!organisationId} className="rounded border border-border px-3 py-2">
+            <select value={eventId} onChange={event => setEventId(event.target.value)} disabled={!organisationId || !hasPermission('events.event.read')} className="rounded border border-border px-3 py-2">
               <option value="">{eventRows.length === 0 && hasPermission('events.event.create') && eventSearch.trim() === '' ? 'You haven’t created any events yet' : 'Create a new event or choose an existing event'}</option>
               {eventRows.map(row => <option key={row.id} value={row.id}>{row.title} · {row.status} · {(row.ticketing_mode ?? 'single_day') === 'full_event' ? 'one full-event ticket' : (row.ticketing_mode ?? 'single_day') === 'separate_days' ? 'tickets by day' : 'single day'} · {(row.scheduled_days ?? []).map(day => day.local_date).join(', ') || 'schedule review'} · expiry {row.expiry_on ?? 'review required'}</option>)}
             </select>
           </label>
           <label className="flex flex-col gap-1 text-sm">Search events
-            <input value={eventSearch} onChange={event => setEventSearch(event.target.value)} disabled={!organisationId} placeholder="Search event or organiser" className="rounded border border-border px-3 py-2" />
+            <input value={eventSearch} onChange={event => setEventSearch(event.target.value)} disabled={!organisationId || !hasPermission('events.event.read')} placeholder="Search event or organiser" className="rounded border border-border px-3 py-2" />
           </label>
         </div>
         {organisationId && eventSearch.trim() !== '' && eventRows.length === 0 && <p role="status" className="mt-3 text-sm text-text-secondary">No events match your filters.</p>}
         {eventId && <Button className="mt-3" variant="secondary" onClick={loadDraft} disabled={busy || !hasPermission('events.event.read')}>Load selected event</Button>}
-        {organisations.length === 0 && <p className="mt-3 text-sm text-text-secondary">No active organisation is assigned to your account for event creation. Ask an organisation assignment administrator to grant you the event creation assignment, then refresh.</p>}
+        {organisations.length === 0 && <p className="mt-3 text-sm text-text-secondary">No approved, active organisation is linked to this account. Organisation staff managers can assign affiliated staff after organisation approval.</p>}
+        {organisationId && hasPermission('events.organisation.staff.manage') && <section className="mt-4 rounded border border-border p-3" aria-label="Grant organisation event permission">
+          <h3 className="font-semibold">Organisation team roles</h3>
+          <p className="mb-3 mt-1 text-sm text-text-secondary">Assign a predefined Events role to active affiliated staff. The role grants only its listed Events actions within this organisation; platform Roles &amp; Permissions access is not required.</p>
+          <div className="grid gap-3 md:grid-cols-2">
+            <label className="flex flex-col gap-1 text-sm">Affiliated staff member<select value={teamAssigneeId} onChange={event => setTeamAssigneeId(event.target.value)} className="rounded border border-border px-3 py-2"><option value="">Choose affiliated staff</option>{organisationMembers.map(member => <option key={member.id} value={member.id}>{member.display_name}{member.email ? ` · ${member.email}` : member.mobile_number ? ` · ${member.mobile_number}` : ''}</option>)}</select></label>
+            <label className="flex flex-col gap-1 text-sm">Events role<select value={teamRoleKey} onChange={event => setTeamRoleKey(event.target.value)} className="rounded border border-border px-3 py-2">{teamRoleOptions.map(role => <option key={role.key} value={role.key}>{role.label}</option>)}</select></label>
+            <label className="flex flex-col gap-1 text-sm">Role scope<select value={teamRoleScope} onChange={event => setTeamRoleScope(event.target.value as 'organisation' | 'event')} className="rounded border border-border px-3 py-2"><option value="organisation">All events for this organisation</option><option value="event">Selected event only</option></select></label>
+            <label className="flex flex-col gap-1 text-sm">Reason<input value={teamRoleReason} onChange={event => setTeamRoleReason(event.target.value)} maxLength={80} placeholder="event_team_assignment" className="rounded border border-border px-3 py-2" /></label>
+          </div>
+          {teamRoleScope === 'event' && <p className="mt-2 text-xs text-text-secondary">Choose the event above in “Existing event”. Event Creator at event scope can edit and submit that event; event creation itself requires organisation scope.</p>}
+          <Button className="mt-3" variant="secondary" onClick={() => void assignTeamRole()} disabled={busy || !teamAssigneeId || !teamRoleReason.trim() || (teamRoleScope === 'event' && !eventId)}>Assign role</Button>
+          {teamRoleAssignments.length > 0 && <ul className="mt-3 space-y-2">{teamRoleAssignments.map(assignment => <li key={assignment.id} className="flex flex-wrap items-center justify-between gap-2 rounded border border-border p-2 text-sm"><span>{assignment.email ?? actorLabel(assignment.actor_id)} · {teamRoleOptions.find(role => role.key === assignment.role_key)?.label ?? assignment.role_key} · {assignment.scope_type === 'event' ? `selected event ${assignment.event_id}` : 'all organisation events'} · active · {assignment.reason_code}</span><Button variant="secondary" onClick={() => void revokeTeamRole(assignment.id)} disabled={busy || assignment.actor_id === user?.id}>Revoke</Button></li>)}</ul>}
+          {teamRoleAssignments.length === 0 && <p className="mt-3 text-xs text-text-secondary">No active team roles are listed for this organisation.</p>}
+        </section>}
       </Card>
+      {draft && !hasPermission('events.event.update') && <Card className="mb-4 p-4" aria-label="Sponsors linked to this event">
+        <h2 className="mb-2 text-lg font-semibold">Sponsors linked to this event</h2>
+        {linkedSponsors.length === 0 ? <p className="text-sm text-text-secondary">No sponsors are linked to this event.</p> : <ul className="space-y-2">{linkedSponsors.map(sponsor => <li key={sponsor.id} className="rounded border border-border p-3"><p className="font-medium">{sponsor.name}{!sponsor.active ? ' · inactive' : ''}</p><p className="text-sm text-text-secondary">{sponsor.description}</p>{sponsor.logo_url && <p className="mt-1 text-xs text-text-secondary">Sponsor logo configured</p>}</li>)}</ul>}
+      </Card>}
       {organisationId && sponsorPocEnabled && hasPermission('events.event.update') && <Card className="mb-4 p-4">
         <h2 className="mb-1 text-lg font-semibold">POC sponsors and branding</h2>
         <p className="mb-3 text-sm text-text-secondary">Local demo only. Sponsor names, descriptions and logos are displayed to customers. Report viewers see aggregate metrics only. Do not enter real BTC credentials or private contact data.</p>
@@ -731,40 +899,84 @@ export function EventAuthoringPage() {
       {organisationId && !draft && hasPermission('events.event.create') && <Card className="mb-4 p-4">
         <h2 className="mb-1 text-lg font-semibold">Create event draft</h2>
         <p className="mb-4 text-sm text-text-secondary">Enter event details and ticket categories below. Finance assigns currency separately.</p>
-        <form onSubmit={event => { event.preventDefault(); void createDraft(); }}>
+        <form noValidate onSubmit={event => {
+          event.preventDefault();
+          if (!event.currentTarget.reportValidity()) {
+            setDraftValidationMessage('Complete the required fields and correct any highlighted values before creating the draft.');
+            return;
+          }
+          void createDraft();
+        }}>
           <EventDraftFields value={eventForm} onChange={updateEventForm} />
-          <Button type="submit" className="mt-4" disabled={busy || eventForm.categories.length === 0 || categoryCapacityExceeded || scheduleErrors.length > 0}>Create draft</Button>
+          {draftValidationMessage && <p role="alert" className="mt-3 text-sm text-error">{draftValidationMessage}</p>}
+          <Button type="submit" className="mt-4" disabled={busy}>Create draft</Button>
         </form>
       </Card>}
       {draft && <Card className="p-4">
         <h2 className="mb-2 text-lg font-semibold">{draft.title} · version {draft.version}</h2>
         <p className="mb-3 text-sm">State: {draft.status} · lifecycle: {draft.lifecycle_state ?? 'active'} · sales: {draft.sales_state}</p>
+        <p className="mb-3 text-sm text-text-secondary">Approval workflow: {draft.approval_workflow ?? 'legacy'} · submitted version: {draft.submitted_version ?? '—'} · approved version: {draft.approved_version ?? '—'} · currently live version: {draft.published_version ?? 'none'}</p>
+        {draft.rejection_reason && <p role="status" className="mb-3 rounded border border-amber-300 bg-amber-50 p-3 text-sm">Returned for changes: {draft.rejection_reason}</p>}
+        {draft.revision_pending === true && <section aria-label="Revision differences from live version" className="mb-4 rounded border border-indigo-200 bg-indigo-50 p-3 text-sm">
+          <h3 className="font-semibold">Pending revision · live version {draft.published_version ?? 'unknown'} remains available until publication</h3>
+          <p className="mt-1">Changed fields: {revisionDiff.length === 0 ? 'Ticket categories or schedule' : revisionDiff.join(', ')}.</p>
+          {revisionDiff.map(field => <p key={field} className="mt-1"><strong>{field}:</strong> live {String(draft.published_snapshot?.[field] ?? '—')} → submitted {String(draft[field] ?? '—')}</p>)}
+        </section>}
+        <section aria-label="Event approval history" className="mb-4 rounded border border-border p-3">
+          <h3 className="font-semibold">Approval and publication history</h3>
+          {reviewHistory.length === 0 ? <p className="mt-1 text-sm text-text-secondary">No workflow actions recorded yet.</p> : <ol className="mt-2 space-y-2 text-sm">{reviewHistory.map(item => <li key={item.id} className="border-l-2 border-slate-300 pl-3"><span className="font-medium">{item.action.replaceAll('_', ' ')} · version {item.version}</span><span className="block text-text-secondary">{new Date(item.created_at).toLocaleString()} · Admin {item.admin_account_id ?? item.actor_id}</span>{item.comment && <span className="block">Reason: {item.comment}</span>}</li>)}</ol>}
+        </section>
         <p className="mb-4 rounded border border-border bg-slate-50 p-3 text-sm">Schedule: {(draft.scheduled_days ?? []).map(day => day.local_date).join(', ') || 'review required'} · Ticket mode: {(draft.ticketing_mode ?? 'single_day') === 'full_event' ? 'one ticket for all days' : (draft.ticketing_mode ?? 'single_day') === 'separate_days' ? 'separate ticket for each selected day' : 'single day'} · Customer visibility expiry: {draft.expiry_on ?? 'review required'} (event local time zone)</p>
         <section aria-label="Event currency assignment" className="mb-4 rounded border border-border p-3">
           <h3 className="mb-2 font-semibold">Finance currency assignment</h3>
           <p className="mb-2 text-sm text-text-secondary">Current currency: {draft.currency_code ?? 'not assigned'}. POC events must use an active currency from the local currency registry.</p>
           {hasPermission('events.currency.assign') && <div className="flex flex-wrap items-end gap-2">
             <label className="flex min-w-48 flex-1 flex-col gap-1 text-sm">Currency<select value={currencyCode || draft.currency_code || ''} onChange={event => setCurrencyCode(event.target.value)} disabled={draft.currency_locked_at != null} className="rounded border border-border px-3 py-2"><option value="">Choose active currency</option>{currencies.map(currency => <option key={currency.code} value={currency.code}>{currency.code} · {currency.name}</option>)}</select></label>
-            <label className="flex min-w-56 flex-1 flex-col gap-1 text-sm">Finance approval reference<input value={currencyApprovalReference} onChange={event => setCurrencyApprovalReference(event.target.value)} placeholder="POC-LOCAL-FINANCE-001" disabled={draft.currency_locked_at != null} className="rounded border border-border px-3 py-2" /></label>
+            <label className="flex min-w-56 flex-1 flex-col gap-1 text-sm">Finance approval reference<input value={currencyApprovalReference} onChange={event => setCurrencyApprovalReference(event.target.value)} placeholder="FIN-2026-001" disabled={draft.currency_locked_at != null} className="rounded border border-border px-3 py-2" /></label>
             <Button variant="secondary" onClick={assignCurrency} disabled={busy || !currencyCode && !draft.currency_code || !currencyApprovalReference.trim() || draft.currency_locked_at != null}>Assign currency</Button>
           </div>}
         </section>
+        {draft.status === 'draft' && hasPermission('events.event.review') && !hasPermission('events.event.submit') && <p role="status" className="mb-3 rounded border border-sky-200 bg-sky-50 p-3 text-sm">This event is still a draft. The creator must submit it with “Require separate review” enabled before you can forward it to the approver.</p>}
+        {!busy && ['draft', 'rejected', 'change_pending'].includes(draft.status) && !hasPermission('events.event.submit') && <p role="status" className="mb-3 rounded border border-amber-300 bg-amber-50 p-3 text-sm">You cannot submit this event because the current Admin session does not have the global Events Event Submit permission. Ask an administrator to grant events.event.submit to your role, then sign out and back in to refresh your session. The API also requires an active events.event.submit assignment for this event.</p>}
+        {!busy && hasPermission('events.event.submit') && !['draft', 'rejected', 'change_pending'].includes(draft.status) && <p role="status" className="mb-3 rounded border border-amber-300 bg-amber-50 p-3 text-sm">This event cannot be submitted in its current state ({draft.status}). It must be a draft or returned for changes.</p>}
         <form onSubmit={event => { event.preventDefault(); void saveDraft(); }}>
-          <EventDraftFields value={eventForm} onChange={updateEventForm} />
+          {!hasPermission('events.event.update') && <p role="status" className="mb-3 text-sm text-text-secondary">Read-only event details. Reviewers cannot change this event.</p>}
+          <EventDraftFields value={eventForm} onChange={updateEventForm} readOnly={!hasPermission('events.event.update')} />
           <Button type="submit" className="mt-4" disabled={busy || !hasPermission('events.event.update') || categoryCapacityExceeded || scheduleErrors.length > 0}>Save new version</Button>
         </form>
         <div className="mt-3 flex flex-wrap gap-2">
-          <Button variant="secondary" onClick={() => transition('submit-review')} disabled={busy || !hasPermission('events.event.submit')}>Submit for review</Button>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={separateReview} onChange={event => { setSeparateReview(event.target.checked); delete transitionIdempotencyKeys.current['submit-review']; }} disabled={busy} />Require separate review</label>
+          <Button variant="secondary" onClick={() => transition('submit-review', { separate_review: separateReview })} disabled={busy || !hasPermission('events.event.submit') || !['draft', 'rejected', 'change_pending'].includes(draft.status)}>{separateReview ? 'Submit for review' : 'Submit for approval'}</Button>
           <Button variant="secondary" onClick={() => transition('approve-prices')} disabled={busy || !hasPermission('events.price.approve')}>Finance: approve prices</Button>
-          <Button variant="secondary" onClick={() => transition('approve-review')} disabled={busy || !hasPermission('events.event.review')}>Approve event review</Button>
+          {draft.status === 'pending_review' && <Button variant="secondary" onClick={() => transition('forward-for-approval')} disabled={busy || !hasPermission('events.event.review')}>Forward for approval</Button>}
+          {draft.status === 'pending_approval' && <Button variant="secondary" onClick={() => transition('approve-review')} disabled={busy || !hasPermission('events.event.review')}>Approve publication</Button>}
           <Button variant="secondary" onClick={() => transition('publish')} disabled={busy || !hasPermission('events.event.publish') || draft.status !== 'approved'}>Publish approved version</Button>
           {draft.status === 'published' && draft.sales_state !== 'active' && <Button variant="secondary" onClick={() => transition('resume-sales')} disabled={busy || !hasPermission('events.sales.resume')}>Resume sales</Button>}
-          <Button variant="secondary" onClick={() => {
-            const reason = window.prompt('Reason for rejection');
+          {['pending_review', 'pending_approval'].includes(draft.status) && <Button variant="secondary" onClick={() => {
+            const reason = window.prompt('Reason for returning this version for changes');
             if (reason !== null && reason.trim() !== '') void transition('reject', { reason });
-          }} disabled={busy || !hasPermission('events.event.review')}>Reject</Button>
+          }} disabled={busy || !hasPermission('events.event.review')}>Return for changes</Button>}
           {hasPermission('events.attendance.read') && <><Button variant="secondary" onClick={loadAttendance} disabled={busy}>Load aggregate attendance</Button><Button variant="secondary" onClick={loadEventReport} disabled={busy}>Load event report</Button>{eventReport && <Button variant="secondary" onClick={exportEventReport} disabled={busy}>Export report CSV</Button>}</>}
         </div>
+        {hasPermission('events.gate.assignment.manage') && <section className="mt-6 border-t border-border pt-4" aria-label="Event gates and attendants">
+          <h3 className="mb-2 font-semibold">Event gates and attendants</h3>
+          <p className="mb-3 text-sm text-text-secondary">Create the event’s gates and assign approved active Agents who are affiliated with this Events organisation and already hold the global Events Gate Validate permission. Each assignment grants access only to its selected gate. Ticket validation is online-only.</p>
+          <div className="mb-3 flex flex-wrap items-end gap-2">
+            <label className="flex min-w-56 flex-1 flex-col gap-1 text-sm">New gate name<input value={newGateName} onChange={event => setNewGateName(event.target.value)} maxLength={120} placeholder="Main Entrance" className="rounded border border-border px-3 py-2" /></label>
+            <Button variant="secondary" onClick={() => void createEventGate()} disabled={busy || !newGateName.trim()}>Create gate</Button>
+            <Button variant="secondary" onClick={() => void loadGateManagement()} disabled={busy}>Load gates and eligible Agents</Button>
+          </div>
+          {gateAttendants.length === 0 && gates.length > 0 && <p role="status" className="mb-3 rounded border border-amber-300 bg-amber-50 p-3 text-sm">No eligible Agents are available. First affiliate an approved active Agent in Event Organisation Onboarding &amp; Staff, then grant that Agent the global local-event-gate-attendant role under Access &amp; Governance → Roles.</p>}
+          {gates.length === 0 ? <p className="text-sm text-text-secondary">No gates loaded yet.</p> : <ul className="space-y-3">{gates.map(gate => <li key={gate.id} className="rounded border border-border p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="font-medium">{gate.name} · {gate.status}</h4><span className="text-xs text-text-secondary">{gate.id}</span></div>
+            {gateAttendants.length > 0 && <div className="mt-3 flex flex-wrap items-end gap-2">
+              <label className="flex min-w-56 flex-1 flex-col gap-1 text-sm">Eligible Agent<select value={gateAssigneeId} onChange={event => setGateAssigneeId(event.target.value)} className="rounded border border-border px-3 py-2"><option value="">Choose an affiliated Agent</option>{gateAttendants.map(agent => <option key={agent.id} value={agent.id}>{agent.display_name}{agent.mobile_number ? ` · ${agent.mobile_number}` : agent.email ? ` · ${agent.email}` : ''}</option>)}</select></label>
+              <label className="flex min-w-52 flex-1 flex-col gap-1 text-sm">Assignment reason<input value={gateAssignmentReason} onChange={event => setGateAssignmentReason(event.target.value)} maxLength={80} className="rounded border border-border px-3 py-2" /></label>
+              <Button variant="secondary" onClick={() => void assignGateAttendant(gate)} disabled={busy || !gateAssigneeId || !gateAssignmentReason.trim()}>Assign to this gate</Button>
+            </div>}
+            {gate.assignments.length > 0 && <ul className="mt-3 space-y-2">{gate.assignments.map(assignment => <li key={assignment.id} className="flex flex-wrap items-center justify-between gap-2 rounded bg-slate-50 p-2 text-sm"><span>{assignment.email ?? assignment.mobile_number ?? assignment.actor_id} · {assignment.revoked_at === null ? 'active' : 'revoked'}</span>{assignment.revoked_at === null && <Button variant="secondary" onClick={() => void revokeGateAssignment(assignment.id)} disabled={busy}>Revoke gate access</Button>}</li>)}</ul>}
+          </li>)}</ul>}
+        </section>}
         <section className="mt-6 border-t border-border pt-4" aria-label="Event cancellation">
           <h3 className="mb-2 font-semibold">Event cancellation</h3>
           <p className="mb-3 text-sm text-muted-foreground">A request does not pause registration or admission. Effectiveness requires a different authorised event reviewer. Paid financial recovery remains separate and unresolved where orders exist.</p>
@@ -789,7 +1001,7 @@ export function EventAuthoringPage() {
         </section>
         <section className="mt-6 border-t border-border pt-4" aria-label="Complimentary allocation approval">
           <h3 className="mb-2 font-semibold">Complimentary allocation approval</h3>
-          {hasPermission('events.assignment.grant') && <div className="mb-4 rounded border border-border p-3">
+          {hasPermission('events.organisation.staff.manage') && <div className="mb-4 rounded border border-border p-3">
             <h4 className="mb-2 font-medium">Approver assignments</h4>
             <p className="mb-3 text-sm text-muted-foreground">Assignments are organisation-scoped and server-authorized. No global role or membership automatically grants this authority.</p>
             <div className="grid gap-3 md:grid-cols-2">
@@ -799,7 +1011,7 @@ export function EventAuthoringPage() {
             <Button className="mt-3" variant="secondary" onClick={grantComplimentaryApprover} disabled={busy || !complimentaryAssigneeId.trim() || !complimentaryAssignmentReason.trim()}>Grant organisation approver</Button>
             {complimentaryAssignments.length > 0 && <ul className="mt-3 space-y-2">{complimentaryAssignments.map(assignment => <li key={assignment.id} className="flex items-center justify-between gap-2 rounded border border-border p-2 text-sm">
               <span>{actorLabel(assignment.actor_id)} · {assignment.revoked_at !== null ? 'revoked' : 'active'}</span>
-              {assignment.revoked_at === null && hasPermission('events.assignment.revoke') && <Button variant="secondary" onClick={() => void revokeComplimentaryApprover(assignment.id)} disabled={busy}>Revoke</Button>}
+              {assignment.revoked_at === null && hasPermission('events.organisation.staff.manage') && <Button variant="secondary" onClick={() => void revokeComplimentaryApprover(assignment.id)} disabled={busy}>Revoke</Button>}
             </li>)}</ul>}
           </div>}
           <p className="mb-3 text-sm text-muted-foreground">Requests are scoped to this event and category. Approval requires a separately assigned organisation approver; requester and approver must differ. No authority is granted automatically.</p>
@@ -948,7 +1160,11 @@ function getScheduleErrors(value: EventForm): string[] {
     const effectiveDays = dates.length ? [...new Set(dates)].sort() : [startDate];
     const firstScheduledDay = effectiveDays.at(0);
     const finalScheduledDay = effectiveDays.at(-1);
-    if (firstScheduledDay !== startDate || finalScheduledDay !== endDate) errors.push('Scheduled days must include the local start and final dates. Enter one local date per day; non-consecutive dates are supported.');
+    if (dates.length === 0 && startDate !== endDate) {
+      errors.push('The event starts and ends on different local dates. Enter each scheduled date, including both dates, or change the end date to the start date for a single-day event.');
+    } else if (firstScheduledDay !== startDate || finalScheduledDay !== endDate) {
+      errors.push('Scheduled days must include the local start and final dates. Enter one local date per day; non-consecutive dates are supported.');
+    }
     if (effectiveDays.length > 1 && !['full_event', 'separate_days'].includes(value.ticketing_mode)) errors.push('Select a ticketing mode for this multi-day event.');
     if (effectiveDays.length === 1 && value.ticketing_mode !== 'single_day') errors.push('One-day events use the single-day ticket mode.');
     if (value.expiry_on && finalScheduledDay && value.expiry_on < finalScheduledDay) errors.push('Expiry must be on or after the final scheduled event date.');
@@ -956,7 +1172,7 @@ function getScheduleErrors(value: EventForm): string[] {
   return errors;
 }
 
-function EventDraftFields({ value, onChange }: { value: EventForm; onChange: <K extends keyof EventForm>(field: K, value: EventForm[K]) => void }) {
+function EventDraftFields({ value, onChange, readOnly = false }: { value: EventForm; onChange: <K extends keyof EventForm>(field: K, value: EventForm[K]) => void; readOnly?: boolean }) {
   const categoryCapacityTotal = value.categories.reduce((total, category) => total + (Number(category.capacity) || 0), 0);
   const capacity = Number(value.capacity) || 0;
   const categoryCapacityExceeded = capacity > 0 && categoryCapacityTotal > capacity;
@@ -964,7 +1180,8 @@ function EventDraftFields({ value, onChange }: { value: EventForm; onChange: <K 
   const galleryImageUrls = value.gallery_image_urls.split(/\r?\n/).map(url => url.trim()).filter(Boolean).slice(0, 8);
   const setCategory = (index: number, patch: Partial<EventForm['categories'][number]>) =>
     onChange('categories', value.categories.map((item, current) => current === index ? { ...item, ...patch } : item));
-  return <div className="grid gap-4">
+  return <fieldset disabled={readOnly} className="grid gap-4 border-0 p-0">
+    <legend className="sr-only">Event details</legend>
     <div className="grid gap-3 md:grid-cols-2">
       <label className="flex flex-col gap-1 text-sm">Event name<input required maxLength={200} value={value.title} onChange={e => onChange('title', e.target.value)} className="rounded border border-border px-3 py-2" /></label>
       <label className="flex flex-col gap-1 text-sm">Event category<select value={value.event_category} onChange={e => onChange('event_category', e.target.value as EventForm['event_category'])} className="rounded border border-border px-3 py-2"><option value="community">Community</option><option value="music">Music</option><option value="sports">Sports</option><option value="club_game">Club game</option><option value="business">Business</option><option value="arts">Arts &amp; culture</option><option value="family">Family</option><option value="other">Other</option></select></label>
@@ -1012,5 +1229,5 @@ function EventDraftFields({ value, onChange }: { value: EventForm; onChange: <K 
       <label className="flex flex-col gap-1 text-sm">Cancellation policy<textarea required value={value.cancellation_policy} onChange={e=>onChange('cancellation_policy',e.target.value)} rows={3} className="rounded border border-border px-3 py-2" /></label>
       <label className="flex flex-col gap-1 text-sm">Transfer policy<textarea required value={value.transfer_policy} onChange={e=>onChange('transfer_policy',e.target.value)} rows={3} className="rounded border border-border px-3 py-2" /></label>
     </div>
-  </div>;
+  </fieldset>;
 }

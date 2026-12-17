@@ -50,10 +50,6 @@ final class EventPermissions
 
     public const ASSIGNMENT_REVOKE = 'events.assignment.revoke';
 
-    public const ASSIGNMENT_BOOTSTRAP_APPROVE = 'events.assignment.bootstrap.approve';
-
-    public const ASSIGNMENT_BOOTSTRAP_EXECUTE = 'events.assignment.bootstrap.execute';
-
     /** @return list<string> */
     public static function all(): array
     {
@@ -73,7 +69,6 @@ final class EventPermissions
     {
         return [
             self::ASSIGNMENT_GRANT, self::ASSIGNMENT_REVOKE,
-            self::ASSIGNMENT_BOOTSTRAP_APPROVE, self::ASSIGNMENT_BOOTSTRAP_EXECUTE,
         ];
     }
 }

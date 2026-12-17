@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/Button';
 import { OleKardLogo } from '@/components/branding/OleKardLogo';
 import { Loading } from '@/components/ui/Loading';
 import { useAuth } from '@/lib/auth/context';
+import { resolvePostLoginDestination } from '@/lib/auth/post-login-destination';
 import type { MfaMethod } from '@/lib/auth/context';
 
 type LoginPhase = 'credentials' | 'mfa';
@@ -161,7 +162,7 @@ function BrandPanel() {
 
 // ── Main component ────────────────────────────────────────────────────────────
 export function AdminLoginPage() {
-  const { phase, mfaMethods, authError, authErrorCode, login, completeMfa } = useAuth();
+  const { phase, mfaMethods, authError, authErrorCode, permissionsStatus, permissionError, mfaEnrollmentRequired, retryPermissions, login, completeMfa } = useAuth();
   const router    = useRouter();
   const headingId = useId();
   const statusId  = useId();
@@ -173,11 +174,7 @@ export function AdminLoginPage() {
   // Resolve the post-login destination. Only allow relative paths to prevent
   // open-redirect attacks — anything that looks like an absolute URL falls back
   // to /dashboard.
-  const rawCallback   = searchParams.get('callbackUrl') ?? '';
-  const callbackUrl   =
-    rawCallback.startsWith('/') && !rawCallback.startsWith('//') && !rawCallback.startsWith('/\\')
-      ? rawCallback
-      : '/dashboard';
+  const callbackUrl = resolvePostLoginDestination(searchParams.get('callbackUrl'));
 
   const [uiPhase, setUiPhase]                       = useState<LoginPhase>('credentials');
   const [loading, setLoading]                       = useState(false);
@@ -204,7 +201,11 @@ export function AdminLoginPage() {
   }, [phase]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (phase === 'authenticated') {
+    if (phase === 'authenticated' && mfaEnrollmentRequired) {
+      window.location.href = '/mfa-enrollment';
+      return;
+    }
+    if (phase === 'authenticated' && permissionsStatus === 'loaded') {
       // Use a full page navigation so the browser sends the freshly-written
       // admin_token cookie to the server, letting the middleware run clean and
       // server components hydrate in the authenticated state. A soft
@@ -212,7 +213,7 @@ export function AdminLoginPage() {
       // never sees the new cookie, leaving the page stuck on the login shell.
       window.location.href = callbackUrl;
     }
-  }, [phase, callbackUrl]);
+  }, [phase, mfaEnrollmentRequired, permissionsStatus, callbackUrl]);
 
   useEffect(() => {
     if (authErrorCode === 'ACCOUNT_LOCKED' || authErrorCode === 'IDENTITY_004')
@@ -335,8 +336,20 @@ export function AdminLoginPage() {
             </div>
           )}
 
+          {!loading && phase === 'authenticated' && permissionsStatus === 'error' && permissionError != null && (
+            <button type="button" onClick={() => retryPermissions?.()} style={{ marginBottom: '20px', padding: '10px 14px', borderRadius: '8px', border: `1px solid ${C.primary}`, background: C.white, color: C.primary, cursor: 'pointer' }}>
+              Retry loading permissions
+            </button>
+          )}
+
+          {!loading && phase === 'authenticated' && permissionsStatus === 'loading' && (
+            <div aria-live="polite" aria-atomic="true" style={{ marginBottom: '20px' }}>
+              <Loading label="Loading your permissions…" />
+            </div>
+          )}
+
           {/* ── Credentials form ───────────────────────────────── */}
-          {!loading && uiPhase === 'credentials' && (
+          {!loading && phase !== 'authenticated' && uiPhase === 'credentials' && (
             <form onSubmit={(e) => { void handleCredentialsSubmit(e); }} noValidate aria-describedby={displayError !== null ? statusId : undefined}>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
 
@@ -417,7 +430,7 @@ export function AdminLoginPage() {
           )}
 
           {/* ── MFA form ──────────────────────────────────────── */}
-          {!loading && uiPhase === 'mfa' && (
+          {!loading && phase !== 'authenticated' && uiPhase === 'mfa' && (
             <form onSubmit={(e) => { void handleMfaSubmit(e); }} noValidate aria-describedby={displayError !== null ? statusId : undefined}>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
 

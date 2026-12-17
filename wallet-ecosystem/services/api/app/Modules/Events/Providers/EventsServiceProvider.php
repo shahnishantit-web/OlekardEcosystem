@@ -6,9 +6,7 @@ namespace App\Modules\Events\Providers;
 
 use App\Modules\Events\Application\EventCancellationNotificationListener;
 use App\Modules\Events\Application\EventPaymentConfirmationConsumer;
-use App\Modules\Events\Console\BootstrapEventAssignmentAuthority;
 use App\Modules\Events\Console\ExpireEventInventoryHolds;
-use App\Modules\Events\Domain\Contracts\BootstrapApprovalEvidenceVerifier;
 use App\Modules\Events\Domain\Contracts\ComplimentaryAllocationApprovalContract;
 use App\Modules\Events\Domain\Contracts\EventCancellationNotificationDispatcher;
 use App\Modules\Events\Domain\Contracts\EventDraftAuthorizer;
@@ -16,18 +14,18 @@ use App\Modules\Events\Domain\Contracts\EventPricingContract;
 use App\Modules\Events\Domain\Contracts\EventPublicationReadiness;
 use App\Modules\Events\Domain\Contracts\EventsPaymentServiceActorProvider;
 use App\Modules\Events\Domain\Contracts\EventWorkflowAuthorizer;
+use App\Modules\Events\Domain\Contracts\EventOrganisationMembershipAuthority;
 use App\Modules\Events\Domain\Contracts\InvitationRecipientVerifier;
 use App\Modules\Events\Domain\Contracts\OrganiserVerificationContract;
 use App\Modules\Events\Infrastructure\ConfiguredEventsPaymentServiceActorProvider;
 use App\Modules\Events\Infrastructure\DatabaseComplimentaryAllocationApproval;
-use App\Modules\Events\Infrastructure\DenyBootstrapApprovalEvidenceVerifier;
 use App\Modules\Events\Infrastructure\DenyEventPricingContract;
 use App\Modules\Events\Infrastructure\DenyEventPublicationReadiness;
 use App\Modules\Events\Infrastructure\DenyOrganiserVerification;
 use App\Modules\Events\Infrastructure\IdentityInvitationRecipientVerifier;
+use App\Modules\Events\Infrastructure\DatabaseEventOrganisationMembershipAuthority;
 use App\Modules\Events\Infrastructure\LocalDemoEventPricingContract;
 use App\Modules\Events\Infrastructure\LocalDemoEventsPaymentServiceActorProvider;
-use App\Modules\Events\Infrastructure\LocalPocBootstrapApprovalEvidenceVerifier;
 use App\Modules\Events\Infrastructure\LocalPocEventPublicationReadiness;
 use App\Modules\Events\Infrastructure\LocalPocOrganiserVerification;
 use App\Modules\Events\Infrastructure\LocalPocEventNotificationDispatcher;
@@ -44,6 +42,7 @@ final class EventsServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
+        $this->app->bind(EventOrganisationMembershipAuthority::class, DatabaseEventOrganisationMembershipAuthority::class);
         $this->app->bind(EventDraftAuthorizer::class, ScopedEventDraftAuthorizer::class);
         $this->app->bind(EventCancellationNotificationDispatcher::class, static function (): EventCancellationNotificationDispatcher {
             if (app()->environment('local') && config('events.poc_enabled') === true) {
@@ -57,8 +56,6 @@ final class EventsServiceProvider extends ServiceProvider
             ? LocalPocEventPublicationReadiness::class : DenyEventPublicationReadiness::class);
         $this->app->bind(OrganiserVerificationContract::class, $localPoc
             ? LocalPocOrganiserVerification::class : DenyOrganiserVerification::class);
-        $this->app->bind(BootstrapApprovalEvidenceVerifier::class, $localPoc
-            ? LocalPocBootstrapApprovalEvidenceVerifier::class : DenyBootstrapApprovalEvidenceVerifier::class);
         $this->app->bind(ComplimentaryAllocationApprovalContract::class, DatabaseComplimentaryAllocationApproval::class);
         $this->app->bind(EventPricingContract::class, static function (): EventPricingContract {
             if (app()->environment('local') && (config('events.local_demo_pricing_enabled') === true
@@ -92,7 +89,7 @@ final class EventsServiceProvider extends ServiceProvider
                 'paid_event_ticket', PaidEventTicketPurposeResolver::class,
             );
         });
-        $this->commands([BootstrapEventAssignmentAuthority::class, ExpireEventInventoryHolds::class]);
+        $this->commands([ExpireEventInventoryHolds::class]);
         $this->callAfterResolving(Schedule::class, static function (Schedule $schedule): void {
             $schedule->command('events:expire-inventory-holds')->everyMinute()->withoutOverlapping();
         });

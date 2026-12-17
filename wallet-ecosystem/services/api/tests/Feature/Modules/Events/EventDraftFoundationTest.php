@@ -148,17 +148,17 @@ final class EventDraftFoundationTest extends IntegrationTestCase
         $this->assertSame(2, $ticketDays);
         $this->allowPermissions(['events.gate.validate']);
         $this->grantScope($this->actor, $this->organisation, $fixture['gate_id'], 'gate', EventPermissions::GATE_VALIDATE, $fixture['event_id']);
-        \Carbon\Support\Carbon::setTestNow('2027-03-01T10:00:00+02:00');
+        \Illuminate\Support\Carbon::setTestNow('2027-03-01T10:00:00+02:00');
         try {
             $service = app(EventAdmissionService::class);
             $this->assertSame('admitted', $service->validateOnline($fixture['event_id'], $fixture['gate_id'], $this->actor, $fixture['credential'], null)['status']);
             $this->assertSame('already_admitted', $service->validateOnline($fixture['event_id'], $fixture['gate_id'], $this->actor, $fixture['credential'], null)['status']);
-            \Carbon\Support\Carbon::setTestNow('2027-03-03T10:00:00+02:00');
+            \Illuminate\Support\Carbon::setTestNow('2027-03-03T10:00:00+02:00');
             $nextDay = $service->validateOnline($fixture['event_id'], $fixture['gate_id'], $this->actor, $fixture['credential'], null);
             $this->assertSame('admitted', $nextDay['status']);
             $this->assertSame('2027-03-03', $nextDay['valid_event_date']);
         } finally {
-            \Carbon\Support\Carbon::setTestNow();
+            \Illuminate\Support\Carbon::setTestNow();
         }
     }
 
@@ -170,16 +170,16 @@ final class EventDraftFoundationTest extends IntegrationTestCase
         ]);
         $this->allowPermissions(['events.gate.validate']);
         $this->grantScope($this->actor, $this->organisation, $fixture['gate_id'], 'gate', EventPermissions::GATE_VALIDATE, $fixture['event_id']);
-        \Carbon\Support\Carbon::setTestNow('2027-03-01T10:00:00+02:00');
+        \Illuminate\Support\Carbon::setTestNow('2027-03-01T10:00:00+02:00');
         try {
             $service = app(EventAdmissionService::class);
             $wrongDay = $service->validateOnline($fixture['event_id'], $fixture['gate_id'], $this->actor, $fixture['credential'], null);
             $this->assertSame('wrong_day', $wrongDay['status']);
             $this->assertSame('2027-03-03', $wrongDay['valid_event_date']);
-            \Carbon\Support\Carbon::setTestNow('2027-03-03T10:00:00+02:00');
+            \Illuminate\Support\Carbon::setTestNow('2027-03-03T10:00:00+02:00');
             $this->assertSame('admitted', $service->validateOnline($fixture['event_id'], $fixture['gate_id'], $this->actor, $fixture['credential'], null)['status']);
         } finally {
-            \Carbon\Support\Carbon::setTestNow();
+            \Illuminate\Support\Carbon::setTestNow();
         }
     }
 
@@ -643,14 +643,20 @@ final class EventDraftFoundationTest extends IntegrationTestCase
         $db = DB::connection('identity');
         $db->table('identity.users')->insert(['id' => $this->actor, 'status' => 'active',
             'actor_type' => 'ADMIN', 'created_at' => now(), 'updated_at' => now()]);
+        $db->table('identity.admin_users')->insert([
+            'id' => (string) Uuid::uuid7(), 'identity_user_id' => $this->actor, 'status' => 'active',
+            'provisioning_source' => 'test_fixture', 'created_at' => now(), 'updated_at' => now(),
+        ]);
         $db->table('identity.organisations')->insert(['id' => $this->organisation,
             'registry_reference' => 'p25-test-'.Uuid::uuid7(), 'display_name' => 'Test organisation',
             'status' => 'active', 'evidence_reference' => 'test-only', 'requested_by' => $this->actor,
             'reviewed_by' => (string) Uuid::uuid7(), 'created_at' => now(), 'updated_at' => now()]);
+        $this->addEventsOrganisation($this->organisation, 'p25-test-'.Uuid::uuid7(), 'Test organisation');
         $db->table('identity.organisation_memberships')->insert(['id' => $this->membership,
             'organisation_id' => $this->organisation, 'user_id' => $this->actor, 'status' => 'active',
             'evidence_reference' => 'test-only', 'requested_by' => (string) Uuid::uuid7(),
             'reviewed_by' => (string) Uuid::uuid7(), 'created_at' => now(), 'updated_at' => now()]);
+        $this->addStaffAffiliation($this->organisation, $this->actor);
     }
 
     public function test_default_authority_denies_drafts_even_for_a_member(): void
@@ -658,6 +664,31 @@ final class EventDraftFoundationTest extends IntegrationTestCase
         $this->assertHttp(403, fn () => app(EventDraftService::class)->create($this->organisation, $this->actor, $this->input()));
         $this->assertSame(0, DB::connection('community_services')->table('community_services.event_drafts')
             ->where('organisation_id', $this->organisation)->count());
+    }
+
+    public function test_city_membership_does_not_grant_event_authoring_or_gate_access(): void
+    {
+        $cityCustomer = (string) Uuid::uuid7();
+        DB::connection('identity')->table('identity.users')->insert([
+            'id' => $cityCustomer, 'status' => 'active', 'actor_type' => 'CUSTOMER',
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::connection('identity')->table('identity.organisation_memberships')->insert([
+            'id' => (string) Uuid::uuid7(), 'organisation_id' => $this->organisation,
+            'user_id' => $cityCustomer, 'status' => 'active', 'evidence_reference' => 'city-rule',
+            'requested_by' => $this->actor, 'membership_source' => 'geographic_city',
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $this->allowPermissions([EventPermissions::CREATE, EventPermissions::GATE_VALIDATE]);
+        $this->grantScope($cityCustomer, $this->organisation, $this->organisation, 'organisation', EventPermissions::CREATE);
+        $this->assertHttp(403, fn () => app(ScopedEventAuthorization::class)
+            ->assertOrganisation($cityCustomer, $this->organisation, EventPermissions::CREATE));
+
+        $ticket = $this->issueAdmissionTicket();
+        $this->grantScope($cityCustomer, $this->organisation, $ticket['gate_id'], 'gate', EventPermissions::GATE_VALIDATE, $ticket['event_id']);
+        $this->assertHttp(403, fn () => app(EventAdmissionService::class)->validateOnline(
+            $ticket['event_id'], $ticket['gate_id'], $cityCustomer, $ticket['credential'], null,
+        ));
     }
 
     public function test_draft_is_scoped_and_revocation_stops_access(): void
@@ -672,7 +703,10 @@ final class EventDraftFoundationTest extends IntegrationTestCase
         $this->assertSame(6, (int) $draft['max_tickets_per_order']);
         $this->assertNull($draft['currency_code']);
         $this->assertHttp(403, fn () => $service->create((string) Uuid::uuid7(), $this->actor, $this->input()));
-        DB::connection('identity')->table('identity.organisation_memberships')->where('id', $this->membership)->update(['status' => 'revoked']);
+        DB::connection('identity')->table('identity.organisation_staff_affiliations')->where('organisation_id', $this->organisation)
+            ->where('user_id', $this->actor)->update(['status' => 'revoked']);
+        DB::connection('community_services')->table('community_services.event_organisation_staff_affiliations')
+            ->where('organisation_id', $this->organisation)->where('user_id', $this->actor)->update(['status' => 'revoked']);
         $this->assertHttp(403, fn () => $service->get($draft['id'], $this->actor));
         $this->assertHttp(403, fn () => $service->update($draft['id'], $this->actor, 1, $this->input()));
         $this->assertFalse(method_exists($service, 'publish'));
@@ -787,6 +821,31 @@ final class EventDraftFoundationTest extends IntegrationTestCase
         $this->assertHttp(409, fn () => app(FreeEventRegistrationService::class)->register(
             $event['id'], $categoryId, $this->actor, $secondInvitation['token'], 'p26-redeem-revoked-approval-invite', null,
         ));
+    }
+
+    public function test_invitation_only_event_is_not_exposed_in_public_customer_discovery(): void
+    {
+        $event = $this->publishedInventoryEvent(3600);
+        DB::connection('community_services')->table('community_services.event_draft_categories')
+            ->where('event_id', $event['id'])->update([
+                'allocation_type' => 'complimentary', 'price_minor' => 0,
+                'complimentary_quota' => 1, 'max_per_person' => 1,
+            ]);
+        $customerId = (string) Uuid::uuid7();
+        DB::connection('identity')->table('identity.users')->insert([
+            'id' => $customerId, 'status' => 'active', 'actor_type' => 'CUSTOMER',
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $this->app['router']->aliasMiddleware('identity.auth', FakeIdentityAuthMiddleware::class);
+
+        $catalogue = $this->withHeaders([
+            'X-Test-User-Id' => $customerId, 'X-Test-Actor-Type' => 'CUSTOMER',
+        ])->getJson('/v1/events/customer/catalogue')->assertOk();
+
+        $this->assertNotContains($event['id'], array_column($catalogue->json('data'), 'id'));
+        $this->assertDatabaseMissing('identity.organisation_memberships', [
+            'organisation_id' => $this->organisation, 'user_id' => $customerId,
+        ], 'identity');
     }
 
     public function test_free_invitation_registration_is_atomic_idempotent_and_creates_no_financial_effect(): void
@@ -1433,6 +1492,11 @@ final class EventDraftFoundationTest extends IntegrationTestCase
         $this->useScopedEventAuthorizers();
         $permissions = ['events.event.read'];
         $identity = \Mockery::mock(IdentityModuleContract::class);
+        $identity->shouldReceive('getUserContactInfo')->andReturnUsing(
+            static fn (string $userId): \App\Modules\Identity\Domain\Contracts\UserContactInfo => new \App\Modules\Identity\Domain\Contracts\UserContactInfo(
+                $userId, null, null, 'CUSTOMER',
+            ),
+        );
         $identity->shouldReceive('hasPermission')->andReturnUsing(
             static function (string $actorId, string $permission) use (&$permissions): bool {
                 return in_array($permission, $permissions, true);
@@ -1467,11 +1531,13 @@ final class EventDraftFoundationTest extends IntegrationTestCase
             'display_name' => 'Other test organisation', 'status' => 'active', 'evidence_reference' => 'test-only',
             'requested_by' => $otherOrganisationCreator, 'reviewed_by' => (string) Uuid::uuid7(), 'created_at' => now(), 'updated_at' => now(),
         ]);
+        $this->addEventsOrganisation($otherOrganisation, 'p25-route-'.Uuid::uuid7(), 'Other test organisation');
         DB::connection('identity')->table('identity.organisation_memberships')->insert([
             'id' => (string) Uuid::uuid7(), 'organisation_id' => $otherOrganisation, 'user_id' => $otherOrganisationCreator,
             'status' => 'active', 'evidence_reference' => 'test-only', 'requested_by' => $otherOrganisationCreator,
             'reviewed_by' => $otherOrganisationCreator, 'created_at' => now(), 'updated_at' => now(),
         ]);
+        $this->addStaffAffiliation($otherOrganisation, $otherOrganisationCreator);
         $this->allowTestAuthorizer();
         $otherInput = $this->input();
         $otherInput['title'] = 'Other organisation event';
@@ -1560,7 +1626,7 @@ final class EventDraftFoundationTest extends IntegrationTestCase
         $draft = $this->routeDraft();
         $this->allowTestWorkflowContracts();
         app(EventWorkflowService::class)->submitForReview($draft['id'], $this->actor, 1);
-        $reviewer = (string) Uuid::uuid7();
+        $reviewer = $this->addMember();
         DB::connection('community_services')->table('community_services.event_draft_version_contributors')->insert([
             'id' => (string) Uuid::uuid7(), 'event_id' => $draft['id'], 'version' => 1,
             'actor_id' => $reviewer, 'created_at' => now(),
@@ -1596,7 +1662,7 @@ final class EventDraftFoundationTest extends IntegrationTestCase
         $this->grantScope($finance, $this->organisation, $draft['id'], 'event', 'events.price.approve');
 
         $this->requestAs($reviewer)->postJson('/v1/events/'.$draft['id'].'/approve-review', ['expected_version' => 1])
-            ->assertOk()->assertJsonPath('data.event_reviewer_id', $reviewer);
+            ->assertOk()->assertJsonPath('data.approver_id', $reviewer)->assertJsonPath('data.event_reviewer_id', null);
         $before = (array) DB::connection('community_services')->table('community_services.event_drafts')
             ->where('id', $draft['id'])->first();
         $auditCount = DB::connection('community_services')->table('community_services.event_draft_audit')
@@ -1632,7 +1698,7 @@ final class EventDraftFoundationTest extends IntegrationTestCase
             ->where('event_id', $draft['id'])->count());
 
         $this->requestAs($this->actor)->postJson('/v1/events/'.$draft['id'].'/submit-review', ['expected_version' => 1])
-            ->assertOk()->assertJsonPath('data.workflow_state', 'pending_review');
+            ->assertOk()->assertJsonPath('data.workflow_state', 'pending_approval');
         $afterSubmit = (array) DB::connection('community_services')->table('community_services.event_drafts')
             ->where('id', $draft['id'])->first();
         $afterSubmitAudit = DB::connection('community_services')->table('community_services.event_draft_audit')
@@ -2117,6 +2183,80 @@ final class EventDraftFoundationTest extends IntegrationTestCase
         $this->assertNotSame($approved['event_reviewer_id'], $approved['price_approver_id']);
     }
 
+    public function test_separate_review_requires_three_distinct_people_and_current_submission(): void
+    {
+        $this->allowTestAuthorizer();
+        $this->allowTestWorkflowContracts();
+        $draft = app(EventDraftService::class)->create($this->organisation, $this->actor, $this->input());
+        DB::connection('community_services')->table('community_services.event_drafts')
+            ->where('id', $draft['id'])->update(['currency_code' => 'BWP']);
+
+        $workflow = app(EventWorkflowService::class);
+        $workflow->submitForReview($draft['id'], $this->actor, 1, true);
+        $reviewer = $this->addMember();
+        $finance = $this->addMember();
+        $approver = $this->addMember();
+        $publisher = $this->addMember();
+
+        $this->assertValidationError(
+            fn () => $workflow->approvePublication($draft['id'], $approver, 1),
+            'workflow_state',
+        );
+        $workflow->forwardForApproval($draft['id'], $reviewer, 1);
+        $this->assertValidationError(
+            fn () => $workflow->approvePublication($draft['id'], $reviewer, 1),
+            'actor_id',
+        );
+        $workflow->approvePrices($draft['id'], $finance, 1);
+        $this->assertValidationError(
+            fn () => $workflow->approvePublication($draft['id'], $finance, 1),
+            'actor_id',
+        );
+        $approved = $workflow->approvePublication($draft['id'], $approver, 1);
+
+        $this->assertSame('separate_review', $approved['approval_workflow']);
+        $this->assertSame($reviewer, $approved['event_reviewer_id']);
+        $this->assertSame($approver, $approved['approver_id']);
+        $this->assertNotSame($this->actor, $reviewer);
+        $this->assertNotSame($reviewer, $approver);
+        $this->assertNotSame($finance, $approver);
+        $this->assertSame('published', $workflow->publish($draft['id'], $publisher, 1)['workflow_state']);
+    }
+
+    public function test_admin_event_api_requires_active_admin_account_and_rejects_customer_context(): void
+    {
+        $this->app['router']->aliasMiddleware('identity.auth', FakeIdentityAuthMiddleware::class);
+        $customerId = (string) Uuid::uuid7();
+        DB::connection('identity')->table('identity.users')->insert([
+            'id' => $customerId, 'status' => 'active', 'actor_type' => 'CUSTOMER',
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::connection('identity')->table('identity.customer_users')->insert([
+            'id' => (string) Uuid::uuid7(), 'identity_user_id' => $customerId, 'status' => 'active',
+            'provisioning_source' => 'test_fixture', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $this->withHeaders(['X-Test-User-Id' => $customerId, 'X-Test-Actor-Type' => 'CUSTOMER'])
+            ->getJson('/v1/events/organisations')
+            ->assertForbidden()->assertJsonPath('error.code', 'ADMIN_ACCOUNT_REQUIRED');
+
+        $legacyAdminId = (string) Uuid::uuid7();
+        DB::connection('identity')->table('identity.users')->insert([
+            'id' => $legacyAdminId, 'status' => 'active', 'actor_type' => 'ADMIN',
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $this->withHeaders(['X-Test-User-Id' => $legacyAdminId, 'X-Test-Actor-Type' => 'ADMIN'])
+            ->getJson('/v1/events/organisations')
+            ->assertForbidden()->assertJsonPath('error.code', 'ADMIN_ACCOUNT_REQUIRED');
+
+        DB::connection('identity')->table('identity.admin_users')->insert([
+            'id' => (string) Uuid::uuid7(), 'identity_user_id' => $legacyAdminId, 'status' => 'suspended',
+            'provisioning_source' => 'test_fixture', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $this->withHeaders(['X-Test-User-Id' => $legacyAdminId, 'X-Test-Actor-Type' => 'ADMIN'])
+            ->getJson('/v1/events/organisations')
+            ->assertForbidden()->assertJsonPath('error.code', 'ADMIN_ACCOUNT_REQUIRED');
+    }
+
     public function test_event_scope_requires_both_permission_and_exact_event_assignment(): void
     {
         $this->allowTestAuthorizer();
@@ -2524,11 +2664,13 @@ final class EventDraftFoundationTest extends IntegrationTestCase
             'requested_by' => $this->actor, 'reviewed_by' => (string) Uuid::uuid7(),
             'created_at' => now(), 'updated_at' => now(),
         ]);
+        $this->addEventsOrganisation($otherOrganisation, 'p25-test-'.Uuid::uuid7(), 'Other test organisation');
         DB::connection('identity')->table('identity.organisation_memberships')->insert([
             'id' => (string) Uuid::uuid7(), 'organisation_id' => $otherOrganisation, 'user_id' => $this->actor,
             'status' => 'active', 'evidence_reference' => 'test-only', 'requested_by' => (string) Uuid::uuid7(),
             'reviewed_by' => (string) Uuid::uuid7(), 'created_at' => now(), 'updated_at' => now(),
         ]);
+        $this->addStaffAffiliation($otherOrganisation, $this->actor);
         $originalOrganisation = $this->organisation;
         try {
             $this->organisation = $otherOrganisation;
@@ -2635,7 +2777,7 @@ final class EventDraftFoundationTest extends IntegrationTestCase
         $listCache = strtolower((string) $list->headers->get('Cache-Control'));
         $this->assertStringContainsString('private', $listCache);
         $this->assertStringContainsString('no-store', $listCache);
-        $this->assertStringContainsString($fixture['credential'], $list->getContent());
+        $this->assertStringNotContainsString($fixture['credential'], $list->getContent());
 
         $detail = $this->withHeaders($headers)->getJson('/v1/events/tickets/'.$fixture['ticket_id']);
         $detail->assertOk()->assertHeader('Pragma', 'no-cache');
@@ -2697,7 +2839,7 @@ final class EventDraftFoundationTest extends IntegrationTestCase
         }
     }
 
-    public function test_post_publication_edit_preserves_snapshot_pauses_sales_and_invalidates_reviews(): void
+    public function test_post_publication_revision_keeps_live_version_until_approved_publication(): void
     {
         $this->allowTestAuthorizer();
         $this->allowTestWorkflowContracts();
@@ -2721,10 +2863,23 @@ final class EventDraftFoundationTest extends IntegrationTestCase
         $updated = app(EventDraftService::class)->update($draft['id'], $this->actor, 1, $edited);
 
         $this->assertSame('change_pending', $updated['status']);
-        $this->assertSame('paused', $updated['sales_state']);
+        $this->assertSame('active', $updated['sales_state']);
         $this->assertSame('Test event', $updated['published_snapshot']['title']);
+        $this->assertSame('Proposed new event title', $updated['title']);
+        $this->assertSame('Test event', DB::connection('community_services')->table('community_services.event_drafts')->where('id', $draft['id'])->value('title'));
+        $this->assertSame(1, (int) DB::connection('community_services')->table('community_services.event_drafts')->where('id', $draft['id'])->value('published_version'));
         $this->assertNull($updated['reviewed_version']);
         $this->assertNull($updated['price_approved_version']);
+
+        $workflow->submitForReview($draft['id'], $this->actor, 2);
+        $finance = $this->addMember();
+        $approver = $this->addMember();
+        $workflow->approvePrices($draft['id'], $finance, 2);
+        $workflow->approvePublication($draft['id'], $approver, 2);
+        $this->assertSame('Test event', DB::connection('community_services')->table('community_services.event_drafts')->where('id', $draft['id'])->value('title'));
+        $workflow->publish($draft['id'], $publisher, 2);
+        $this->assertSame('Proposed new event title', DB::connection('community_services')->table('community_services.event_drafts')->where('id', $draft['id'])->value('title'));
+        $this->assertSame(2, (int) DB::connection('community_services')->table('community_services.event_drafts')->where('id', $draft['id'])->value('published_version'));
     }
 
     private function allowTestAuthorizer(): void
@@ -2802,6 +2957,22 @@ final class EventDraftFoundationTest extends IntegrationTestCase
 
     private function requestAs(string $actorId): static
     {
+        $existing = DB::connection('identity')->table('identity.users')->where('id', $actorId)->exists();
+        if (! $existing) {
+            DB::connection('identity')->table('identity.users')->insert([
+                'id' => $actorId, 'email' => 'events-test-'.$actorId.'@test.local',
+                'mobile_number' => '+8'.substr(str_replace('-', '', $actorId), 0, 9),
+                'status' => 'active', 'actor_type' => 'ADMIN', 'created_at' => now(), 'updated_at' => now(),
+            ]);
+        } else {
+            DB::connection('identity')->table('identity.users')->where('id', $actorId)->update(['status' => 'active', 'actor_type' => 'ADMIN']);
+        }
+        DB::connection('identity')->table('identity.admin_users')->updateOrInsert(
+            ['identity_user_id' => $actorId], [
+                'id' => (string) Uuid::uuid7(), 'status' => 'active', 'provisioning_source' => 'test_fixture',
+                'created_at' => now(), 'updated_at' => now(),
+            ]
+        );
         return $this->withHeaders([
             'X-Test-User-Id' => $actorId,
             'X-Test-Actor-Type' => 'ADMIN',
@@ -2857,6 +3028,11 @@ final class EventDraftFoundationTest extends IntegrationTestCase
     private function allowPermissions(array $permissions): void
     {
         $identity = \Mockery::mock(IdentityModuleContract::class);
+        $identity->shouldReceive('getUserContactInfo')->andReturnUsing(
+            static fn (string $userId): \App\Modules\Identity\Domain\Contracts\UserContactInfo => new \App\Modules\Identity\Domain\Contracts\UserContactInfo(
+                $userId, null, null, 'CUSTOMER',
+            ),
+        );
         $identity->shouldReceive('hasPermission')->andReturnUsing(
             static fn (string $actorId, string $permission): bool => in_array($permission, $permissions, true),
         );
@@ -2930,12 +3106,42 @@ final class EventDraftFoundationTest extends IntegrationTestCase
         $actorId = (string) Uuid::uuid7();
         DB::connection('identity')->table('identity.users')->insert(['id' => $actorId, 'status' => 'active',
             'actor_type' => 'ADMIN', 'created_at' => now(), 'updated_at' => now()]);
+        DB::connection('identity')->table('identity.admin_users')->insert([
+            'id' => (string) Uuid::uuid7(), 'identity_user_id' => $actorId, 'status' => 'active',
+            'provisioning_source' => 'test_fixture', 'created_at' => now(), 'updated_at' => now(),
+        ]);
         DB::connection('identity')->table('identity.organisation_memberships')->insert(['id' => (string) Uuid::uuid7(),
             'organisation_id' => $this->organisation, 'user_id' => $actorId, 'status' => 'active',
             'evidence_reference' => 'test-only', 'requested_by' => $this->actor,
             'reviewed_by' => $this->actor, 'created_at' => now(), 'updated_at' => now()]);
+        $this->addStaffAffiliation($this->organisation, $actorId);
 
         return $actorId;
+    }
+
+    private function addStaffAffiliation(string $organisationId, string $actorId): void
+    {
+        $id = (string) Uuid::uuid7();
+        DB::connection('identity')->table('identity.organisation_staff_affiliations')->insert([
+            'id' => $id, 'organisation_id' => $organisationId, 'user_id' => $actorId,
+            'status' => 'active', 'evidence_reference' => 'test-staff-affiliation', 'requested_by' => $this->actor,
+            'reviewed_by' => (string) Uuid::uuid7(), 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::connection('community_services')->table('community_services.event_organisation_staff_affiliations')->insert([
+            'id' => $id, 'organisation_id' => $organisationId, 'user_id' => $actorId, 'status' => 'active',
+            'evidence_reference' => 'test-staff-affiliation', 'requested_by' => $this->actor,
+            'reviewed_by' => (string) Uuid::uuid7(), 'created_at' => now(), 'updated_at' => now(),
+        ]);
+    }
+
+    private function addEventsOrganisation(string $id, string $reference, string $name): void
+    {
+        DB::connection('community_services')->table('community_services.event_organisations')->insert([
+            'id' => $id, 'registry_reference' => $reference, 'display_name' => $name, 'status' => 'active',
+            'evidence_reference' => 'test-only', 'organisation_type' => 'event_organiser',
+            'requested_by' => $this->actor, 'reviewed_by' => $this->actor,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
     }
 
     private function assertValidationError(callable $action, string $key): void
@@ -2950,12 +3156,12 @@ final class EventDraftFoundationTest extends IntegrationTestCase
 
     private function setEventScanTime(string $localDate): void
     {
-        \Carbon\Support\Carbon::setTestNow($localDate.'T10:00:00+02:00');
+        \Illuminate\Support\Carbon::setTestNow($localDate.'T10:00:00+02:00');
     }
 
     private function resetEventScanTime(): void
     {
-        \Carbon\Support\Carbon::setTestNow();
+        \Illuminate\Support\Carbon::setTestNow();
     }
 
     /** @return array<string, mixed> */

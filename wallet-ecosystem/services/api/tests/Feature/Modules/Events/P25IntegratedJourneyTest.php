@@ -61,6 +61,7 @@ final class P25IntegratedJourneyTest extends TestCase
     protected function tearDown(): void
     {
         try {
+            \Illuminate\Support\Carbon::setTestNow();
             DB::connection('platform')->statement('DROP TRIGGER IF EXISTS p25_fail_fulfilment_ack ON payment.fulfilment_acknowledgements');
             DB::connection('platform')->statement('DROP FUNCTION IF EXISTS payment.p25_fail_fulfilment_ack()');
             $this->deleteJourneyRows();
@@ -72,7 +73,18 @@ final class P25IntegratedJourneyTest extends TestCase
     public function test_real_wallet_ledger_outbox_issuance_purchaser_admission_and_reporting_journey(): void
     {
         $this->createActorsAndOrganisation();
+        $this->createCustomerAddressInCityA();
         $event = $this->createTestPublishedEvent();
+        self::assertSame('Gaborone', DB::connection('identity')->table('identity.geographic_cities')
+            ->where('id', $this->ids['customer_city'])->value('display_name'));
+        self::assertSame('Francistown', DB::connection('community_services')->table('community_services.event_drafts')
+            ->where('id', $event['id'])->value('venue_city'));
+        self::assertDatabaseMissing('identity.organisation_memberships', [
+            'organisation_id' => $this->ids['organisation'], 'user_id' => $this->ids['purchaser'],
+        ], 'identity');
+        $catalogue = $this->withHeaders(['X-Test-User-Id' => $this->ids['purchaser'], 'X-Test-Actor-Type' => 'CUSTOMER'])
+            ->getJson('/v1/events/customer/catalogue')->assertOk();
+        self::assertContains($event['id'], array_column($catalogue->json('data'), 'id'));
         $this->bindTestOnlyPricing();
         $walletId = $this->createFundedWallet();
         $this->enableTestOnlyWalletPaymentAccount($event['currency_code']);
@@ -187,15 +199,19 @@ final class P25IntegratedJourneyTest extends TestCase
             array_map('trim', explode(',', (string) $listed->headers->get('Cache-Control'))),
         );
         self::assertCount(2, $listed->json('data'));
-        $credential = (string) $listed->json('data.0.credential');
-        self::assertSame(43, strlen($credential));
         $ownerTicketId = (string) $listed->json('data.0.ticket_id');
+        self::assertArrayNotHasKey('credential', $listed->json('data.0'));
+        $ownerTicket = $this->withHeaders(['X-Test-User-Id' => $this->ids['purchaser'], 'X-Test-Actor-Type' => 'CUSTOMER'])
+            ->getJson('/v1/events/tickets/'.$ownerTicketId)->assertOk();
+        $credential = (string) $ownerTicket->json('data.credential');
+        self::assertSame(43, strlen($credential));
         $this->withHeaders(['X-Test-User-Id' => $this->ids['other_customer'], 'X-Test-Actor-Type' => 'CUSTOMER'])
             ->getJson('/v1/events/tickets/'.$ownerTicketId)->assertNotFound();
 
         $this->createTestGateAndAssignments($event['id']);
         self::assertInstanceOf(PaymentConfirmationEvidenceService::class, app(PaymentInternalConfirmationContract::class));
 
+        \Illuminate\Support\Carbon::setTestNow('2027-03-01T10:00:00+02:00');
         $scan = $this->withHeaders(['X-Test-User-Id' => $this->ids['operator'], 'X-Test-Actor-Type' => 'AGENT'])
             ->postJson('/v1/events/'.$event['id'].'/gates/'.$this->ids['gate'].'/validate', ['credential' => $credential]);
         $scan->assertOk()->assertExactJson(['data' => ['status' => 'admitted', 'category' => 'A']]);
@@ -217,7 +233,10 @@ final class P25IntegratedJourneyTest extends TestCase
 
         $report = $this->withHeaders(['X-Test-User-Id' => $this->ids['operator'], 'X-Test-Actor-Type' => 'AGENT'])
             ->getJson('/v1/events/'.$event['id'].'/attendance')->assertOk()->json('data');
-        self::assertSame([['category' => 'A', 'admitted_count' => 1]], $report);
+        self::assertSame([[
+            'category' => 'A', 'free_registrations' => 0, 'paid_sales' => 2,
+            'unique_admissions' => 1, 'admitted_count' => 1, 'no_shows' => null, 'no_shows_finalized' => false,
+        ]], $report);
         self::assertStringNotContainsString('ticket_id', json_encode($report, JSON_THROW_ON_ERROR));
         self::assertStringNotContainsString('operator_actor_id', json_encode($report, JSON_THROW_ON_ERROR));
 
@@ -235,6 +254,58 @@ final class P25IntegratedJourneyTest extends TestCase
             ->where('resource_id', $paymentIntent['payment_intent_id'])->where('action', 'payment.ledger.acknowledged')->count());
     }
 
+    private function createCustomerAddressInCityA(): void
+    {
+        $identity = DB::connection('identity');
+        $now = now();
+        $countryId = (string) Uuid::uuid7();
+        $stateId = (string) Uuid::uuid7();
+        $districtId = (string) Uuid::uuid7();
+        $cityAId = (string) Uuid::uuid7();
+        $cityBId = (string) Uuid::uuid7();
+        $this->ids['geo_country'] = $countryId;
+        $this->ids['geo_state'] = $stateId;
+        $this->ids['geo_district'] = $districtId;
+        $this->ids['customer_city'] = $cityAId;
+        $this->ids['event_city'] = $cityBId;
+
+        $locations = [
+            ['id' => $countryId, 'parent_id' => null, 'level' => 'country', 'code' => 'P25-BW', 'display_name' => 'Botswana'],
+            ['id' => $stateId, 'parent_id' => $countryId, 'level' => 'state_province', 'code' => 'P25-NORTH', 'display_name' => 'P25 North'],
+            ['id' => $districtId, 'parent_id' => $stateId, 'level' => 'district', 'code' => 'P25-DISTRICT', 'display_name' => 'P25 District'],
+            ['id' => $cityAId, 'parent_id' => $districtId, 'level' => 'city', 'code' => 'P25-GABORONE', 'display_name' => 'Gaborone'],
+            ['id' => $cityBId, 'parent_id' => $districtId, 'level' => 'city', 'code' => 'P25-FRANCISTOWN', 'display_name' => 'Francistown'],
+        ];
+        foreach ($locations as $location) {
+            $identity->table('identity.geographic_locations')->insert($location + [
+                'active' => true, 'location_type' => null, 'source_version' => 'p25-test-only',
+                'source_url' => null, 'source_parent_code' => null,
+                'iso_alpha3' => $location['level'] === 'country' ? 'BWA' : null,
+                'created_at' => $now, 'updated_at' => $now,
+            ]);
+            $table = match ($location['level']) {
+                'country' => 'identity.geographic_countries',
+                'state_province' => 'identity.geographic_states',
+                'district' => 'identity.geographic_districts',
+                default => 'identity.geographic_cities',
+            };
+            $identity->table($table)->insert([
+                'id' => $location['id'], 'parent_id' => $location['parent_id'],
+                'code' => $location['code'], 'display_name' => $location['display_name'],
+                'location_type' => null, 'iso_alpha3' => $location['level'] === 'country' ? 'BWA' : null,
+                'active' => true, 'created_at' => $now, 'updated_at' => $now,
+            ]);
+        }
+        $identity->table('identity.user_addresses')->insert([
+            'id' => (string) Uuid::uuid7(), 'user_id' => $this->ids['purchaser'],
+            'line_1' => '1 Test Road', 'line_2' => null, 'postal_code' => null,
+            'country_id' => $countryId, 'state_province_id' => $stateId,
+            'district_id' => $districtId, 'city_id' => $cityAId,
+            'source' => 'customer_self_service', 'captured_by' => $this->ids['purchaser'],
+            'created_at' => $now, 'updated_at' => $now,
+        ]);
+    }
+
     private function createActorsAndOrganisation(): void
     {
         $this->ids = [
@@ -248,15 +319,51 @@ final class P25IntegratedJourneyTest extends TestCase
                 'created_at' => now(), 'updated_at' => now(),
             ]);
         }
+        $applicationId = (string) Uuid::uuid7();
+        DB::connection('platform')->table('agent.agent_applications')->insert([
+            'id' => $applicationId, 'user_id' => $this->ids['operator'], 'agent_type' => 'individual', 'status' => 'approved',
+            'correlation_id' => (string) Uuid::uuid7(), 'approved_at' => now(), 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::connection('platform')->table('agent.agents')->insert([
+            'id' => (string) Uuid::uuid7(), 'application_id' => $applicationId, 'user_id' => $this->ids['operator'],
+            'agent_type' => 'individual', 'status' => 'active', 'approved_by' => $this->ids['admin'], 'approved_at' => now(),
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
         DB::connection('identity')->table('identity.organisations')->insert([
             'id' => $this->ids['organisation'], 'registry_reference' => 'p25-journey-'.$this->ids['organisation'],
             'display_name' => 'P25 integrated test organisation', 'status' => 'active', 'evidence_reference' => 'test-only',
             'requested_by' => $this->ids['admin'], 'reviewed_by' => $this->ids['operator'], 'created_at' => now(), 'updated_at' => now(),
         ]);
+        DB::connection('community_services')->table('community_services.event_organisations')->insert([
+            'id' => $this->ids['organisation'], 'registry_reference' => 'p25-journey-'.$this->ids['organisation'],
+            'display_name' => 'P25 integrated test organisation', 'status' => 'active', 'evidence_reference' => 'test-only',
+            'organisation_type' => 'event_organiser', 'requested_by' => $this->ids['admin'],
+            'reviewed_by' => $this->ids['operator'], 'created_at' => now(), 'updated_at' => now(),
+        ]);
         DB::connection('identity')->table('identity.organisation_memberships')->insert([
             'id' => (string) Uuid::uuid7(), 'organisation_id' => $this->ids['organisation'], 'user_id' => $this->ids['admin'],
             'status' => 'active', 'evidence_reference' => 'test-only', 'requested_by' => $this->ids['admin'],
             'reviewed_by' => $this->ids['operator'], 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::connection('identity')->table('identity.organisation_staff_affiliations')->insert([
+            'id' => (string) Uuid::uuid7(), 'organisation_id' => $this->ids['organisation'], 'user_id' => $this->ids['admin'],
+            'status' => 'active', 'evidence_reference' => 'test-staff-affiliation', 'requested_by' => $this->ids['admin'],
+            'reviewed_by' => $this->ids['operator'], 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::connection('identity')->table('identity.organisation_staff_affiliations')->insert([
+            'id' => (string) Uuid::uuid7(), 'organisation_id' => $this->ids['organisation'], 'user_id' => $this->ids['operator'],
+            'status' => 'active', 'evidence_reference' => 'test-gate-staff-affiliation', 'requested_by' => $this->ids['admin'],
+            'reviewed_by' => $this->ids['admin'], 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::connection('community_services')->table('community_services.event_organisation_staff_affiliations')->insert([
+            'id' => (string) Uuid::uuid7(), 'organisation_id' => $this->ids['organisation'], 'user_id' => $this->ids['admin'],
+            'status' => 'active', 'evidence_reference' => 'test-staff-affiliation', 'requested_by' => $this->ids['admin'],
+            'reviewed_by' => $this->ids['operator'], 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::connection('community_services')->table('community_services.event_organisation_staff_affiliations')->insert([
+            'id' => (string) Uuid::uuid7(), 'organisation_id' => $this->ids['organisation'], 'user_id' => $this->ids['operator'],
+            'status' => 'active', 'evidence_reference' => 'test-gate-staff-affiliation', 'requested_by' => $this->ids['admin'],
+            'reviewed_by' => $this->ids['admin'], 'created_at' => now(), 'updated_at' => now(),
         ]);
         $serviceActor = new ServiceActor('events', 'SERVICE', [
             'payment.confirmation.read:'.$this->ids['organisation'].':paid_event_ticket',
@@ -291,7 +398,9 @@ final class P25IntegratedJourneyTest extends TestCase
         self::assertNotNull($currency, 'Disposable DB must contain an active BWP definition from project migrations.');
         $input = [
             'title' => 'P25 integrated journey test', 'event_format' => 'physical', 'venue_country_code' => 'BW',
+            'venue_name' => 'Test stadium', 'venue_city' => 'Francistown', 'venue_address' => 'Test road, Francistown',
             'organiser_name' => 'Test organiser', 'sponsors' => [], 'capacity' => 3, 'timezone' => 'Africa/Gaborone',
+            'expiry_on' => '2027-03-01',
             'max_tickets_per_order' => 2, 'starts_at' => '2027-03-01T09:00:00+02:00', 'ends_at' => '2027-03-01T12:00:00+02:00',
             'sales_start_at' => '2026-10-01T09:00:00+02:00', 'sales_end_at' => '2027-02-28T09:00:00+02:00',
             'hold_duration_seconds' => 3600, 'cancellation_policy' => 'test-only', 'transfer_policy' => 'test-only',
@@ -456,6 +565,7 @@ final class P25IntegratedJourneyTest extends TestCase
                 $community->table('community_services.event_attendance_audit')->whereIn('ticket_id', $ticketIds)->delete();
                 $community->table('community_services.event_attendance')->whereIn('ticket_id', $ticketIds)->delete();
                 $community->table('community_services.event_ticket_security_audit')->whereIn('ticket_id', $ticketIds)->delete();
+                $community->table('community_services.event_ticket_days')->whereIn('ticket_id', $ticketIds)->delete();
             }
             $community->table('community_services.event_tickets')->where('order_id', $orderId)->delete();
             $community->table('community_services.event_order_lines')->where('order_id', $orderId)->delete();
@@ -476,6 +586,7 @@ final class P25IntegratedJourneyTest extends TestCase
         $community->table('community_services.event_gates')->where('event_id', $this->ids['event'])->delete();
         $community->table('community_services.event_currency_assignments')->where('event_id', $this->ids['event'])->delete();
         $community->table('community_services.event_currency_review_issues')->where('event_id', $this->ids['event'])->delete();
+        $community->table('community_services.event_days')->where('event_id', $this->ids['event'])->delete();
         $community->table('community_services.event_draft_categories')->where('event_id', $this->ids['event'])->delete();
         $community->table('community_services.event_drafts')->where('id', $this->ids['event'])->delete();
 
@@ -507,8 +618,18 @@ final class P25IntegratedJourneyTest extends TestCase
             }
         }
         if (($this->ids['organisation'] ?? '') !== '') {
+            DB::connection('community_services')->table('community_services.event_organisation_staff_affiliations')->where('organisation_id', $this->ids['organisation'])->delete();
+            DB::connection('community_services')->table('community_services.event_organisations')->where('id', $this->ids['organisation'])->delete();
+            DB::connection('identity')->table('identity.organisation_staff_affiliations')->where('organisation_id', $this->ids['organisation'])->delete();
             DB::connection('identity')->table('identity.organisation_memberships')->where('organisation_id', $this->ids['organisation'])->delete();
             DB::connection('identity')->table('identity.organisations')->where('id', $this->ids['organisation'])->delete();
+        }
+        if (($this->ids['operator'] ?? '') !== '') {
+            DB::connection('platform')->table('agent.agents')->where('user_id', $this->ids['operator'])->delete();
+            DB::connection('platform')->table('agent.agent_applications')->where('user_id', $this->ids['operator'])->delete();
+        }
+        if (($this->ids['purchaser'] ?? '') !== '') {
+            DB::connection('identity')->table('identity.user_addresses')->where('user_id', $this->ids['purchaser'])->delete();
         }
         foreach (['admin', 'purchaser', 'other_customer', 'operator'] as $actor) {
             if (($this->ids[$actor] ?? '') !== '') {
@@ -518,6 +639,11 @@ final class P25IntegratedJourneyTest extends TestCase
         if (($this->ids['operator_role'] ?? '') !== '') {
             DB::connection('identity')->table('identity.role_permissions')->where('role_id', $this->ids['operator_role'])->delete();
             DB::connection('identity')->table('identity.roles')->where('id', $this->ids['operator_role'])->delete();
+        }
+        foreach (['customer_city', 'event_city', 'geo_district', 'geo_state', 'geo_country'] as $locationId) {
+            if (($this->ids[$locationId] ?? '') !== '') {
+                DB::connection('identity')->table('identity.geographic_locations')->where('id', $this->ids[$locationId])->delete();
+            }
         }
         if ($this->providerState !== null) {
             DB::connection('payment')->table('payment.payment_providers')->where('id', $this->providerState['id'])->update([
