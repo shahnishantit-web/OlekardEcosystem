@@ -51,7 +51,7 @@ final class SendFuneralHouseholdInvitation implements ShouldQueue
             return;
         }
 
-        $organisationName = DB::connection('identity')->table('identity.organisations')
+        $organisationName = DB::connection('community_services')->table('community_services.funeral_organisations')
             ->where('id', $context->organisation_id)->value('display_name') ?: 'OleKard community';
         $token = Crypt::decryptString((string) $invitation->token_encrypted);
         $phone = Crypt::decryptString((string) $invitation->contact_phone_encrypted);

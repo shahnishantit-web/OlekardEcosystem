@@ -1,6 +1,6 @@
 # Admin Panel: Notification templates, delivery log and retry
 
-**Status:** templates/rules, delivery auditing and local Mailpit inspection are available; a queued/delivered record does not prove external recipient delivery. OTP/PIN content visibility is restricted and environment-dependent.
+**Status:** templates/rules and delivery auditing are available; a queued/delivered record does not prove external recipient delivery. OTP/PIN content visibility is restricted and environment-dependent.
 
 ## User flow
 ```mermaid
@@ -53,4 +53,3 @@ sequenceDiagram
  end
 ```
 
-POC OTP delivery can be routed to a tester-specific Mailpit inbox only when allowlisted and configured. Do not include OTP, PIN, tokens or private inbox credentials in shared documentation.

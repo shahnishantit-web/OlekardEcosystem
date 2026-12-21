@@ -7,10 +7,7 @@ namespace App\Modules\Notification\Infrastructure\Http\Controllers;
 use App\Http\Controllers\Controller;
 use App\Modules\Notification\Application\Services\AdminNotificationService;
 use App\Modules\Notification\Application\Services\NotificationRuleService;
-use App\Modules\Notification\Application\Services\MailpitInboxService;
 use App\Modules\Identity\Domain\Contracts\IdentityModuleContract;
-use Illuminate\Http\Client\ConnectionException;
-use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Ramsey\Uuid\Uuid;
@@ -59,64 +56,6 @@ final class AdminNotificationController extends Controller
         );
 
         return response()->json($this->service->log($input, $canViewMessageContent));
-    }
-
-    public function mailpitMessages(Request $request, MailpitInboxService $mailpit): JsonResponse
-    {
-        abort_unless($request->attributes->get('identity.actor_type') === 'ADMIN', 403);
-        $input = $request->validate([
-            'page' => 'sometimes|integer|min:1|max:100000',
-            'per_page' => 'sometimes|integer|min:1|max:50',
-            'q' => 'sometimes|string|max:200',
-        ]);
-
-        try {
-            $result = $mailpit->messages(
-                (int) ($input['page'] ?? 1),
-                (int) ($input['per_page'] ?? 20),
-                $input['q'] ?? null,
-            );
-
-            return response()->json([
-                'success' => true,
-                'data' => $result['data'],
-                'error' => null,
-                'correlation_id' => $this->correlation($request),
-                'meta' => $result['meta'],
-            ]);
-        } catch (ConnectionException|RequestException $exception) {
-            report($exception);
-
-            return response()->json(['success' => false, 'data' => null, 'error' => [
-                'code' => 'MAILPIT_UNAVAILABLE',
-                'message' => 'Mailpit is unavailable. Start the local Mailpit service and retry.',
-                'details' => [],
-            ], 'correlation_id' => $this->correlation($request), 'meta' => null], 503);
-        }
-    }
-
-    public function mailpitMessage(Request $request, string $id, MailpitInboxService $mailpit): JsonResponse
-    {
-        abort_unless($request->attributes->get('identity.actor_type') === 'ADMIN', 403);
-        abort_if($id === '' || strlen($id) > 512, 404);
-
-        try {
-            return response()->json([
-                'success' => true,
-                'data' => $mailpit->message($id),
-                'error' => null,
-                'correlation_id' => $this->correlation($request),
-                'meta' => null,
-            ]);
-        } catch (ConnectionException|RequestException $exception) {
-            report($exception);
-
-            return response()->json(['success' => false, 'data' => null, 'error' => [
-                'code' => 'MAILPIT_UNAVAILABLE',
-                'message' => 'Mailpit is unavailable. Start the local Mailpit service and retry.',
-                'details' => [],
-            ], 'correlation_id' => $this->correlation($request), 'meta' => null], 503);
-        }
     }
 
     public function retry(Request $request, string $id): JsonResponse

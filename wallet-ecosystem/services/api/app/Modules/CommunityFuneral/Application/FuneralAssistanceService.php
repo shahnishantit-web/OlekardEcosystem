@@ -148,19 +148,38 @@ final class FuneralAssistanceService
         if (! $identityUser) {
             throw ValidationException::withMessages(['representative_actor_id' => 'Representative actor is not active.']);
         }
-        $id = (string) Uuid::uuid7();
-        $now = now();
-        $this->db()->table('community_services.funeral_representatives')->insert([
-            'id' => $id,
-            'household_id' => $householdId,
-            'actor_id' => $representativeActorId,
-            'status' => 'unverified',
-            'evidence_reference' => $evidenceReference,
-            'created_at' => $now,
-            'updated_at' => $now,
-        ]);
+        $evidenceReference = trim((string) $evidenceReference);
+        if ($evidenceReference === '') {
+            throw ValidationException::withMessages(['evidence_reference' => 'Provide a reference to the evidence used to link this representative.']);
+        }
+        return $this->db()->transaction(function () use ($householdId, $representativeActorId, $evidenceReference): array {
+            $representatives = $this->db()->table('community_services.funeral_representatives');
+            $existing = $representatives->where('household_id', $householdId)->where('actor_id', $representativeActorId)->lockForUpdate()->first();
+            if ($existing !== null) {
+                if ($existing->status !== 'unverified') {
+                    throw ValidationException::withMessages(['representative_actor_id' => 'This customer is already linked to the household.']);
+                }
+                $representatives->where('id', $existing->id)->update([
+                    'evidence_reference' => $evidenceReference,
+                    'updated_at' => now(),
+                ]);
 
-        return ['id' => $id, 'household_id' => $householdId, 'status' => 'unverified'];
+                return ['id' => (string) $existing->id, 'household_id' => $householdId, 'status' => 'unverified'];
+            }
+            $id = (string) Uuid::uuid7();
+            $now = now();
+            $representatives->insert([
+                'id' => $id,
+                'household_id' => $householdId,
+                'actor_id' => $representativeActorId,
+                'status' => 'unverified',
+                'evidence_reference' => $evidenceReference,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ]);
+
+            return ['id' => $id, 'household_id' => $householdId, 'status' => 'unverified'];
+        });
     }
 
     public function verifyRepresentative(string $householdId, string $representativeId, string $reviewerId): void
@@ -499,7 +518,7 @@ final class FuneralAssistanceService
             ])
             ->orderByDesc('c.opened_at')->get()->map(static fn (object $r): array => (array) $r)->all();
 
-        $organisationNames = $rows === [] ? collect() : DB::connection('identity')->table('identity.organisations')
+        $organisationNames = $rows === [] ? collect() : DB::connection('community_services')->table('community_services.funeral_organisations')
             ->whereIn('id', array_values(array_unique(array_column($rows, 'organisation_id'))))
             ->pluck('display_name', 'id');
 

@@ -49,8 +49,8 @@ final class FuneralAssistanceController
     public function organisations(Request $request): JsonResponse
     {
         $actorId = $this->actor($request);
-        $rows = DB::connection('identity')->table('identity.organisation_memberships as membership')
-            ->join('identity.organisations as organisation', 'organisation.id', '=', 'membership.organisation_id')
+        $rows = DB::connection('community_services')->table('community_services.funeral_organisation_memberships as membership')
+            ->join('community_services.funeral_organisations as organisation', 'organisation.id', '=', 'membership.organisation_id')
             ->where('membership.user_id', $actorId)->where('membership.status', 'active')
             ->where('organisation.status', 'active')
             ->orderBy('organisation.display_name')
@@ -74,7 +74,7 @@ final class FuneralAssistanceController
                 'community.id', 'community.organisation_id', 'community.display_name', 'community.status',
                 'community.city_id', 'community.policy_version', 'community.created_by', 'community.created_at',
             ]);
-        $organisationNames = DB::connection('identity')->table('identity.organisations')
+        $organisationNames = DB::connection('community_services')->table('community_services.funeral_organisations')
             ->whereIn('id', $rows->pluck('organisation_id'))->pluck('display_name', 'id');
         $rows = $rows->map(fn (object $row): array => array_merge((array) $row, [
             'organisation_name' => (string) ($organisationNames[$row->organisation_id] ?? 'Organisation'),
@@ -187,10 +187,17 @@ final class FuneralAssistanceController
     public function directory(Request $request, string $communityId): JsonResponse
     {
         $community = $this->accessibleCommunity($communityId, $this->actor($request));
-        $members = DB::connection('identity')->table('identity.organisation_memberships as membership')
+        $members = DB::connection('community_services')->table('community_services.funeral_organisation_memberships as membership')
             ->join('identity.users as user', 'user.id', '=', 'membership.user_id')
             ->where('membership.organisation_id', $community->organisation_id)
-            ->where('membership.status', 'active')->where('user.status', 'active')
+            ->where('membership.status', 'active')->where('membership.membership_type', 'member')->where('user.status', 'active')
+            ->orderBy('user.email')->get([
+                'user.id as actor_id', 'user.email', 'user.mobile_number', 'user.actor_type',
+            ]);
+        $staff = DB::connection('community_services')->table('community_services.funeral_organisation_memberships as membership')
+            ->join('identity.users as user', 'user.id', '=', 'membership.user_id')
+            ->where('membership.organisation_id', $community->organisation_id)
+            ->where('membership.status', 'active')->where('membership.membership_type', 'staff')->where('user.status', 'active')
             ->orderBy('user.email')->get([
                 'user.id as actor_id', 'user.email', 'user.mobile_number', 'user.actor_type',
             ]);
@@ -202,6 +209,7 @@ final class FuneralAssistanceController
 
         return response()->json(['success' => true, 'data' => [
             'members' => $members,
+            'staff' => $staff,
             'beneficiaries' => $beneficiaries,
         ]]);
     }
@@ -247,12 +255,10 @@ final class FuneralAssistanceController
     private function eligibleCustomerCandidates(string $cityId, string $organisationId, string $query): array
     {
         $identity = DB::connection('identity');
-        $eligibleIds = $identity->table('identity.user_addresses as address')
-            ->join('identity.organisation_memberships as membership', 'membership.user_id', '=', 'address.user_id')
-            ->join('identity.organisations as organisation', 'organisation.id', '=', 'membership.organisation_id')
-            ->where('membership.organisation_id', $organisationId)->where('membership.status', 'active')
-            ->where('organisation.status', 'active')->where('address.city_id', $cityId)
-            ->whereNotNull('address.verified_at')->pluck('address.user_id');
+        $communityMemberIds = DB::connection('community_services')->table('community_services.funeral_organisation_memberships')
+            ->where('organisation_id', $organisationId)->where('status', 'active')->where('membership_type', 'member')->pluck('user_id');
+        $eligibleIds = $identity->table('identity.user_addresses')->whereIn('user_id', $communityMemberIds)
+            ->where('city_id', $cityId)->whereNotNull('verified_at')->pluck('user_id');
         if ($eligibleIds->isEmpty()) return [];
         $profileIds = DB::connection('profile')->table('profile.user_profiles')
             ->where(function ($profile) use ($query): void {
@@ -615,7 +621,7 @@ final class FuneralAssistanceController
             ->where('community_id', $communityId)->where('actor_id', $actorId)->where('status', 'active')->exists();
         abort_unless($isOwner || $isStaff, 403, 'Community access is not authorised.');
 
-        $community->organisation_name = (string) (DB::connection('identity')->table('identity.organisations')
+        $community->organisation_name = (string) (DB::connection('community_services')->table('community_services.funeral_organisations')
             ->where('id', $community->organisation_id)->value('display_name') ?? 'Organisation');
 
         return $community;

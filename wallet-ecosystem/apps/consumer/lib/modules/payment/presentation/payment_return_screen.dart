@@ -34,6 +34,7 @@ class _PaymentReturnScreenState extends ConsumerState<PaymentReturnScreen>
   String? _fulfilmentStatus;
   String? _error;
   bool _completionInvalidated = false;
+  bool _paymentSuccessInvalidated = false;
 
   bool get _isComplete =>
       _fulfilmentStatus == 'issued' ||
@@ -116,6 +117,18 @@ class _PaymentReturnScreenState extends ConsumerState<PaymentReturnScreen>
           _fulfilmentStatus = fulfilmentStatus;
           _error = null;
         });
+        if (paymentStatus == 'succeeded' && !_paymentSuccessInvalidated) {
+          _paymentSuccessInvalidated = true;
+          final cache = FeatureReadCache.instance;
+          if (widget.purposeType == 'funeral_contribution') {
+            cache.invalidateTag('funeral');
+          } else if (widget.purposeType == 'paid_event_ticket') {
+            cache.invalidateTag('event-tickets');
+            cache.invalidateTag('event-discovery');
+          }
+          cache.invalidateTag('wallet');
+          cache.invalidateTag('wallet-transactions');
+        }
         if (_isComplete) {
           _timer?.cancel();
           if (!_completionInvalidated) {
@@ -157,10 +170,13 @@ class _PaymentReturnScreenState extends ConsumerState<PaymentReturnScreen>
         : isPaid
             ? 'Payment received'
             : 'Checking your payment';
+    final pendingMessage = widget.purposeType == 'funeral_contribution'
+        ? 'Payment succeeded. Your contribution is pending confirmation. You can return to the app and check My Contributions for updates.'
+        : 'Payment succeeded. Your purchase is pending confirmation. You can return to the app and check its status later.';
     final message = _isComplete
         ? 'Your purchase is ready in the app.'
         : isPaid
-            ? 'Payment is confirmed. We are waiting for the service to finish recording it.'
+            ? pendingMessage
             : 'The bank response was received. OleKard is checking the latest status.';
 
     return Scaffold(
@@ -224,13 +240,19 @@ class _PaymentReturnScreenState extends ConsumerState<PaymentReturnScreen>
                   onPressed: () => context.go('/services/funeral'),
                   icon: const Icon(Icons.volunteer_activism_outlined),
                   label: const Text('View Funeral Assistance'),
-                )
-              else
+                ),
+              if (!_isComplete)
                 OutlinedButton.icon(
                   onPressed: _refreshing ? null : _refresh,
                   icon: const Icon(Icons.refresh),
                   label: const Text('Refresh status'),
                 ),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: () => context.go('/home'),
+                icon: const Icon(Icons.home_outlined),
+                label: const Text('Return to Home'),
+              ),
             ],
           ),
         ),

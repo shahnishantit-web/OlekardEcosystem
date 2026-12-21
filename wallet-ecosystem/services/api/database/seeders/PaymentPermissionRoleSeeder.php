@@ -47,6 +47,7 @@ final class PaymentPermissionRoleSeeder extends Seeder
             ['slug' => 'payment.statement.view',               'description' => 'View provider statements, statement lines, and clearing records'],
             ['slug' => 'payment.reconciliation.view_corrections', 'description' => 'View reconciliation correction requests'],
             ['slug' => 'payment.reconciliation.approve_correction', 'description' => 'Approve or reject reconciliation correction requests (dual-approval gate)'],
+            ['slug' => 'payment.history.read', 'description' => 'Read the signed-in customer’s own payment history and receipts'],
         ];
 
         foreach ($permissions as $permission) {
@@ -64,7 +65,7 @@ final class PaymentPermissionRoleSeeder extends Seeder
         // Role → permission assignments.
         // Roles may not exist in all environments; skip silently rather than fail.
         $roleAssignments = [
-            'customer' => ['payment.intents.read', 'payment.intents.manage', 'payment.disputes.view'],
+            'customer' => ['payment.intents.read', 'payment.intents.manage', 'payment.disputes.view', 'payment.history.read'],
             // FR-B01 assumption: override when FD01 is available
             'agent' => [
                 'payment.intents.read',

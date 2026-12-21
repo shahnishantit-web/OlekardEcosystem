@@ -3,11 +3,32 @@
 declare(strict_types=1);
 
 use App\Modules\CommunityFuneral\Http\Controllers\FuneralAssistanceController;
+use App\Modules\CommunityFuneral\Http\Controllers\FuneralOrganisationController;
 use App\Modules\CommunityFuneral\Http\Middleware\FuneralReadinessGate;
 use Illuminate\Support\Facades\Route;
 
 Route::get('api/v1/community/funeral/readiness', [FuneralAssistanceController::class, 'readiness'])
     ->middleware('identity.auth');
+
+// Community Support has its own organisation registry, permissions and staff membership tables.
+Route::prefix('api/v1/community/funeral/organisation-registry')->middleware(['identity.auth', 'identity.admin-account'])->group(function (): void {
+    Route::get('/', [FuneralOrganisationController::class, 'index']);
+    Route::post('/', [FuneralOrganisationController::class, 'store'])
+        ->middleware(['identity.require-permission:community.funeral.organisation.request', 'idempotency:require-identity']);
+    Route::post('/{id}/review', [FuneralOrganisationController::class, 'review'])->whereUuid('id')
+        ->middleware(['identity.require-permission:community.funeral.organisation.review', 'idempotency:require-identity']);
+    Route::post('/{id}/approve', [FuneralOrganisationController::class, 'approve'])->whereUuid('id')
+        ->middleware(['identity.require-permission:community.funeral.organisation.approve', 'idempotency:require-identity']);
+    Route::get('/{id}/members', [FuneralOrganisationController::class, 'members'])->whereUuid('id');
+    Route::get('/staff-candidates', [FuneralOrganisationController::class, 'candidates'])
+        ->middleware('identity.require-permission:community.funeral.organisation.staff.manage');
+    Route::post('/{id}/members', [FuneralOrganisationController::class, 'requestMembership'])->whereUuid('id')
+        ->middleware(['identity.require-permission:community.funeral.organisation.staff.manage', 'idempotency:require-identity']);
+    Route::post('/members/{id}/review', [FuneralOrganisationController::class, 'reviewMembership'])->whereUuid('id')
+        ->middleware(['identity.require-permission:community.funeral.organisation.review', 'idempotency:require-identity']);
+    Route::post('/members/{id}/revoke', [FuneralOrganisationController::class, 'revokeMembership'])->whereUuid('id')
+        ->middleware(['identity.require-permission:community.funeral.organisation.staff.manage', 'idempotency:require-identity']);
+});
 
 Route::post('api/v1/community/funeral/admin/users/{userId}/address/verify', [FuneralAssistanceController::class, 'verifyCustomerAddress'])
     ->middleware(['identity.auth','identity.admin-account','identity.require-permission:community.funeral.manage','idempotency:require-identity']);

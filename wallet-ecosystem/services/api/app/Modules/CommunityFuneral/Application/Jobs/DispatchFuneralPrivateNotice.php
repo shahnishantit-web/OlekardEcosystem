@@ -39,7 +39,7 @@ final class DispatchFuneralPrivateNotice implements ShouldQueue
             ->where('sh.id', $notice->snapshot_household_id)
             ->first(['collection.id as collection_id', 'collection.purpose', 'collection.amount_minor', 'collection.currency_code', 'community.display_name as community_name', 'community.organisation_id']);
         if ($context === null) return;
-        $organisationName = DB::connection('identity')->table('identity.organisations')->where('id', $context->organisation_id)->value('display_name') ?: 'Organisation';
+        $organisationName = DB::connection('community_services')->table('community_services.funeral_organisations')->where('id', $context->organisation_id)->value('display_name') ?: 'Organisation';
         $notifications->createFromEvent(new CreateNotificationCommand(
             sourceEventId: $this->noticeId,
             sourceEventType: 'funeral.collection.activated',

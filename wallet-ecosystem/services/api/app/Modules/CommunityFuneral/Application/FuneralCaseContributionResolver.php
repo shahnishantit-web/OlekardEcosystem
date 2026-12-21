@@ -23,9 +23,9 @@ final class FuneralCaseContributionResolver implements BusinessPurposeResolverIn
         $identity = DB::connection('identity');
         $city=$identity->table('identity.user_addresses')->where('user_id',$actorId)->whereNotNull('verified_at')->value('city_id');
         if (!$city) throw new PurposeNotPayableException('funeral_case_contribution',$purposeReference,'A verified city is required to contribute.');
-        $organisationIds = $identity->table('identity.organisation_memberships as membership')
-            ->join('identity.organisations as organisation', 'organisation.id', '=', 'membership.organisation_id')
-            ->where('membership.user_id', $actorId)->where('membership.status', 'active')
+        $organisationIds = DB::connection('community_services')->table('community_services.funeral_organisation_memberships as membership')
+            ->join('community_services.funeral_organisations as organisation', 'organisation.id', '=', 'membership.organisation_id')
+            ->where('membership.user_id', $actorId)->where('membership.membership_type', 'member')->where('membership.status', 'active')
             ->where('organisation.status', 'active')->pluck('membership.organisation_id');
         if ($organisationIds->isEmpty()) throw new PurposeNotPayableException('funeral_case_contribution',$purposeReference,'Active Funeral Assistance community membership is required to contribute.');
         $row=DB::connection('community_services')->table('community_services.funeral_case_contributions as p')

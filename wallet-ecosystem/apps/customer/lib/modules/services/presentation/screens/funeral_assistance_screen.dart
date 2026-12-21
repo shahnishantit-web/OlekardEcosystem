@@ -894,14 +894,14 @@ class _FuneralAssistanceScreenState
                           ]),
                         ),
                         const SizedBox(height: 14),
+                        Text('Community cases',
+                            style: theme.textTheme.titleMedium),
+                        const SizedBox(height: 10),
                         if (filtered.isEmpty)
                           _SupportEmptyView(
                             filtered: obligations.isNotEmpty,
                           )
                         else ...[
-                          Text('Community cases',
-                              style: theme.textTheme.titleMedium),
-                          const SizedBox(height: 10),
                           for (final item in filtered)
                             Padding(
                               padding: const EdgeInsets.only(bottom: 10),

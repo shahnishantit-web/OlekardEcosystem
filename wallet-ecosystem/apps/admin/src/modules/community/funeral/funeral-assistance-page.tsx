@@ -44,7 +44,7 @@ type Disbursement = { id: string; beneficiary_id: string | null; recipient_actor
 type MemberOption = { actor_id: string; email: string | null; mobile_number: string | null; actor_type: string };
 type BeneficiaryOption = { id: string; account_holder_name: string; account_type: string; bank_name: string | null; currency_code: string };
 type Workspace = { community: Community; staff: Staff[]; households: Household[]; collections: Collection[] };
-type Directory = { members: MemberOption[]; beneficiaries: BeneficiaryOption[] };
+type Directory = { members: MemberOption[]; staff: MemberOption[]; beneficiaries: BeneficiaryOption[] };
 type Report = {
   collection_id: string; confirmed_gross_minor: number; confirmed_contribution_count: number; fee_total_minor: number;
   digital_gross_minor: number; offline_gross_minor: number; offline_contribution_count: number; digital_payout_available_minor: number;
@@ -80,7 +80,7 @@ export function FuneralAssistancePage() {
   const [communities, setCommunities] = useState<Community[]>([]);
   const [selectedId, setSelectedId] = useState('');
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
-  const [directory, setDirectory] = useState<Directory>({ members: [], beneficiaries: [] });
+  const [directory, setDirectory] = useState<Directory>({ members: [], staff: [], beneficiaries: [] });
   const [report, setReport] = useState<Report | null>(null);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [offlineOptions, setOfflineOptions] = useState<OfflineOption[]>([]);
@@ -347,6 +347,7 @@ export function FuneralAssistancePage() {
     label: `${item.account_holder_name} · ${item.account_type.replaceAll('_', ' ')}${item.bank_name ? ` · ${item.bank_name}` : ''} · ${item.currency_code}`,
   }));
   const memberOptions = directory.members.map((item) => ({ value: item.actor_id, label: personLabel(item) }));
+  const staffOptions = directory.staff.map((item) => ({ value: item.actor_id, label: personLabel(item) }));
 
   return (
     <PageContainer>
@@ -452,7 +453,7 @@ export function FuneralAssistancePage() {
                   <h2 className="text-lg font-semibold">Community staff</h2>
                   <p className="mb-3 mt-1 text-sm text-text-secondary">Assign an active member by name. Managers maintain records; reviewers perform independent checks.</p>
                   <form className="grid gap-3 sm:grid-cols-[1fr_150px_auto]" onSubmit={(event) => { event.preventDefault(); if (selectedId && staffActorId) void mutate(`${API}/communities/${selectedId}/staff`, 'post', { actor_id: staffActorId, role: staffRole }, `${staffRole === 'manager' ? 'Manager' : 'Reviewer'} assigned.`, () => setStaffActorId('')); }}>
-                    <select className={selectClass} value={staffActorId} onChange={(event) => setStaffActorId(event.target.value)} required disabled={!readiness?.enabled || !canManage}><option value="">Select active organisation member</option>{memberOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select>
+                    <select className={selectClass} value={staffActorId} onChange={(event) => setStaffActorId(event.target.value)} required disabled={!readiness?.enabled || !canManage}><option value="">Select active organisation staff</option>{staffOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select>
                     <select className={selectClass} value={staffRole} onChange={(event) => setStaffRole(event.target.value as 'manager' | 'reviewer')} disabled={!readiness?.enabled || !canManage}><option value="manager">Manager</option><option value="reviewer">Reviewer</option></select>
                     <Button variant="primary" disabled={busy || !readiness?.enabled || !canManage || !staffActorId}>Assign</Button>
                   </form>
@@ -479,12 +480,12 @@ export function FuneralAssistancePage() {
                 </Card>
                 <Card>
                   <h2 className="text-lg font-semibold">Link an existing customer</h2>
-                  <p className="mb-3 mt-1 text-sm text-text-secondary">Use this for a household representative who already has an OleKard customer account. For someone without an account, use the consented phone above; the collection invitation will guide them to register or sign in and claim their household.</p>
+                  <p className="mb-3 mt-1 text-sm text-text-secondary">Use this for a household representative who already has an OleKard customer account. Provide the evidence reference used to confirm the relationship. Submitting the same household and customer again updates evidence on an existing unverified link. For someone without an account, use the consented phone above; the collection invitation will guide them to register or sign in and claim their household.</p>
                   <form className="space-y-3" onSubmit={(event) => void addRepresentative(event)}>
                     <select className={selectClass} value={representativeHouseholdId} onChange={(event) => setRepresentativeHouseholdId(event.target.value)} required disabled={!readiness?.enabled || !canManage}><option value="">Choose a household</option>{workspace.households.map((household) => <option key={household.id} value={household.id}>{household.private_reference}</option>)}</select>
                     <select className={selectClass} value={representativeActorId} onChange={(event) => setRepresentativeActorId(event.target.value)} required disabled={!readiness?.enabled || !canManage}><option value="">Choose an active member</option>{memberOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select>
-                    <input className={inputClass} maxLength={500} value={representativeEvidence} onChange={(event) => setRepresentativeEvidence(event.target.value)} placeholder="Representative evidence reference" disabled={!readiness?.enabled || !canManage} />
-                    <Button variant="primary" disabled={busy || !readiness?.enabled || !canManage || !representativeHouseholdId || !representativeActorId}>Add representative</Button>
+                    <input className={inputClass} maxLength={500} minLength={3} value={representativeEvidence} onChange={(event) => setRepresentativeEvidence(event.target.value)} placeholder="Representative evidence reference (required)" required disabled={!readiness?.enabled || !canManage} />
+                    <Button variant="primary" disabled={busy || !readiness?.enabled || !canManage || !representativeHouseholdId || !representativeActorId || representativeEvidence.trim().length < 3}>Add / update representative evidence</Button>
                   </form>
                 </Card>
               </div>

@@ -19,6 +19,11 @@ final class CommunityFuneralPermissionSeeder extends Seeder
             'community.funeral.report',
             'community.funeral.payout.request',
             'community.funeral.payout.approve',
+            'community.funeral.organisation.request',
+            'community.funeral.organisation.read',
+            'community.funeral.organisation.review',
+            'community.funeral.organisation.approve',
+            'community.funeral.organisation.staff.manage',
         ];
         $identity = DB::connection('identity');
         foreach ($permissions as $slug) {

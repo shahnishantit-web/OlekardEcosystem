@@ -18,7 +18,7 @@ final class AddRepresentativeRequest extends FormRequest
     {
         return [
             'actor_id' => ['required', 'uuid'],
-            'evidence_reference' => ['nullable', 'string', 'max:500'],
+            'evidence_reference' => ['required', 'string', 'min:3', 'max:500'],
         ];
     }
 }

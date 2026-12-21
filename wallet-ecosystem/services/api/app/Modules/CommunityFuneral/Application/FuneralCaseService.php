@@ -50,9 +50,9 @@ final class FuneralCaseService
         $city = $identity->table('identity.user_addresses')
             ->where('user_id', $actorId)->whereNotNull('verified_at')->value('city_id');
         if (! $city) return [];
-        $organisationIds = $identity->table('identity.organisation_memberships as membership')
-            ->join('identity.organisations as organisation', 'organisation.id', '=', 'membership.organisation_id')
-            ->where('membership.user_id', $actorId)->where('membership.status', 'active')
+        $organisationIds = $this->db()->table('community_services.funeral_organisation_memberships as membership')
+            ->join('community_services.funeral_organisations as organisation', 'organisation.id', '=', 'membership.organisation_id')
+            ->where('membership.user_id', $actorId)->where('membership.membership_type', 'member')->where('membership.status', 'active')
             ->where('organisation.status', 'active')->pluck('membership.organisation_id');
         if ($organisationIds->isEmpty()) return [];
         return $this->db()->table('community_services.funeral_cases as c')
@@ -147,9 +147,9 @@ final class FuneralCaseService
             if($action==='publish'){
                 $cityId=$this->db()->table('community_services.funeral_communities')->where('id',$case->community_id)->value('city_id');
                 $organisationId=(string)$this->db()->table('community_services.funeral_communities')->where('id',$case->community_id)->value('organisation_id');
-                $memberIds=DB::connection('identity')->table('identity.organisation_memberships as membership')
-                    ->join('identity.organisations as organisation','organisation.id','=','membership.organisation_id')
-                    ->where('membership.organisation_id',$organisationId)->where('membership.status','active')->where('organisation.status','active')->pluck('membership.user_id');
+                $memberIds=$this->db()->table('community_services.funeral_organisation_memberships as membership')
+                    ->join('community_services.funeral_organisations as organisation','organisation.id','=','membership.organisation_id')
+                    ->where('membership.organisation_id',$organisationId)->where('membership.membership_type','member')->where('membership.status','active')->where('organisation.status','active')->pluck('membership.user_id');
                 $recipients=DB::connection('identity')->table('identity.user_addresses as address')->join('identity.users as user','user.id','=','address.user_id')
                     ->whereIn('user.id',$memberIds)->where('address.city_id',$cityId)->whereNotNull('address.verified_at')->where('user.actor_type','CUSTOMER')->where('user.status','active')->pluck('user.id');
                 foreach($recipients as $recipient){$this->db()->table('community_services.funeral_case_notification_deliveries')->insertOrIgnore(['id'=>(string)Str::uuid(),'case_id'=>$caseId,'recipient_actor_id'=>$recipient,'status'=>'pending','attempts'=>0,'created_at'=>now(),'updated_at'=>now()]);}
@@ -226,9 +226,9 @@ final class FuneralCaseService
         $identity = DB::connection('identity');
         $address=$identity->table('identity.user_addresses')->where('user_id',$actorId)->whereNotNull('verified_at')->first(['city_id']);
         if(!$address)return [];
-        $organisationIds = $identity->table('identity.organisation_memberships as membership')
-            ->join('identity.organisations as organisation', 'organisation.id', '=', 'membership.organisation_id')
-            ->where('membership.user_id', $actorId)->where('membership.status', 'active')
+        $organisationIds = $this->db()->table('community_services.funeral_organisation_memberships as membership')
+            ->join('community_services.funeral_organisations as organisation', 'organisation.id', '=', 'membership.organisation_id')
+            ->where('membership.user_id', $actorId)->where('membership.membership_type', 'member')->where('membership.status', 'active')
             ->where('organisation.status', 'active')->pluck('membership.organisation_id');
         if ($organisationIds->isEmpty()) return [];
         return $this->db()->table('community_services.funeral_communities')->where('city_id',$address->city_id)->where('status','active')->whereIn('organisation_id',$organisationIds)->orderBy('display_name')->get(['id','display_name','city_id'])->map(fn($row):array=>(array)$row)->all();
@@ -539,8 +539,8 @@ final class FuneralCaseService
         $address = $identity->table('identity.user_addresses')
             ->where('user_id', $actorId)->whereNotNull('verified_at')->first();
         abort_unless($address && $address->city_id === $cityId, 403, 'A verified address in this community city is required.');
-        $member = DB::connection('identity')->table('identity.organisation_memberships as membership')
-            ->join('identity.organisations as organisation', 'organisation.id', '=', 'membership.organisation_id')
+        $member = $this->db()->table('community_services.funeral_organisation_memberships as membership')
+            ->join('community_services.funeral_organisations as organisation', 'organisation.id', '=', 'membership.organisation_id')
             ->where('membership.user_id', $actorId)->where('membership.organisation_id', $organisationId)
             ->where('membership.status', 'active')->where('organisation.status', 'active')->exists();
         abort_unless($member, 403, 'Active Funeral Assistance community membership is required for this organisation.');

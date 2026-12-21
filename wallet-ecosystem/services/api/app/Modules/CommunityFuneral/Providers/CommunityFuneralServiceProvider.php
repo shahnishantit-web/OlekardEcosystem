@@ -10,7 +10,7 @@ use App\Modules\CommunityFuneral\Application\FuneralCaseService;
 use App\Modules\CommunityFuneral\Application\FuneralCaseContributionResolver;
 use App\Modules\CommunityFuneral\Application\FuneralPaymentConfirmedListener;
 use App\Modules\CommunityFuneral\Domain\Contracts\OrganisationMembershipVerifier;
-use App\Modules\CommunityFuneral\Infrastructure\IdentityOrganisationMembershipVerifier;
+use App\Modules\CommunityFuneral\Infrastructure\FuneralOrganisationMembershipVerifier;
 use App\Modules\CommunityFuneral\Infrastructure\Console\RetryFuneralPrivateNotices;
 use App\Modules\Payment\Application\Services\BusinessPurposeResolverRegistry;
 use Illuminate\Support\Facades\Event;
@@ -22,7 +22,7 @@ final class CommunityFuneralServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
-        $this->app->bind(OrganisationMembershipVerifier::class, IdentityOrganisationMembershipVerifier::class);
+        $this->app->bind(OrganisationMembershipVerifier::class, FuneralOrganisationMembershipVerifier::class);
         $this->app->bind(FuneralCollectionRepositoryInterface::class, FuneralCollectionRepository::class);
         $this->app->singleton(FuneralAssistanceService::class);
         $this->app->singleton(FuneralObligationResolver::class);
