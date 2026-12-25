@@ -24,8 +24,8 @@ class TransactionListTile extends StatelessWidget {
         ),
         leading: CircleAvatar(
           backgroundColor: AppColors.background,
-          child:
-              Icon(_typeIcon(tx.purposeType), color: AppColors.primary, size: 20),
+          child: Icon(_typeIcon(tx.purposeType),
+              color: AppColors.primary, size: 20),
         ),
         title: Text(
           tx.displayTitle,
@@ -88,8 +88,14 @@ class _StatusChip extends StatelessWidget {
       PaymentStatus.processing => ('Processing', AppColors.info),
       PaymentStatus.completed => ('Completed', AppColors.success),
       PaymentStatus.failed => ('Failed', AppColors.error),
-      PaymentStatus.reversed => ('Reversed', AppColors.textSecondary),
-      PaymentStatus.cancelled => ('Cancelled', AppColors.textSecondary),
+      PaymentStatus.reversed => (
+          'Reversed',
+          AppColors.textSecondary
+        ),
+      PaymentStatus.cancelled => (
+          'Cancelled',
+          AppColors.textSecondary
+        ),
     };
 
     return Container(

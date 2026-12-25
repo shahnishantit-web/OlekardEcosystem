@@ -1,0 +1,158 @@
+﻿{
+    "schema_version":  1,
+    "skills":  [
+                   {
+                       "name":  "development-orchestrator",
+                       "files":  [
+                                     {
+                                         "path":  "SKILL.md",
+                                         "sha256":  "b03be008eafdbfab9cd801c90b1140ede8c475caba13b89ef9a0ece6762a55b7"
+                                     }
+                                 ]
+                   },
+                   {
+                       "name":  "product-architect",
+                       "files":  [
+                                     {
+                                         "path":  "SKILL.md",
+                                         "sha256":  "83cbd5de90292ac7846c855c538a5bd0d098852c0f4d2946fc70facc419d9ebd"
+                                     }
+                                 ]
+                   },
+                   {
+                       "name":  "business-analyst",
+                       "files":  [
+                                     {
+                                         "path":  "SKILL.md",
+                                         "sha256":  "18955ec7c4f1b30fda2186ab1ea3241017ced9942d7026aa486fc52a2d1e2b3a"
+                                     }
+                                 ]
+                   },
+                   {
+                       "name":  "technical-lead",
+                       "files":  [
+                                     {
+                                         "path":  "SKILL.md",
+                                         "sha256":  "2de5a164055c3f858acf9d7c0072d84c67d02c037f633c1a516af9b8c5f001c0"
+                                     }
+                                 ]
+                   },
+                   {
+                       "name":  "backend-engineer",
+                       "files":  [
+                                     {
+                                         "path":  "SKILL.md",
+                                         "sha256":  "56aabad2136d1687e9ac95fa0a354d63bf50cbc44469436fd12b3b03b1a50421"
+                                     }
+                                 ]
+                   },
+                   {
+                       "name":  "web-engineer",
+                       "files":  [
+                                     {
+                                         "path":  "SKILL.md",
+                                         "sha256":  "82115bdee850bac1ee280c3436c07db07119062d3b899e5dccd51a14ae02da08"
+                                     }
+                                 ]
+                   },
+                   {
+                       "name":  "mobile-engineer",
+                       "files":  [
+                                     {
+                                         "path":  "SKILL.md",
+                                         "sha256":  "1b78ab17336f7714ba9d7da379b68a093e9c23b13424600b1804abdf41b61920"
+                                     }
+                                 ]
+                   },
+                   {
+                       "name":  "ui-ux-designer",
+                       "files":  [
+                                     {
+                                         "path":  "SKILL.md",
+                                         "sha256":  "e69c8b26594a6285e58340c09fa15c120437b0e0c7a16f5ffafeaa29b5fb8012"
+                                     }
+                                 ]
+                   },
+                   {
+                       "name":  "design-system-reviewer",
+                       "files":  [
+                                     {
+                                         "path":  "SKILL.md",
+                                         "sha256":  "efe4fe5fa6dddb9f79f2215a127c0fae29d5c48ebdf689e776ab25a218d0bd95"
+                                     }
+                                 ]
+                   },
+                   {
+                       "name":  "database-architect",
+                       "files":  [
+                                     {
+                                         "path":  "SKILL.md",
+                                         "sha256":  "1194d18f5a1f6284a5e1c42bb9b778761600fe627039683408649386399acce2"
+                                     }
+                                 ]
+                   },
+                   {
+                       "name":  "security-auditor",
+                       "files":  [
+                                     {
+                                         "path":  "SKILL.md",
+                                         "sha256":  "4deac9f393831f715e958fc4a2f46ba1795c8d21862d2a193ed99c91dcca354b"
+                                     }
+                                 ]
+                   },
+                   {
+                       "name":  "qa-engineer",
+                       "files":  [
+                                     {
+                                         "path":  "SKILL.md",
+                                         "sha256":  "a8003ab1f1afa7644bc42c006a444ef6ecde914edf4d5da03b70e5d56d396a44"
+                                     }
+                                 ]
+                   },
+                   {
+                       "name":  "performance-engineer",
+                       "files":  [
+                                     {
+                                         "path":  "SKILL.md",
+                                         "sha256":  "ea7e9a85c5ddd8801eb1ddf0b302192cc2d1cadb852bc17d6d0f9d9578da011d"
+                                     }
+                                 ]
+                   },
+                   {
+                       "name":  "devops-engineer",
+                       "files":  [
+                                     {
+                                         "path":  "SKILL.md",
+                                         "sha256":  "05e4a5ce42c7f9fceddf7e1f593fd43cea3a9b6719b5a99850e5040afedca5f9"
+                                     }
+                                 ]
+                   },
+                   {
+                       "name":  "code-reviewer",
+                       "files":  [
+                                     {
+                                         "path":  "SKILL.md",
+                                         "sha256":  "8a804d0d693d330304a9e2191c544c7f8c835d88ec264aeb1554d755140a1e17"
+                                     }
+                                 ]
+                   },
+                   {
+                       "name":  "release-manager",
+                       "files":  [
+                                     {
+                                         "path":  "SKILL.md",
+                                         "sha256":  "0dc4840c0ed23f8b169ca1c5966b66b94e92a5b31795d3f43f4503cc40587913"
+                                     }
+                                 ]
+                   },
+                   {
+                       "name":  "documentation-specialist",
+                       "files":  [
+                                     {
+                                         "path":  "SKILL.md",
+                                         "sha256":  "4067ef048378dec1c76998a0d01801f0a2669b1f155d5822ef7efab65ac1edf4"
+                                     }
+                                 ]
+                   }
+               ]
+}

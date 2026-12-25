@@ -187,7 +187,7 @@ final class DevPatelFuneralDemoSeeder extends Seeder
             $collection->status = 'approved';
         }
         if ($collection->status === 'approved') {
-            $funeral->activateCollection((string) $collection->id, $reviewerId);
+            $funeral->activateCollection((string) $collection->id, $creatorId);
         }
 
         $obligations = $services->table('community_services.funeral_obligations')

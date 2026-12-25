@@ -18,7 +18,8 @@ type EventDraft = {
   lineup?: string | null;
   gallery_image_urls?: string[] | null;
   status: string;
-  approval_workflow?: 'standard' | 'separate_review';
+  approval_workflow?: 'standard' | 'separate_review' | 'admin_demo';
+  is_demo?: boolean;
   submitted_version?: number | null;
   approved_version?: number | null;
   published_version?: number | null;
@@ -174,6 +175,7 @@ export function EventAuthoringPage() {
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [separateReview, setSeparateReview] = useState(true);
+  const [demoWorkflow, setDemoWorkflow] = useState(false);
   const [reviewHistory, setReviewHistory] = useState<EventReviewAudit[]>([]);
   const [attendance, setAttendance] = useState<AttendanceCategory[] | null>(null);
   const [gates, setGates] = useState<EventGate[]>([]);
@@ -451,6 +453,7 @@ export function EventAuthoringPage() {
   const acceptDraft = (value: EventDraft) => {
     setDraft(value);
     setSeparateReview(true);
+    setDemoWorkflow(Boolean(value.is_demo));
     setEventId(value.id);
     setOrganisationId(value.organisation_id);
     setEventForm({
@@ -481,7 +484,7 @@ export function EventAuthoringPage() {
     try {
       const response = await authenticatedClient.post<EventDraft>(
         `/v1/events/organisations/${organisationId}/drafts`,
-        buildEventPayload(eventForm),
+        { ...buildEventPayload(eventForm), demo_workflow: demoWorkflow },
         { idempotencyKey: createDraftIdempotencyKey.current ??= crypto.randomUUID() },
       );
       createDraftIdempotencyKey.current = null;
@@ -502,15 +505,24 @@ export function EventAuthoringPage() {
       setReviewHistory(reviewResponse.data);
       const linkedSponsorsResponse = await authenticatedClient.get<LinkedSponsor[]>(`/v1/events/${eventId}/sponsors`);
       setLinkedSponsors(linkedSponsorsResponse.data);
-      await loadPocEventEnd(eventId);
+      if (hasPermission('events.attendance.read')) {
+        await loadPocEventEnd(eventId);
+      } else {
+        setPocEventEnd(null);
+      }
       const requests = await authenticatedClient.get<CancellationRequest[]>(`/v1/events/${eventId}/cancellation-requests`);
       setCancellationRequests(requests.data);
       const approvals = await authenticatedClient.get<ComplimentaryApproval[]>(`/v1/events/${eventId}/complimentary-approvals`);
       setComplimentaryApprovals(approvals.data);
-      try {
-        const customers = await authenticatedClient.get<ActorOption[]>(`/v1/events/${eventId}/invitation-customers`);
-        setInvitationCustomers(customers.data);
-      } catch { setInvitationCustomers([]); }
+      if (hasPermission('events.event.update')) {
+        try {
+          const customers = await authenticatedClient.get<ActorOption[]>(`/v1/events/${eventId}/invitation-customers`);
+          setInvitationCustomers(customers.data);
+        } catch { setInvitationCustomers([]); }
+      } else {
+        setInvitationCustomers([]);
+        setInvitationRecipientId('');
+      }
       if (user && hasPermission('events.assignment.revoke')) {
         const assignments = await authenticatedClient.get<IssuedAuthorityAssignment[]>(
           `/v1/events/organisations/${response.data.organisation_id}/assignments/issued-by/${user.id}?authority_type=organisation`,
@@ -789,7 +801,7 @@ export function EventAuthoringPage() {
   };
 
   const searchInvitationCustomers = async () => {
-    if (!authenticatedClient || !draft) return;
+    if (!authenticatedClient || !draft || !hasPermission('events.event.update')) return;
     setBusy(true);
     try {
       const params = new URLSearchParams();
@@ -830,13 +842,14 @@ export function EventAuthoringPage() {
   return (
     <PageContainer>
       <PageHeader title="Events · authoring and review" />
+      <p className="mb-3 text-xs text-text-secondary"><RequiredMark /> marks a required field. Conditional requirements are marked when they apply.</p>
       <p role="status" className="mb-4 rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
         Local POC capabilities are simulated and available only when the API has EVENTS_POC_ENABLED=true in APP_ENV=local. POC payment, sponsor branding, notifications, refunds and settlement records must not be treated as production activity.
       </p>
       <Card className="mb-4 p-4">
         <h2 className="mb-3 text-lg font-semibold">Select an organisation or event</h2>
         <div className="grid gap-3 md:grid-cols-2">
-          <label className="flex flex-col gap-1 text-sm">Organisation
+          <label className="flex flex-col gap-1 text-sm">Organisation <RequiredMark />
             <select value={organisationId} onChange={event => {
               const selectedOrganisation = organisations.find(org => org.id === event.target.value);
               createDraftIdempotencyKey.current = null;
@@ -849,7 +862,7 @@ export function EventAuthoringPage() {
               {organisations.map(org => <option key={org.id} value={org.id}>{org.display_name} · {org.registry_reference}</option>)}
             </select>
           </label>
-          <label className="flex flex-col gap-1 text-sm">Existing event
+          <label className="flex flex-col gap-1 text-sm">Existing event {teamRoleScope === 'event' && hasPermission('events.organisation.staff.manage') && <RequiredMark />}
             <select value={eventId} onChange={event => setEventId(event.target.value)} disabled={!organisationId || !hasPermission('events.event.read')} className="rounded border border-border px-3 py-2">
               <option value="">{eventRows.length === 0 && hasPermission('events.event.create') && eventSearch.trim() === '' ? 'You haven’t created any events yet' : 'Create a new event or choose an existing event'}</option>
               {eventRows.map(row => <option key={row.id} value={row.id}>{row.title} · {row.status} · {(row.ticketing_mode ?? 'single_day') === 'full_event' ? 'one full-event ticket' : (row.ticketing_mode ?? 'single_day') === 'separate_days' ? 'tickets by day' : 'single day'} · {(row.scheduled_days ?? []).map(day => day.local_date).join(', ') || 'schedule review'} · expiry {row.expiry_on ?? 'review required'}</option>)}
@@ -866,10 +879,10 @@ export function EventAuthoringPage() {
           <h3 className="font-semibold">Organisation team roles</h3>
           <p className="mb-3 mt-1 text-sm text-text-secondary">Assign a predefined Events role to active affiliated staff. The role grants only its listed Events actions within this organisation; platform Roles &amp; Permissions access is not required.</p>
           <div className="grid gap-3 md:grid-cols-2">
-            <label className="flex flex-col gap-1 text-sm">Affiliated staff member<select value={teamAssigneeId} onChange={event => setTeamAssigneeId(event.target.value)} className="rounded border border-border px-3 py-2"><option value="">Choose affiliated staff</option>{organisationMembers.map(member => <option key={member.id} value={member.id}>{member.display_name}{member.email ? ` · ${member.email}` : member.mobile_number ? ` · ${member.mobile_number}` : ''}</option>)}</select></label>
-            <label className="flex flex-col gap-1 text-sm">Events role<select value={teamRoleKey} onChange={event => setTeamRoleKey(event.target.value)} className="rounded border border-border px-3 py-2">{teamRoleOptions.map(role => <option key={role.key} value={role.key}>{role.label}</option>)}</select></label>
-            <label className="flex flex-col gap-1 text-sm">Role scope<select value={teamRoleScope} onChange={event => setTeamRoleScope(event.target.value as 'organisation' | 'event')} className="rounded border border-border px-3 py-2"><option value="organisation">All events for this organisation</option><option value="event">Selected event only</option></select></label>
-            <label className="flex flex-col gap-1 text-sm">Reason<input value={teamRoleReason} onChange={event => setTeamRoleReason(event.target.value)} maxLength={80} placeholder="event_team_assignment" className="rounded border border-border px-3 py-2" /></label>
+            <label className="flex flex-col gap-1 text-sm">Affiliated staff member <RequiredMark /><select value={teamAssigneeId} onChange={event => setTeamAssigneeId(event.target.value)} className="rounded border border-border px-3 py-2"><option value="">Choose affiliated staff</option>{organisationMembers.map(member => <option key={member.id} value={member.id}>{member.display_name}{member.email ? ` · ${member.email}` : member.mobile_number ? ` · ${member.mobile_number}` : ''}</option>)}</select></label>
+            <label className="flex flex-col gap-1 text-sm">Events role <RequiredMark /><select value={teamRoleKey} onChange={event => setTeamRoleKey(event.target.value)} className="rounded border border-border px-3 py-2">{teamRoleOptions.map(role => <option key={role.key} value={role.key}>{role.label}</option>)}</select></label>
+            <label className="flex flex-col gap-1 text-sm">Role scope <RequiredMark /><select value={teamRoleScope} onChange={event => setTeamRoleScope(event.target.value as 'organisation' | 'event')} className="rounded border border-border px-3 py-2"><option value="organisation">All events for this organisation</option><option value="event">Selected event only</option></select></label>
+            <label className="flex flex-col gap-1 text-sm">Reason <RequiredMark /><input value={teamRoleReason} onChange={event => setTeamRoleReason(event.target.value)} maxLength={80} placeholder="event_team_assignment" className="rounded border border-border px-3 py-2" /></label>
           </div>
           {teamRoleScope === 'event' && <p className="mt-2 text-xs text-text-secondary">Choose the event above in “Existing event”. Event Creator at event scope can edit and submit that event; event creation itself requires organisation scope.</p>}
           <Button className="mt-3" variant="secondary" onClick={() => void assignTeamRole()} disabled={busy || !teamAssigneeId || !teamRoleReason.trim() || (teamRoleScope === 'event' && !eventId)}>Assign role</Button>
@@ -885,14 +898,14 @@ export function EventAuthoringPage() {
         <h2 className="mb-1 text-lg font-semibold">POC sponsors and branding</h2>
         <p className="mb-3 text-sm text-text-secondary">Local demo only. Sponsor names, descriptions and logos are displayed to customers. Report viewers see aggregate metrics only. Do not enter real BTC credentials or private contact data.</p>
         <div className="grid gap-3 md:grid-cols-2">
-          <label className="flex flex-col gap-1 text-sm">Sponsor name<input value={sponsorName} onChange={event => setSponsorName(event.target.value)} maxLength={200} className="rounded border border-border px-3 py-2" /></label>
+          <label className="flex flex-col gap-1 text-sm">Sponsor name <RequiredMark /><input value={sponsorName} onChange={event => setSponsorName(event.target.value)} maxLength={200} className="rounded border border-border px-3 py-2" /></label>
           <label className="flex flex-col gap-1 text-sm">Brand logo URL<input type="url" value={sponsorLogoUrl} onChange={event => setSponsorLogoUrl(event.target.value)} className="rounded border border-border px-3 py-2" /></label>
-          <label className="flex flex-col gap-1 text-sm md:col-span-2">Sponsor description<textarea value={sponsorDescription} onChange={event => setSponsorDescription(event.target.value)} maxLength={2000} rows={2} className="rounded border border-border px-3 py-2" /></label>
+          <label className="flex flex-col gap-1 text-sm md:col-span-2">Sponsor description <RequiredMark /><textarea value={sponsorDescription} onChange={event => setSponsorDescription(event.target.value)} maxLength={2000} rows={2} className="rounded border border-border px-3 py-2" /></label>
           <label className="flex flex-col gap-1 text-sm">Sponsor report viewer<select value={sponsorReportActorId} onChange={event => setSponsorReportActorId(event.target.value)} className="rounded border border-border px-3 py-2"><option value="">No sponsor report viewer</option>{sponsorReportViewers.map(member => <option key={member.id} value={member.id}>{member.display_name}{member.email ? ` · ${member.email}` : member.mobile_number ? ` · ${member.mobile_number}` : ''}</option>)}</select></label>
         </div>
         <div className="mt-3 flex gap-2"><Button variant="secondary" onClick={() => void (editingSponsorId ? saveSponsor() : createSponsor())} disabled={busy || !sponsorName.trim() || !sponsorDescription.trim()}>{editingSponsorId ? 'Save sponsor' : 'Create sponsor'}</Button>{editingSponsorId && <Button variant="secondary" onClick={() => { setEditingSponsorId(null); setSponsorName(''); setSponsorDescription(''); setSponsorLogoUrl(''); setSponsorReportActorId(''); }} disabled={busy}>Cancel edit</Button>}</div>
         {sponsors.length > 0 && <ul className="mt-3 space-y-2">{sponsors.map(sponsor => <li key={sponsor.id} className="flex flex-wrap items-center justify-between gap-2 rounded border border-border p-2 text-sm"><span>{sponsor.name} · {sponsor.active ? 'active' : 'inactive'}{sponsor.report_actor_id ? ` · report access: ${actorLabel(sponsor.report_actor_id)}` : ' · no report viewer'}</span><span className="flex gap-2"><Button variant="secondary" onClick={() => { setEditingSponsorId(sponsor.id); setSponsorName(sponsor.name); setSponsorDescription(sponsor.description); setSponsorLogoUrl(sponsor.logo_url ?? ''); setSponsorReportActorId(sponsor.report_actor_id ?? ''); }} disabled={busy}>Edit</Button><Button variant="secondary" onClick={() => void setSponsorActive(sponsor)} disabled={busy}>{sponsor.active ? 'Deactivate' : 'Reactivate'}</Button></span></li>)}</ul>}
-        {draft && <div className="mt-3 flex flex-wrap items-end gap-2"><label className="flex min-w-64 flex-1 flex-col gap-1 text-sm">Link sponsor to selected event<select value={selectedSponsorId} onChange={event => setSelectedSponsorId(event.target.value)} className="rounded border border-border px-3 py-2"><option value="">Choose a sponsor</option>{sponsors.filter(sponsor => sponsor.active && !linkedSponsors.some(linked => linked.id === sponsor.id)).map(sponsor => <option key={sponsor.id} value={sponsor.id}>{sponsor.name}</option>)}</select></label><Button variant="secondary" onClick={linkSponsor} disabled={busy || !selectedSponsorId}>Link sponsor</Button><Button variant="secondary" onClick={loadSponsorReport} disabled={busy || !sponsors.some(sponsor => sponsor.report_actor_id === user?.id)}>Load sponsor report</Button></div>}
+        {draft && <div className="mt-3 flex flex-wrap items-end gap-2"><label className="flex min-w-64 flex-1 flex-col gap-1 text-sm">Link sponsor to selected event <RequiredMark /><select value={selectedSponsorId} onChange={event => setSelectedSponsorId(event.target.value)} className="rounded border border-border px-3 py-2"><option value="">Choose a sponsor</option>{sponsors.filter(sponsor => sponsor.active && !linkedSponsors.some(linked => linked.id === sponsor.id)).map(sponsor => <option key={sponsor.id} value={sponsor.id}>{sponsor.name}</option>)}</select></label><Button variant="secondary" onClick={linkSponsor} disabled={busy || !selectedSponsorId}>Link sponsor</Button><Button variant="secondary" onClick={loadSponsorReport} disabled={busy || !sponsors.some(sponsor => sponsor.report_actor_id === user?.id)}>Load sponsor report</Button></div>}
         {draft && linkedSponsors.length > 0 && <ul className="mt-3 space-y-2">{linkedSponsors.map(sponsor => <li key={sponsor.id} className="flex items-center justify-between gap-2 rounded border border-border p-2 text-sm"><span>{sponsor.name} · {sponsor.active ? 'active' : 'inactive'}{sponsor.logo_url ? ' · logo configured' : ''}</span><Button variant="secondary" onClick={() => void unlinkSponsor(sponsor)} disabled={busy || !hasPermission('events.event.update')}>Remove from event</Button></li>)}</ul>}
         {sponsorReport && <div className="mt-3 rounded border border-border p-3"><h3 className="font-medium">{sponsorReport.event_title} · sponsor report</h3><p className="text-xs text-text-secondary">Assigned sponsor(s): {sponsorReport.sponsors.join(', ')}. {sponsorReport.privacy}</p><table className="mt-2 w-full text-left text-sm"><thead><tr><th>Category</th><th>Capacity</th><th>Issued</th><th>Free</th><th>Paid</th><th>Admissions</th></tr></thead><tbody>{sponsorReport.categories.map(row => <tr key={row.category}><td>{row.category}</td><td>{row.capacity}</td><td>{row.tickets_issued}</td><td>{row.free_registrations + row.complimentary_allocations_used}</td><td>{row.paid_sales}</td><td>{row.admissions}</td></tr>)}</tbody></table></div>}
       </Card>}
@@ -907,13 +920,14 @@ export function EventAuthoringPage() {
           }
           void createDraft();
         }}>
+          {hasPermission('events.demo.workflow.manage') && <div className="mb-4 flex items-start gap-2 rounded border border-warning/40 bg-warning/5 p-3 text-sm"><input id="event-demo-workflow" type="checkbox" aria-label="Single-admin local demo workflow" checked={demoWorkflow} onChange={event => { createDraftIdempotencyKey.current = null; setDemoWorkflow(event.target.checked); }} disabled={busy} /><span><strong>Single-admin local demo workflow</strong><span className="block text-text-secondary">Marks this event as demo data. Available only to authorized Admin accounts in local or testing environments.</span></span></div>}
           <EventDraftFields value={eventForm} onChange={updateEventForm} />
           {draftValidationMessage && <p role="alert" className="mt-3 text-sm text-error">{draftValidationMessage}</p>}
           <Button type="submit" className="mt-4" disabled={busy}>Create draft</Button>
         </form>
       </Card>}
       {draft && <Card className="p-4">
-        <h2 className="mb-2 text-lg font-semibold">{draft.title} · version {draft.version}</h2>
+        <h2 className="mb-2 text-lg font-semibold">{draft.title} · version {draft.version}{draft.is_demo && <span className="ml-2 rounded bg-warning/15 px-2 py-1 text-xs text-warning">DEMO</span>}</h2>
         <p className="mb-3 text-sm">State: {draft.status} · lifecycle: {draft.lifecycle_state ?? 'active'} · sales: {draft.sales_state}</p>
         <p className="mb-3 text-sm text-text-secondary">Approval workflow: {draft.approval_workflow ?? 'legacy'} · submitted version: {draft.submitted_version ?? '—'} · approved version: {draft.approved_version ?? '—'} · currently live version: {draft.published_version ?? 'none'}</p>
         {draft.rejection_reason && <p role="status" className="mb-3 rounded border border-amber-300 bg-amber-50 p-3 text-sm">Returned for changes: {draft.rejection_reason}</p>}
@@ -931,27 +945,27 @@ export function EventAuthoringPage() {
           <h3 className="mb-2 font-semibold">Finance currency assignment</h3>
           <p className="mb-2 text-sm text-text-secondary">Current currency: {draft.currency_code ?? 'not assigned'}. POC events must use an active currency from the local currency registry.</p>
           {hasPermission('events.currency.assign') && <div className="flex flex-wrap items-end gap-2">
-            <label className="flex min-w-48 flex-1 flex-col gap-1 text-sm">Currency<select value={currencyCode || draft.currency_code || ''} onChange={event => setCurrencyCode(event.target.value)} disabled={draft.currency_locked_at != null} className="rounded border border-border px-3 py-2"><option value="">Choose active currency</option>{currencies.map(currency => <option key={currency.code} value={currency.code}>{currency.code} · {currency.name}</option>)}</select></label>
-            <label className="flex min-w-56 flex-1 flex-col gap-1 text-sm">Finance approval reference<input value={currencyApprovalReference} onChange={event => setCurrencyApprovalReference(event.target.value)} placeholder="FIN-2026-001" disabled={draft.currency_locked_at != null} className="rounded border border-border px-3 py-2" /></label>
+            <label className="flex min-w-48 flex-1 flex-col gap-1 text-sm">Currency {draft.categories.some(category => category.allocation_type === 'paid') && <RequiredMark />}<select value={currencyCode || draft.currency_code || ''} onChange={event => setCurrencyCode(event.target.value)} disabled={draft.currency_locked_at != null} className="rounded border border-border px-3 py-2"><option value="">Choose active currency</option>{currencies.map(currency => <option key={currency.code} value={currency.code}>{currency.code} · {currency.name}</option>)}</select></label>
+            <label className="flex min-w-56 flex-1 flex-col gap-1 text-sm">Finance approval reference <RequiredMark /><input value={currencyApprovalReference} onChange={event => setCurrencyApprovalReference(event.target.value)} placeholder="FIN-2026-001" disabled={draft.currency_locked_at != null} className="rounded border border-border px-3 py-2" /></label>
             <Button variant="secondary" onClick={assignCurrency} disabled={busy || !currencyCode && !draft.currency_code || !currencyApprovalReference.trim() || draft.currency_locked_at != null}>Assign currency</Button>
           </div>}
         </section>
-        {draft.status === 'draft' && hasPermission('events.event.review') && !hasPermission('events.event.submit') && <p role="status" className="mb-3 rounded border border-sky-200 bg-sky-50 p-3 text-sm">This event is still a draft. The creator must submit it with “Require separate review” enabled before you can forward it to the approver.</p>}
-        {!busy && ['draft', 'rejected', 'change_pending'].includes(draft.status) && !hasPermission('events.event.submit') && <p role="status" className="mb-3 rounded border border-amber-300 bg-amber-50 p-3 text-sm">You cannot submit this event because the current Admin session does not have the global Events Event Submit permission. Ask an administrator to grant events.event.submit to your role, then sign out and back in to refresh your session. The API also requires an active events.event.submit assignment for this event.</p>}
+        {!draft.is_demo && draft.status === 'draft' && hasPermission('events.event.review') && !hasPermission('events.event.submit') && <p role="status" className="mb-3 rounded border border-sky-200 bg-sky-50 p-3 text-sm">This event is still a draft. The creator must submit it with “Require separate review” enabled before you can forward it to the approver.</p>}
+        {!draft.is_demo && !busy && ['draft', 'rejected', 'change_pending'].includes(draft.status) && !hasPermission('events.event.submit') && <p role="status" className="mb-3 rounded border border-amber-300 bg-amber-50 p-3 text-sm">You cannot submit this event because the current Admin session does not have the global Events Event Submit permission. Ask an administrator to grant events.event.submit to your role, then sign out and back in to refresh your session. The API also requires an active events.event.submit assignment for this event.</p>}
         {!busy && hasPermission('events.event.submit') && !['draft', 'rejected', 'change_pending'].includes(draft.status) && <p role="status" className="mb-3 rounded border border-amber-300 bg-amber-50 p-3 text-sm">This event cannot be submitted in its current state ({draft.status}). It must be a draft or returned for changes.</p>}
         <form onSubmit={event => { event.preventDefault(); void saveDraft(); }}>
-          {!hasPermission('events.event.update') && <p role="status" className="mb-3 text-sm text-text-secondary">Read-only event details. Reviewers cannot change this event.</p>}
-          <EventDraftFields value={eventForm} onChange={updateEventForm} readOnly={!hasPermission('events.event.update')} />
-          <Button type="submit" className="mt-4" disabled={busy || !hasPermission('events.event.update') || categoryCapacityExceeded || scheduleErrors.length > 0}>Save new version</Button>
+          {!hasPermission('events.event.update') && !draft.is_demo && <p role="status" className="mb-3 text-sm text-text-secondary">Read-only event details. Reviewers cannot change this event.</p>}
+          <EventDraftFields value={eventForm} onChange={updateEventForm} readOnly={!draft.is_demo && !hasPermission('events.event.update')} />
+          <Button type="submit" className="mt-4" disabled={busy || (!draft.is_demo && !hasPermission('events.event.update')) || categoryCapacityExceeded || scheduleErrors.length > 0}>Save new version</Button>
         </form>
         <div className="mt-3 flex flex-wrap gap-2">
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={separateReview} onChange={event => { setSeparateReview(event.target.checked); delete transitionIdempotencyKeys.current['submit-review']; }} disabled={busy} />Require separate review</label>
-          <Button variant="secondary" onClick={() => transition('submit-review', { separate_review: separateReview })} disabled={busy || !hasPermission('events.event.submit') || !['draft', 'rejected', 'change_pending'].includes(draft.status)}>{separateReview ? 'Submit for review' : 'Submit for approval'}</Button>
-          <Button variant="secondary" onClick={() => transition('approve-prices')} disabled={busy || !hasPermission('events.price.approve')}>Finance: approve prices</Button>
+          {!draft.is_demo && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={separateReview} onChange={event => { setSeparateReview(event.target.checked); delete transitionIdempotencyKeys.current['submit-review']; }} disabled={busy} />Require separate review</label>}
+          <Button variant="secondary" onClick={() => transition('submit-review', { separate_review: draft.is_demo ? false : separateReview })} disabled={busy || (!draft.is_demo && !hasPermission('events.event.submit')) || !['draft', 'rejected', 'change_pending'].includes(draft.status)}>{draft.is_demo ? 'Submit demo for approval' : separateReview ? 'Submit for review' : 'Submit for approval'}</Button>
+          <Button variant="secondary" onClick={() => transition('approve-prices')} disabled={busy || (!draft.is_demo && !hasPermission('events.price.approve'))}>Finance: approve prices</Button>
           {draft.status === 'pending_review' && <Button variant="secondary" onClick={() => transition('forward-for-approval')} disabled={busy || !hasPermission('events.event.review')}>Forward for approval</Button>}
-          {draft.status === 'pending_approval' && <Button variant="secondary" onClick={() => transition('approve-review')} disabled={busy || !hasPermission('events.event.review')}>Approve publication</Button>}
-          <Button variant="secondary" onClick={() => transition('publish')} disabled={busy || !hasPermission('events.event.publish') || draft.status !== 'approved'}>Publish approved version</Button>
-          {draft.status === 'published' && draft.sales_state !== 'active' && <Button variant="secondary" onClick={() => transition('resume-sales')} disabled={busy || !hasPermission('events.sales.resume')}>Resume sales</Button>}
+          {draft.status === 'pending_approval' && <Button variant="secondary" onClick={() => transition('approve-review')} disabled={busy || (!draft.is_demo && !hasPermission('events.event.review'))}>Approve publication</Button>}
+          <Button variant="secondary" onClick={() => transition('publish')} disabled={busy || (!draft.is_demo && !hasPermission('events.event.publish')) || draft.status !== 'approved'}>Publish approved version</Button>
+          {draft.status === 'published' && draft.sales_state !== 'active' && !draft.is_demo && <Button variant="secondary" onClick={() => transition('resume-sales')} disabled={busy || !hasPermission('events.sales.resume')}>Resume sales</Button>}
           {['pending_review', 'pending_approval'].includes(draft.status) && <Button variant="secondary" onClick={() => {
             const reason = window.prompt('Reason for returning this version for changes');
             if (reason !== null && reason.trim() !== '') void transition('reject', { reason });
@@ -962,7 +976,7 @@ export function EventAuthoringPage() {
           <h3 className="mb-2 font-semibold">Event gates and attendants</h3>
           <p className="mb-3 text-sm text-text-secondary">Create the event’s gates and assign approved active Agents who are affiliated with this Events organisation and already hold the global Events Gate Validate permission. Each assignment grants access only to its selected gate. Ticket validation is online-only.</p>
           <div className="mb-3 flex flex-wrap items-end gap-2">
-            <label className="flex min-w-56 flex-1 flex-col gap-1 text-sm">New gate name<input value={newGateName} onChange={event => setNewGateName(event.target.value)} maxLength={120} placeholder="Main Entrance" className="rounded border border-border px-3 py-2" /></label>
+            <label className="flex min-w-56 flex-1 flex-col gap-1 text-sm">New gate name <RequiredMark /><input value={newGateName} onChange={event => setNewGateName(event.target.value)} maxLength={120} placeholder="Main Entrance" className="rounded border border-border px-3 py-2" /></label>
             <Button variant="secondary" onClick={() => void createEventGate()} disabled={busy || !newGateName.trim()}>Create gate</Button>
             <Button variant="secondary" onClick={() => void loadGateManagement()} disabled={busy}>Load gates and eligible Agents</Button>
           </div>
@@ -970,8 +984,8 @@ export function EventAuthoringPage() {
           {gates.length === 0 ? <p className="text-sm text-text-secondary">No gates loaded yet.</p> : <ul className="space-y-3">{gates.map(gate => <li key={gate.id} className="rounded border border-border p-3">
             <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="font-medium">{gate.name} · {gate.status}</h4><span className="text-xs text-text-secondary">{gate.id}</span></div>
             {gateAttendants.length > 0 && <div className="mt-3 flex flex-wrap items-end gap-2">
-              <label className="flex min-w-56 flex-1 flex-col gap-1 text-sm">Eligible Agent<select value={gateAssigneeId} onChange={event => setGateAssigneeId(event.target.value)} className="rounded border border-border px-3 py-2"><option value="">Choose an affiliated Agent</option>{gateAttendants.map(agent => <option key={agent.id} value={agent.id}>{agent.display_name}{agent.mobile_number ? ` · ${agent.mobile_number}` : agent.email ? ` · ${agent.email}` : ''}</option>)}</select></label>
-              <label className="flex min-w-52 flex-1 flex-col gap-1 text-sm">Assignment reason<input value={gateAssignmentReason} onChange={event => setGateAssignmentReason(event.target.value)} maxLength={80} className="rounded border border-border px-3 py-2" /></label>
+              <label className="flex min-w-56 flex-1 flex-col gap-1 text-sm">Eligible Agent <RequiredMark /><select value={gateAssigneeId} onChange={event => setGateAssigneeId(event.target.value)} className="rounded border border-border px-3 py-2"><option value="">Choose an affiliated Agent</option>{gateAttendants.map(agent => <option key={agent.id} value={agent.id}>{agent.display_name}{agent.mobile_number ? ` · ${agent.mobile_number}` : agent.email ? ` · ${agent.email}` : ''}</option>)}</select></label>
+              <label className="flex min-w-52 flex-1 flex-col gap-1 text-sm">Assignment reason <RequiredMark /><input value={gateAssignmentReason} onChange={event => setGateAssignmentReason(event.target.value)} maxLength={80} className="rounded border border-border px-3 py-2" /></label>
               <Button variant="secondary" onClick={() => void assignGateAttendant(gate)} disabled={busy || !gateAssigneeId || !gateAssignmentReason.trim()}>Assign to this gate</Button>
             </div>}
             {gate.assignments.length > 0 && <ul className="mt-3 space-y-2">{gate.assignments.map(assignment => <li key={assignment.id} className="flex flex-wrap items-center justify-between gap-2 rounded bg-slate-50 p-2 text-sm"><span>{assignment.email ?? assignment.mobile_number ?? assignment.actor_id} · {assignment.revoked_at === null ? 'active' : 'revoked'}</span>{assignment.revoked_at === null && <Button variant="secondary" onClick={() => void revokeGateAssignment(assignment.id)} disabled={busy}>Revoke gate access</Button>}</li>)}</ul>}
@@ -981,7 +995,7 @@ export function EventAuthoringPage() {
           <h3 className="mb-2 font-semibold">Event cancellation</h3>
           <p className="mb-3 text-sm text-muted-foreground">A request does not pause registration or admission. Effectiveness requires a different authorised event reviewer. Paid financial recovery remains separate and unresolved where orders exist.</p>
           {draft.lifecycle_state !== 'cancelled' && <div className="flex flex-wrap items-end gap-3">
-            <label className="flex min-w-72 flex-1 flex-col gap-1 text-sm">Reason
+            <label className="flex min-w-72 flex-1 flex-col gap-1 text-sm">Reason <RequiredMark />
               <textarea value={cancellationReason} onChange={event => setCancellationReason(event.target.value)} maxLength={1000} rows={2} className="rounded border border-border px-3 py-2" />
             </label>
             <Button variant="secondary" onClick={requestCancellation} disabled={busy || !cancellationReason.trim() || !hasPermission('events.event.cancel.request')}>Request cancellation</Button>
@@ -1005,8 +1019,8 @@ export function EventAuthoringPage() {
             <h4 className="mb-2 font-medium">Approver assignments</h4>
             <p className="mb-3 text-sm text-muted-foreground">Assignments are organisation-scoped and server-authorized. No global role or membership automatically grants this authority.</p>
             <div className="grid gap-3 md:grid-cols-2">
-          <label className="flex flex-col gap-1 text-sm">Approver<select value={complimentaryAssigneeId} onChange={event => setComplimentaryAssigneeId(event.target.value)} className="rounded border border-border px-3 py-2"><option value="">Choose an organisation member</option>{organisationMembers.map(member => <option key={member.id} value={member.id}>{member.display_name}{member.email ? ` · ${member.email}` : member.mobile_number ? ` · ${member.mobile_number}` : ''}</option>)}</select></label>
-              <label className="flex flex-col gap-1 text-sm">Assignment reason<input value={complimentaryAssignmentReason} onChange={event => setComplimentaryAssignmentReason(event.target.value)} className="rounded border border-border px-3 py-2" /></label>
+          <label className="flex flex-col gap-1 text-sm">Approver <RequiredMark /><select value={complimentaryAssigneeId} onChange={event => setComplimentaryAssigneeId(event.target.value)} className="rounded border border-border px-3 py-2"><option value="">Choose an organisation member</option>{organisationMembers.map(member => <option key={member.id} value={member.id}>{member.display_name}{member.email ? ` · ${member.email}` : member.mobile_number ? ` · ${member.mobile_number}` : ''}</option>)}</select></label>
+              <label className="flex flex-col gap-1 text-sm">Assignment reason <RequiredMark /><input value={complimentaryAssignmentReason} onChange={event => setComplimentaryAssignmentReason(event.target.value)} className="rounded border border-border px-3 py-2" /></label>
             </div>
             <Button className="mt-3" variant="secondary" onClick={grantComplimentaryApprover} disabled={busy || !complimentaryAssigneeId.trim() || !complimentaryAssignmentReason.trim()}>Grant organisation approver</Button>
             {complimentaryAssignments.length > 0 && <ul className="mt-3 space-y-2">{complimentaryAssignments.map(assignment => <li key={assignment.id} className="flex items-center justify-between gap-2 rounded border border-border p-2 text-sm">
@@ -1016,10 +1030,10 @@ export function EventAuthoringPage() {
           </div>}
           <p className="mb-3 text-sm text-muted-foreground">Requests are scoped to this event and category. Approval requires a separately assigned organisation approver; requester and approver must differ. No authority is granted automatically.</p>
           <div className="grid gap-3 md:grid-cols-2">
-            <label className="flex flex-col gap-1 text-sm">Ticket category<select value={approvalCategoryId} onChange={event => setApprovalCategoryId(event.target.value)} className="rounded border border-border px-3 py-2"><option value="">Choose a category</option>{draft.categories.map(category => <option key={category.id} value={category.id}>{category.name}</option>)}</select></label>
-            <label className="flex flex-col gap-1 text-sm">Approved quota<input type="number" min={1} value={approvalQuota} onChange={event => setApprovalQuota(event.target.value)} className="rounded border border-border px-3 py-2" /></label>
-            <label className="flex flex-col gap-1 text-sm">Valid from<input type="datetime-local" value={approvalValidFrom} onChange={event => setApprovalValidFrom(event.target.value)} className="rounded border border-border px-3 py-2" /></label>
-            <label className="flex flex-col gap-1 text-sm">Expires at<input type="datetime-local" value={approvalExpiresAt} onChange={event => setApprovalExpiresAt(event.target.value)} className="rounded border border-border px-3 py-2" /></label>
+            <label className="flex flex-col gap-1 text-sm">Ticket category <RequiredMark /><select value={approvalCategoryId} onChange={event => setApprovalCategoryId(event.target.value)} className="rounded border border-border px-3 py-2"><option value="">Choose a category</option>{draft.categories.map(category => <option key={category.id} value={category.id}>{category.name}</option>)}</select></label>
+            <label className="flex flex-col gap-1 text-sm">Approved quota <RequiredMark /><input type="number" min={1} value={approvalQuota} onChange={event => setApprovalQuota(event.target.value)} className="rounded border border-border px-3 py-2" /></label>
+            <label className="flex flex-col gap-1 text-sm">Valid from <RequiredMark /><input type="datetime-local" value={approvalValidFrom} onChange={event => setApprovalValidFrom(event.target.value)} className="rounded border border-border px-3 py-2" /></label>
+            <label className="flex flex-col gap-1 text-sm">Expires at <RequiredMark /><input type="datetime-local" value={approvalExpiresAt} onChange={event => setApprovalExpiresAt(event.target.value)} className="rounded border border-border px-3 py-2" /></label>
           </div>
           <Button className="mt-3" variant="secondary" onClick={requestComplimentaryApproval} disabled={busy || !approvalCategoryId || !approvalQuota || !approvalValidFrom || !approvalExpiresAt || !hasPermission('events.event.update')}>Request complimentary approval</Button>
           {complimentaryApprovals.length > 0 && <ul className="mt-3 space-y-2">{complimentaryApprovals.map(approval => <li key={approval.approval_id} className="rounded border border-border p-3 text-sm">
@@ -1054,20 +1068,20 @@ export function EventAuthoringPage() {
           <h3 className="mb-2 font-semibold">Issue a free or complimentary invitation</h3>
           <p className="mb-3 text-sm text-muted-foreground">Development and event-scoped controls only. Complimentary approval authority and production publication remain pending. The token is shown once in this response and must be shared securely.</p>
           <div className="grid gap-3 md:grid-cols-2">
-            <label className="flex flex-col gap-1 text-sm">Free/complimentary ticket category
+            <label className="flex flex-col gap-1 text-sm">Free/complimentary ticket category <RequiredMark />
               <select value={invitationCategoryId} onChange={(event) => { invitationIdempotencyKey.current = null; setInvitationCategoryId(event.target.value); }} className="rounded border border-border px-3 py-2"><option value="">Choose a category</option>{draft.categories.map(category => <option key={category.id} value={category.id}>{category.name}</option>)}</select>
             </label>
-            <label className="flex flex-col gap-1 text-sm">Recipient customer
+            <label className="flex flex-col gap-1 text-sm">Recipient customer <RequiredMark />
               <select value={invitationRecipientId} onChange={(event) => { invitationIdempotencyKey.current = null; setInvitationRecipientId(event.target.value); }} className="rounded border border-border px-3 py-2"><option value="">Choose a customer</option>{invitationCustomers.map(customer => <option key={customer.id} value={customer.id}>{customer.display_name}{customer.email ? ` · ${customer.email}` : customer.mobile_number ? ` · ${customer.mobile_number}` : ''}</option>)}</select>
             </label>
-            <label className="flex flex-col gap-1 text-sm">Expiry
+            <label className="flex flex-col gap-1 text-sm">Expiry <RequiredMark />
               <input type="datetime-local" value={invitationExpiry} onChange={(event) => { invitationIdempotencyKey.current = null; setInvitationExpiry(event.target.value); }} className="rounded border border-border px-3 py-2" />
             </label>
-            <label className="flex flex-col gap-1 text-sm">Maximum uses
+            <label className="flex flex-col gap-1 text-sm">Maximum uses <RequiredMark />
               <input type="number" min={1} max={10000} value={invitationUses} onChange={(event) => { invitationIdempotencyKey.current = null; setInvitationUses(event.target.value); }} className="rounded border border-border px-3 py-2" />
             </label>
           </div>
-          <div className="mt-3 flex flex-wrap items-end gap-2"><label className="flex min-w-72 flex-1 flex-col gap-1 text-sm">Find customer by email or mobile number<input value={invitationSearch} onChange={event => setInvitationSearch(event.target.value)} className="rounded border border-border px-3 py-2" /></label><Button type="button" variant="secondary" onClick={() => void searchInvitationCustomers()} disabled={busy}>Search customers</Button></div>
+          <div className="mt-3 flex flex-wrap items-end gap-2"><label className="flex min-w-72 flex-1 flex-col gap-1 text-sm">Find customer by email or mobile number<input value={invitationSearch} onChange={event => setInvitationSearch(event.target.value)} className="rounded border border-border px-3 py-2" /></label><Button type="button" variant="secondary" onClick={() => void searchInvitationCustomers()} disabled={busy || !hasPermission('events.event.update')}>Search customers</Button></div>
           <Button className="mt-3" onClick={createInvitation} disabled={busy || !invitationCategoryId || !invitationRecipientId || !invitationExpiry || !hasPermission('events.event.update')}>Create invitation</Button>
           {issuedInvitation !== null && <label className="mt-3 flex flex-col gap-1 text-sm">Invitation token — handle as a secret
             <textarea readOnly aria-label="New invitation token" value={issuedInvitation} rows={2} className="rounded border border-border px-3 py-2 font-mono" />
@@ -1172,6 +1186,10 @@ function getScheduleErrors(value: EventForm): string[] {
   return errors;
 }
 
+function RequiredMark() {
+  return <span aria-hidden="true" className="contents font-semibold text-red-600">*</span>;
+}
+
 function EventDraftFields({ value, onChange, readOnly = false }: { value: EventForm; onChange: <K extends keyof EventForm>(field: K, value: EventForm[K]) => void; readOnly?: boolean }) {
   const categoryCapacityTotal = value.categories.reduce((total, category) => total + (Number(category.capacity) || 0), 0);
   const capacity = Number(value.capacity) || 0;
@@ -1183,39 +1201,39 @@ function EventDraftFields({ value, onChange, readOnly = false }: { value: EventF
   return <fieldset disabled={readOnly} className="grid gap-4 border-0 p-0">
     <legend className="sr-only">Event details</legend>
     <div className="grid gap-3 md:grid-cols-2">
-      <label className="flex flex-col gap-1 text-sm">Event name<input required maxLength={200} value={value.title} onChange={e => onChange('title', e.target.value)} className="rounded border border-border px-3 py-2" /></label>
+      <label className="flex flex-col gap-1 text-sm">Event name <RequiredMark /><input required maxLength={200} value={value.title} onChange={e => onChange('title', e.target.value)} className="rounded border border-border px-3 py-2" /></label>
       <label className="flex flex-col gap-1 text-sm">Event category<select value={value.event_category} onChange={e => onChange('event_category', e.target.value as EventForm['event_category'])} className="rounded border border-border px-3 py-2"><option value="community">Community</option><option value="music">Music</option><option value="sports">Sports</option><option value="club_game">Club game</option><option value="business">Business</option><option value="arts">Arts &amp; culture</option><option value="family">Family</option><option value="other">Other</option></select></label>
       <label className="flex flex-col gap-1 text-sm">Event image URL<input type="url" maxLength={2048} placeholder="Enter the event image address" value={value.image_url} onChange={e => onChange('image_url', e.target.value)} className="rounded border border-border px-3 py-2" /><span className="text-xs text-text-secondary">Optional cover image. Use landscape artwork (16:9 recommended); customer cards crop to landscape and square thumbnails. If it cannot load, customers see artwork for the selected event category.</span></label>
       <label className="flex flex-col gap-1 text-sm md:col-span-2">Additional gallery image URLs<textarea rows={3} maxLength={16384} placeholder="https://example.com/event-photo-2.jpg&#10;https://example.com/event-photo-3.jpg" value={value.gallery_image_urls} onChange={e => onChange('gallery_image_urls', e.target.value)} className="rounded border border-border px-3 py-2" /><span className="text-xs text-text-secondary">Optional. Enter up to 8 HTTP/HTTPS image URLs, one per line. Use landscape images; the Event Detail screen lets customers swipe through the gallery.</span></label>
       <div className="flex flex-col gap-2 text-sm md:col-span-2"><span>Customer artwork preview</span><div className="flex flex-wrap items-end gap-3"><div className="h-24 w-40 overflow-hidden rounded border border-border bg-background bg-cover bg-center" style={value.image_url ? { backgroundImage: `url("${value.image_url.replaceAll('"', '')}")` } : undefined} role="img" aria-label="Landscape event artwork preview">{!value.image_url && <span className="grid h-full place-items-center text-xs text-text-secondary">Landscape crop</span>}</div><div className="h-20 w-20 overflow-hidden rounded border border-border bg-background bg-cover bg-center" style={value.image_url ? { backgroundImage: `url("${value.image_url.replaceAll('"', '')}")` } : undefined} role="img" aria-label="Square event thumbnail preview">{!value.image_url && <span className="grid h-full place-items-center text-center text-xs text-text-secondary">Square crop</span>}</div>{galleryImageUrls.map((url, index) => <div key={`${url}-${index}`} className="h-20 w-20 overflow-hidden rounded border border-border bg-background bg-cover bg-center" style={{ backgroundImage: `url("${url.replaceAll('"', '')}")` }} role="img" aria-label={`Gallery image ${index + 1} preview`} />)}</div></div>
       <label className="flex flex-col gap-1 text-sm md:col-span-2">About this event<textarea rows={4} maxLength={5000} value={value.description} onChange={e => onChange('description', e.target.value)} className="rounded border border-border px-3 py-2" placeholder="Describe the event for attendees" /></label>
       <label className="flex flex-col gap-1 text-sm md:col-span-2">Lineup or programme<textarea rows={4} maxLength={5000} value={value.lineup} onChange={e => onChange('lineup', e.target.value)} className="rounded border border-border px-3 py-2" placeholder="Optional, one item per line" /></label>
-      <label className="flex flex-col gap-1 text-sm">Organiser name<input required maxLength={200} value={value.organiser_name} onChange={e => onChange('organiser_name', e.target.value)} className="rounded border border-border px-3 py-2" /></label>
-      <label className="flex flex-col gap-1 text-sm">Event format<select value={value.event_format} onChange={e => onChange('event_format', e.target.value as EventForm['event_format'])} className="rounded border border-border px-3 py-2"><option value="physical">Physical</option><option value="online">Online</option><option value="hybrid">Hybrid</option></select></label>
+      <label className="flex flex-col gap-1 text-sm">Organiser name <RequiredMark /><input required maxLength={200} value={value.organiser_name} onChange={e => onChange('organiser_name', e.target.value)} className="rounded border border-border px-3 py-2" /></label>
+      <label className="flex flex-col gap-1 text-sm">Event format <RequiredMark /><select value={value.event_format} onChange={e => onChange('event_format', e.target.value as EventForm['event_format'])} className="rounded border border-border px-3 py-2"><option value="physical">Physical</option><option value="online">Online</option><option value="hybrid">Hybrid</option></select></label>
       {(value.event_format === 'physical' || value.event_format === 'hybrid') && <>
-        <label className="flex flex-col gap-1 text-sm">Venue name<input required maxLength={200} value={value.venue_name} onChange={e => onChange('venue_name', e.target.value)} className="rounded border border-border px-3 py-2" /></label>
+        <label className="flex flex-col gap-1 text-sm">Venue name <RequiredMark /><input required maxLength={200} value={value.venue_name} onChange={e => onChange('venue_name', e.target.value)} className="rounded border border-border px-3 py-2" /></label>
         <label className="flex flex-col gap-1 text-sm">City<input maxLength={120} value={value.venue_city} onChange={e => onChange('venue_city', e.target.value)} className="rounded border border-border px-3 py-2" /></label>
-        <label className="flex flex-col gap-1 text-sm">Venue address<input required maxLength={500} value={value.venue_address} onChange={e => onChange('venue_address', e.target.value)} className="rounded border border-border px-3 py-2" /></label>
-        <label className="flex flex-col gap-1 text-sm">Venue country code<input required maxLength={2} placeholder="BW" value={value.venue_country_code} onChange={e => onChange('venue_country_code', e.target.value.toUpperCase())} className="rounded border border-border px-3 py-2" /></label>
+        <label className="flex flex-col gap-1 text-sm">Venue address <RequiredMark /><input required maxLength={500} value={value.venue_address} onChange={e => onChange('venue_address', e.target.value)} className="rounded border border-border px-3 py-2" /></label>
+        <label className="flex flex-col gap-1 text-sm">Venue country code <RequiredMark /><input required maxLength={2} placeholder="BW" value={value.venue_country_code} onChange={e => onChange('venue_country_code', e.target.value.toUpperCase())} className="rounded border border-border px-3 py-2" /></label>
       </>}
-      <label className="flex flex-col gap-1 text-sm">Event capacity<input required type="number" min={1} value={value.capacity} onChange={e => onChange('capacity', e.target.value)} className="rounded border border-border px-3 py-2" /></label>
-      <label className="flex flex-col gap-1 text-sm">Maximum tickets per order<input required type="number" min={1} value={value.max_tickets_per_order} onChange={e => onChange('max_tickets_per_order', e.target.value)} className="rounded border border-border px-3 py-2" /></label>
-      <label className="flex flex-col gap-1 text-sm">Time zone (IANA)<input required placeholder="Africa/Gaborone" value={value.timezone} onChange={e => onChange('timezone', e.target.value)} className="rounded border border-border px-3 py-2" /></label>
-      <label className="flex flex-col gap-1 text-sm">Event expiry date (local)<input required type="date" value={value.expiry_on} onChange={e => onChange('expiry_on', e.target.value)} className="rounded border border-border px-3 py-2" /><span className="text-xs text-text-secondary">Visible through this date in the event time zone; hidden at midnight the following day.</span></label>
+      <label className="flex flex-col gap-1 text-sm">Event capacity <RequiredMark /><input required type="number" min={1} value={value.capacity} onChange={e => onChange('capacity', e.target.value)} className="rounded border border-border px-3 py-2" /></label>
+      <label className="flex flex-col gap-1 text-sm">Maximum tickets per order <RequiredMark /><input required type="number" min={1} value={value.max_tickets_per_order} onChange={e => onChange('max_tickets_per_order', e.target.value)} className="rounded border border-border px-3 py-2" /></label>
+      <label className="flex flex-col gap-1 text-sm">Time zone (IANA) <RequiredMark /><input required placeholder="Africa/Gaborone" value={value.timezone} onChange={e => onChange('timezone', e.target.value)} className="rounded border border-border px-3 py-2" /></label>
+      <label className="flex flex-col gap-1 text-sm">Event expiry date (local) <RequiredMark /><input required type="date" value={value.expiry_on} onChange={e => onChange('expiry_on', e.target.value)} className="rounded border border-border px-3 py-2" /><span className="text-xs text-text-secondary">Visible through this date in the event time zone; hidden at midnight the following day.</span></label>
       <label className="flex flex-col gap-1 text-sm">Scheduled event days<textarea rows={3} value={value.scheduled_days} onChange={e => onChange('scheduled_days', e.target.value)} placeholder="For multi-day events, one YYYY-MM-DD date per line" className="rounded border border-border px-3 py-2" /><span className="text-xs text-text-secondary">Leave blank for a single-day event. Enter each actual date; do not include unscheduled dates.</span></label>
       <label className="flex flex-col gap-1 text-sm">Multi-day ticket mode<select value={value.ticketing_mode} onChange={e => onChange('ticketing_mode', e.target.value as EventForm['ticketing_mode'])} className="rounded border border-border px-3 py-2"><option value="single_day">Single-day event</option><option value="full_event">One ticket for the full event</option><option value="separate_days">Separate tickets by day</option></select></label>
       <label className="flex flex-col gap-1 text-sm">Legacy sponsor labels<input value={value.sponsors} onChange={e => onChange('sponsors', e.target.value)} className="rounded border border-border px-3 py-2" /><span className="text-xs text-text-secondary">For POC sponsor profiles and branding, create and link structured sponsors below.</span></label>
-      {([['starts_at','Event starts'],['ends_at','Event ends'],['sales_start_at','Ticket sales start'],['sales_end_at','Ticket sales end']] as const).map(([key,label]) => <label key={key} className="flex flex-col gap-1 text-sm">{label}<input required type="datetime-local" value={value[key]} onChange={e => onChange(key, e.target.value)} className="rounded border border-border px-3 py-2" /></label>)}
+      {([['starts_at','Event starts'],['ends_at','Event ends'],['sales_start_at','Ticket sales start'],['sales_end_at','Ticket sales end']] as const).map(([key,label]) => <label key={key} className="flex flex-col gap-1 text-sm">{label} <RequiredMark /><input required type="datetime-local" value={value[key]} onChange={e => onChange(key, e.target.value)} className="rounded border border-border px-3 py-2" /></label>)}
       {scheduleErrors.length > 0 && <ul role="alert" className="space-y-1 text-sm text-error">{scheduleErrors.map(error => <li key={error}>{error}</li>)}</ul>}
     </div>
-    <fieldset className="grid gap-3"><legend className="text-sm font-semibold">Ticket categories</legend>
+    <fieldset className="grid gap-3"><legend className="text-sm font-semibold">Ticket categories <RequiredMark /></legend>
       {value.categories.map((category,index) => <div key={index} className="grid gap-2 rounded border border-border p-3 md:grid-cols-5">
-        <label className="flex flex-col gap-1 text-sm">Category name<input required value={category.name} onChange={e => setCategory(index,{name:e.target.value})} className="rounded border border-border px-3 py-2" /></label>
-        <label className="flex flex-col gap-1 text-sm">Capacity<input required type="number" min={1} value={category.capacity} onChange={e => setCategory(index,{capacity:e.target.value})} className="rounded border border-border px-3 py-2" /></label>
-        <label className="flex flex-col gap-1 text-sm">Allocation type<select value={category.allocation_type} onChange={e => { const allocation_type=e.target.value as EventForm['categories'][number]['allocation_type']; setCategory(index,{allocation_type,price_minor:allocation_type==='paid'?category.price_minor:'0'}); }} className="rounded border border-border px-3 py-2"><option value="paid">Paid</option><option value="free">Free registration</option><option value="complimentary">Complimentary</option></select></label>
-        <label className="flex flex-col gap-1 text-sm">Price in minor units<input required type="number" min={0} disabled={category.allocation_type!=='paid'} value={category.price_minor} onChange={e => setCategory(index,{price_minor:e.target.value})} className="rounded border border-border px-3 py-2" /></label>
-        {category.allocation_type === 'complimentary' && <label className="flex flex-col gap-1 text-sm">Complimentary quota<input required type="number" min={1} value={category.complimentary_quota} onChange={e => setCategory(index,{complimentary_quota:e.target.value})} className="rounded border border-border px-3 py-2" /></label>}
-        {category.allocation_type !== 'paid' && <label className="flex flex-col gap-1 text-sm">Per-person limit<input required type="number" min={1} value={category.max_per_person} onChange={e => setCategory(index,{max_per_person:e.target.value})} className="rounded border border-border px-3 py-2" /></label>}
+        <label className="flex flex-col gap-1 text-sm">Category name <RequiredMark /><input required value={category.name} onChange={e => setCategory(index,{name:e.target.value})} className="rounded border border-border px-3 py-2" /></label>
+        <label className="flex flex-col gap-1 text-sm">Capacity <RequiredMark /><input required type="number" min={1} value={category.capacity} onChange={e => setCategory(index,{capacity:e.target.value})} className="rounded border border-border px-3 py-2" /></label>
+        <label className="flex flex-col gap-1 text-sm">Allocation type <RequiredMark /><select value={category.allocation_type} onChange={e => { const allocation_type=e.target.value as EventForm['categories'][number]['allocation_type']; setCategory(index,{allocation_type,price_minor:allocation_type==='paid'?category.price_minor:'0'}); }} className="rounded border border-border px-3 py-2"><option value="paid">Paid</option><option value="free">Free registration</option><option value="complimentary">Complimentary</option></select></label>
+        <label className="flex flex-col gap-1 text-sm">Price in minor units {category.allocation_type === 'paid' && <RequiredMark />}<input required type="number" min={0} disabled={category.allocation_type!=='paid'} value={category.price_minor} onChange={e => setCategory(index,{price_minor:e.target.value})} className="rounded border border-border px-3 py-2" /></label>
+        {category.allocation_type === 'complimentary' && <label className="flex flex-col gap-1 text-sm">Complimentary quota <RequiredMark /><input required type="number" min={1} value={category.complimentary_quota} onChange={e => setCategory(index,{complimentary_quota:e.target.value})} className="rounded border border-border px-3 py-2" /></label>}
+        {category.allocation_type !== 'paid' && <label className="flex flex-col gap-1 text-sm">Per-person limit <RequiredMark /><input required type="number" min={1} value={category.max_per_person} onChange={e => setCategory(index,{max_per_person:e.target.value})} className="rounded border border-border px-3 py-2" /></label>}
         <Button type="button" variant="secondary" onClick={() => onChange('categories',value.categories.filter((_,i)=>i!==index))}>Remove category</Button>
       </div>)}
       <p role={categoryCapacityExceeded ? 'alert' : 'status'} className={`text-sm ${categoryCapacityExceeded ? 'text-error' : 'text-text-secondary'}`}>
@@ -1225,9 +1243,9 @@ function EventDraftFields({ value, onChange, readOnly = false }: { value: EventF
       <Button type="button" variant="secondary" onClick={() => onChange('categories',[...value.categories,{name:'',capacity:'',price_minor:'',allocation_type:'paid',complimentary_quota:'',max_per_person:''}])}>Add ticket category</Button>
     </fieldset>
     <div className="grid gap-3 md:grid-cols-3">
-      <label className="flex flex-col gap-1 text-sm">Entry policy<textarea required value={value.entry_policy} onChange={e=>onChange('entry_policy',e.target.value)} rows={3} className="rounded border border-border px-3 py-2" /></label>
-      <label className="flex flex-col gap-1 text-sm">Cancellation policy<textarea required value={value.cancellation_policy} onChange={e=>onChange('cancellation_policy',e.target.value)} rows={3} className="rounded border border-border px-3 py-2" /></label>
-      <label className="flex flex-col gap-1 text-sm">Transfer policy<textarea required value={value.transfer_policy} onChange={e=>onChange('transfer_policy',e.target.value)} rows={3} className="rounded border border-border px-3 py-2" /></label>
+      <label className="flex flex-col gap-1 text-sm">Entry policy <RequiredMark /><textarea required value={value.entry_policy} onChange={e=>onChange('entry_policy',e.target.value)} rows={3} className="rounded border border-border px-3 py-2" /></label>
+      <label className="flex flex-col gap-1 text-sm">Cancellation policy <RequiredMark /><textarea required value={value.cancellation_policy} onChange={e=>onChange('cancellation_policy',e.target.value)} rows={3} className="rounded border border-border px-3 py-2" /></label>
+      <label className="flex flex-col gap-1 text-sm">Transfer policy <RequiredMark /><textarea required value={value.transfer_policy} onChange={e=>onChange('transfer_policy',e.target.value)} rows={3} className="rounded border border-border px-3 py-2" /></label>
     </div>
   </fieldset>;
 }

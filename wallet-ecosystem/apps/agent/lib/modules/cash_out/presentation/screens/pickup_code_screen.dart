@@ -39,8 +39,9 @@ class _PickupCodeScreenState extends ConsumerState<PickupCodeScreen> {
       _scannerActive = false;
     });
     try {
-      final lookup =
-          await ref.read(cashOutRepositoryProvider).lookupPickupCode(code.trim());
+      final lookup = await ref
+          .read(cashOutRepositoryProvider)
+          .lookupPickupCode(code.trim());
       if (!mounted) return;
       context.push('/cash-out/confirm', extra: {
         'wallet_id': lookup.walletId,
@@ -51,11 +52,14 @@ class _PickupCodeScreenState extends ConsumerState<PickupCodeScreen> {
         'pickup_code': lookup.pickupCode,
       });
     } on PickupCodeExpiredException {
-      setState(() => _errorMessage = 'This pickup code has expired. Ask the customer to generate a new one.');
+      setState(() => _errorMessage =
+          'This pickup code has expired. Ask the customer to generate a new one.');
     } on PickupCodeRedeemedException {
-      setState(() => _errorMessage = 'This pickup code has already been redeemed.');
+      setState(
+          () => _errorMessage = 'This pickup code has already been redeemed.');
     } catch (_) {
-      setState(() => _errorMessage = 'Could not look up this code. Check it and try again.');
+      setState(() => _errorMessage =
+          'Could not look up this code. Check it and try again.');
     } finally {
       if (mounted) {
         setState(() {
@@ -134,7 +138,8 @@ class _QrScanView extends StatelessWidget {
             width: 240,
             height: 240,
             decoration: BoxDecoration(
-              border: Border.all(color: AppColors.primary, width: 3),
+              border: Border.all(
+                  color: AppColors.primary, width: 3),
               borderRadius: BorderRadius.circular(AppSpacing.borderRadius),
             ),
           ),
@@ -205,8 +210,8 @@ class _ManualEntryView extends StatelessWidget {
           const SizedBox(height: AppSpacing.sm),
           Text(
             'Ask the customer for their withdrawal pickup code.',
-            style: AppTypography.bodyMedium
-                .copyWith(color: AppColors.onSurfaceVariant),
+            style: AppTypography.bodyMedium.copyWith(
+                color: AppColors.textSecondary),
           ),
           const SizedBox(height: AppSpacing.lg),
           Semantics(

@@ -25,7 +25,7 @@ class SplashScreen extends ConsumerWidget {
             const Text(
               'OleKard Agent',
               style: TextStyle(
-                color: AppColors.primaryDark,
+                color: AppColors.primary,
                 fontSize: 28,
                 fontWeight: FontWeight.bold,
               ),

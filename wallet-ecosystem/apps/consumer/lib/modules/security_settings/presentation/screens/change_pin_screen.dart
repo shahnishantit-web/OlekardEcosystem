@@ -73,7 +73,8 @@ class _ChangePinScreenState extends ConsumerState<ChangePinScreen> {
                 children: [
                   CircleAvatar(
                     radius: 34,
-                    backgroundColor: AppColors.primaryLight,
+                    backgroundColor:
+                        AppColors.primaryLight,
                     child: Icon(
                       widget.forceChange
                           ? Icons.shield_outlined
@@ -89,7 +90,8 @@ class _ChangePinScreenState extends ConsumerState<ChangePinScreen> {
                   const SizedBox(height: 8),
                   Text(subtitle,
                       style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                            color: AppColors.textSecondary,
+                            color:
+                                AppColors.textSecondary,
                           ),
                       textAlign: TextAlign.center),
                   const SizedBox(height: 24),
@@ -279,12 +281,16 @@ class _ChangePinScreenState extends ConsumerState<ChangePinScreen> {
           Icon(
             met ? Icons.check_circle_rounded : Icons.circle_outlined,
             size: 18,
-            color: met ? AppColors.success : AppColors.textSecondary,
+            color: met
+                ? AppColors.success
+                : AppColors.textSecondary,
           ),
           const SizedBox(width: 8),
           Text(label,
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: met ? AppColors.success : AppColors.textSecondary,
+                    color: met
+                        ? AppColors.success
+                        : AppColors.textSecondary,
                   )),
         ],
       );

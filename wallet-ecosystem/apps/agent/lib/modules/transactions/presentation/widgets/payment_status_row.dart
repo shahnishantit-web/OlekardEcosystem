@@ -23,8 +23,8 @@ class PaymentStatusRow extends StatelessWidget {
           children: [
             Text(
               label,
-              style: AppTypography.bodySmall
-                  .copyWith(color: AppColors.onSurfaceVariant),
+              style: AppTypography.bodySmall.copyWith(
+                  color: AppColors.textSecondary),
             ),
             Flexible(
               child: Text(

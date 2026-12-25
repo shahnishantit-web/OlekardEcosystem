@@ -39,12 +39,14 @@ class DisputeListScreen extends ConsumerWidget {
                     DisputeStatus.open => AppColors.info,
                     DisputeStatus.underReview => AppColors.warning,
                     DisputeStatus.resolved => AppColors.success,
-                    DisputeStatus.closed => AppColors.textSecondary,
+                    DisputeStatus.closed =>
+                      AppColors.textSecondary,
                   };
                   return ListTile(
                     leading: const Icon(Icons.report_problem_outlined),
                     title: Text(d.reason, style: AppTypography.label),
-                    subtitle: Text(d.referenceNumber, style: AppTypography.caption),
+                    subtitle:
+                        Text(d.referenceNumber, style: AppTypography.caption),
                     trailing: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       crossAxisAlignment: CrossAxisAlignment.end,
@@ -54,11 +56,13 @@ class DisputeListScreen extends ConsumerWidget {
                           currencyCode: d.currencyCode,
                         ),
                         Chip(
-                          label: Text(d.status.name, style: const TextStyle(fontSize: 10)),
+                          label: Text(d.status.name,
+                              style: const TextStyle(fontSize: 10)),
                           backgroundColor: statusColor.withValues(alpha: 0.15),
                           side: BorderSide(color: statusColor),
                           padding: EdgeInsets.zero,
-                          labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+                          labelPadding:
+                              const EdgeInsets.symmetric(horizontal: 4),
                         ),
                       ],
                     ),

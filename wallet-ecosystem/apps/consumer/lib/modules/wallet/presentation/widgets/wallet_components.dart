@@ -195,7 +195,9 @@ class WalletActionTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Material(
-        color: primary ? const Color(0xFFEFF6FF) : AppColors.surface,
+        color: primary
+            ? const Color(0xFFEFF6FF)
+            : AppColors.surface,
         borderRadius: BorderRadius.circular(18),
         child: InkWell(
           onTap: onTap,
@@ -206,7 +208,9 @@ class WalletActionTile extends StatelessWidget {
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(18),
               border: Border.all(
-                color: primary ? AppColors.primaryLight : AppColors.outline,
+                color: primary
+                    ? AppColors.primaryLight
+                    : AppColors.outline,
               ),
             ),
             child: Column(
@@ -216,11 +220,15 @@ class WalletActionTile extends StatelessWidget {
                   width: 40,
                   height: 40,
                   decoration: BoxDecoration(
-                    color: primary ? AppColors.primary : AppColors.primaryLight,
+                    color: primary
+                        ? AppColors.primary
+                        : AppColors.primaryLight,
                     borderRadius: BorderRadius.circular(13),
                   ),
                   child: Icon(icon,
-                      color: primary ? Colors.white : AppColors.primary,
+                      color: primary
+                          ? Colors.white
+                          : AppColors.primary,
                       size: 21),
                 ),
                 const Spacer(),
@@ -228,7 +236,7 @@ class WalletActionTile extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: AppTypography.label.copyWith(
-                      color: AppColors.textPrimary,
+                      color: AppColors.onSurface,
                     )),
                 const SizedBox(height: 2),
                 Text(subtitle,
@@ -295,7 +303,8 @@ class WalletSummaryPanel extends StatelessWidget {
         decoration: BoxDecoration(
           color: AppColors.surface,
           borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: AppColors.outline),
+          border:
+              Border.all(color: AppColors.outline),
         ),
         child: Column(
           children: [

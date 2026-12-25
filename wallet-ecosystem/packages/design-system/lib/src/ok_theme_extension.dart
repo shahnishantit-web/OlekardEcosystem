@@ -44,56 +44,75 @@ class OkThemeExtension extends ThemeExtension<OkThemeExtension> {
   final Color infoBorder;
   final Color navActive;
 
-  factory OkThemeExtension.consumer() => const OkThemeExtension(
-        //primary:       OkTokens.colorGreenPrimary,
-        //primaryDark:   OkTokens.colorGreenDark,
-        //primaryLight:  OkTokens.colorGreenLight,
-        //accent:        OkTokens.colorGreenAccent,
-        //appBackground: OkTokens.colorGreenBackground,
-        //appSurface:    OkTokens.colorGreenSurface,
+  factory OkThemeExtension.consumer({
+    Brightness brightness = Brightness.light,
+  }) {
+    final dark = brightness == Brightness.dark;
+    return OkThemeExtension(
+      //primary:       OkTokens.colorGreenPrimary,
+      //primaryDark:   OkTokens.colorGreenDark,
+      //primaryLight:  OkTokens.colorGreenLight,
+      //accent:        OkTokens.colorGreenAccent,
+      //appBackground: OkTokens.colorGreenBackground,
+      //appSurface:    OkTokens.colorGreenSurface,
 
-        primary:       OkTokens.colorMBluePrimary,
-        primaryDark:   OkTokens.colorMBlueDark,
-        primaryLight:  OkTokens.colorMBlueLight,
-        accent:        OkTokens.colorMBlueAccent,
-        appBackground: OkTokens.colorMBlueBackground,
-        appSurface:    OkTokens.colorMBlueSurface,
-        successBg:     OkTokens.colorStatusSuccessBg,
-        successFg:     OkTokens.colorStatusSuccess,
-        successBorder: OkTokens.colorStatusSuccessBorder,
-        warningBg:     OkTokens.colorStatusWarningBg,
-        warningFg:     OkTokens.colorStatusWarning,
-        warningBorder: OkTokens.colorStatusWarningBorder,
-        errorBg:       OkTokens.colorStatusErrorBg,
-        errorFg:       OkTokens.colorStatusError,
-        errorBorder:   OkTokens.colorStatusErrorBorder,
-        infoBg:        OkTokens.colorStatusInfoBg,
-        infoFg:        OkTokens.colorStatusInfo,
-        infoBorder:    OkTokens.colorStatusInfoBorder,
-        navActive:     Color.fromRGBO(22, 163, 74, 0.15),
-      );
+      primary: OkTokens.colorMBluePrimary,
+      primaryDark: OkTokens.colorMBlueDark,
+      primaryLight: dark ? const Color(0xFF17345F) : OkTokens.colorMBlueAccent,
+      accent: OkTokens.colorMBlueAccent,
+      appBackground: dark ? const Color(0xFF0B1220) : Colors.white,
+      appSurface: dark ? const Color(0xFF121D2D) : OkTokens.colorNeutral0,
+      successBg: dark ? OkTokens.colorStatusSuccessBg : const Color(0xFFECFDF3),
+      successFg: dark ? const Color(0xFF4ADE80) : const Color(0xFF15803D),
+      successBorder:
+          dark ? OkTokens.colorStatusSuccessBorder : const Color(0xFF86EFAC),
+      warningBg: dark ? OkTokens.colorStatusWarningBg : const Color(0xFFFFF7ED),
+      warningFg: dark ? const Color(0xFFFCD34D) : const Color(0xFFB45309),
+      warningBorder:
+          dark ? OkTokens.colorStatusWarningBorder : const Color(0xFFFCD34D),
+      errorBg: dark ? OkTokens.colorStatusErrorBg : const Color(0xFFFEF2F2),
+      errorFg: dark ? const Color(0xFFFCA5A5) : const Color(0xFFB91C1C),
+      errorBorder:
+          dark ? OkTokens.colorStatusErrorBorder : const Color(0xFFFCA5A5),
+      infoBg: dark ? OkTokens.colorStatusInfoBg : const Color(0xFFEFF6FF),
+      infoFg: dark ? const Color(0xFF7DD3FC) : const Color(0xFF1D4ED8),
+      infoBorder:
+          dark ? OkTokens.colorStatusInfoBorder : const Color(0xFF93C5FD),
+      navActive: dark ? const Color(0xFF17345F) : const Color(0xFFDBEAFE),
+    );
+  }
 
-  factory OkThemeExtension.agent() => const OkThemeExtension(
-        primary:       OkTokens.colorBGoldPrimary,
-        primaryDark:   OkTokens.colorBGoldDark,
-        primaryLight:  OkTokens.colorBGoldLight,
-        accent:        OkTokens.colorBGoldAccent,
-        appBackground: OkTokens.colorBGoldBackground,
-        appSurface:    OkTokens.colorBGoldSurface,
-        successBg:     OkTokens.colorStatusSuccessBg,
-        successFg:     OkTokens.colorStatusSuccess,
-        successBorder: OkTokens.colorStatusSuccessBorder,
-        warningBg:     OkTokens.colorStatusWarningBg,
-        warningFg:     OkTokens.colorStatusWarning,
-        warningBorder: OkTokens.colorStatusWarningBorder,
-        errorBg:       OkTokens.colorStatusErrorBg,
-        errorFg:       OkTokens.colorStatusError,
-        errorBorder:   OkTokens.colorStatusErrorBorder,
-        infoBg:        OkTokens.colorStatusInfoBg,
-        infoFg:        OkTokens.colorStatusInfo,
-        infoBorder:    OkTokens.colorStatusInfoBorder,
-        navActive:     Color.fromRGBO(212, 175, 55, 0.15),
-      );
+  factory OkThemeExtension.agent({
+    Brightness brightness = Brightness.dark,
+  }) {
+    final dark = brightness == Brightness.dark;
+    return OkThemeExtension(
+      primary: OkTokens.colorBGoldPrimary,
+      primaryDark: OkTokens.colorBGoldDark,
+      primaryLight: dark ? OkTokens.colorBGoldAccent : const Color(0xFFFFF3CC),
+      accent: OkTokens.colorBGoldAccent,
+      appBackground:
+          dark ? OkTokens.colorBGoldBackground : const Color(0xFFF7F5EF),
+      appSurface: dark ? OkTokens.colorBGoldSurface : OkTokens.colorNeutral0,
+      successBg: dark ? OkTokens.colorStatusSuccessBg : const Color(0xFFECFDF3),
+      successFg: dark ? const Color(0xFF4ADE80) : const Color(0xFF15803D),
+      successBorder:
+          dark ? OkTokens.colorStatusSuccessBorder : const Color(0xFF86EFAC),
+      warningBg: dark ? OkTokens.colorStatusWarningBg : const Color(0xFFFFF7ED),
+      warningFg: dark ? const Color(0xFFFCD34D) : const Color(0xFFB45309),
+      warningBorder:
+          dark ? OkTokens.colorStatusWarningBorder : const Color(0xFFFCD34D),
+      errorBg: dark ? OkTokens.colorStatusErrorBg : const Color(0xFFFEF2F2),
+      errorFg: dark ? const Color(0xFFFCA5A5) : const Color(0xFFB91C1C),
+      errorBorder:
+          dark ? OkTokens.colorStatusErrorBorder : const Color(0xFFFCA5A5),
+      infoBg: dark ? OkTokens.colorStatusInfoBg : const Color(0xFFEFF6FF),
+      infoFg: dark ? const Color(0xFF7DD3FC) : const Color(0xFF1D4ED8),
+      infoBorder:
+          dark ? OkTokens.colorStatusInfoBorder : const Color(0xFF93C5FD),
+      navActive: dark ? const Color(0xFF332B16) : const Color(0xFFFFF3CC),
+    );
+  }
 
   @override
   OkThemeExtension copyWith({
@@ -118,50 +137,50 @@ class OkThemeExtension extends ThemeExtension<OkThemeExtension> {
     Color? navActive,
   }) =>
       OkThemeExtension(
-        primary:       primary       ?? this.primary,
-        primaryDark:   primaryDark   ?? this.primaryDark,
-        primaryLight:  primaryLight  ?? this.primaryLight,
-        accent:        accent        ?? this.accent,
+        primary: primary ?? this.primary,
+        primaryDark: primaryDark ?? this.primaryDark,
+        primaryLight: primaryLight ?? this.primaryLight,
+        accent: accent ?? this.accent,
         appBackground: appBackground ?? this.appBackground,
-        appSurface:    appSurface    ?? this.appSurface,
-        successBg:     successBg     ?? this.successBg,
-        successFg:     successFg     ?? this.successFg,
+        appSurface: appSurface ?? this.appSurface,
+        successBg: successBg ?? this.successBg,
+        successFg: successFg ?? this.successFg,
         successBorder: successBorder ?? this.successBorder,
-        warningBg:     warningBg     ?? this.warningBg,
-        warningFg:     warningFg     ?? this.warningFg,
+        warningBg: warningBg ?? this.warningBg,
+        warningFg: warningFg ?? this.warningFg,
         warningBorder: warningBorder ?? this.warningBorder,
-        errorBg:       errorBg       ?? this.errorBg,
-        errorFg:       errorFg       ?? this.errorFg,
-        errorBorder:   errorBorder   ?? this.errorBorder,
-        infoBg:        infoBg        ?? this.infoBg,
-        infoFg:        infoFg        ?? this.infoFg,
-        infoBorder:    infoBorder    ?? this.infoBorder,
-        navActive:     navActive     ?? this.navActive,
+        errorBg: errorBg ?? this.errorBg,
+        errorFg: errorFg ?? this.errorFg,
+        errorBorder: errorBorder ?? this.errorBorder,
+        infoBg: infoBg ?? this.infoBg,
+        infoFg: infoFg ?? this.infoFg,
+        infoBorder: infoBorder ?? this.infoBorder,
+        navActive: navActive ?? this.navActive,
       );
 
   @override
   OkThemeExtension lerp(OkThemeExtension? other, double t) {
     if (other == null) return this;
     return OkThemeExtension(
-      primary:       Color.lerp(primary,       other.primary,       t)!,
-      primaryDark:   Color.lerp(primaryDark,   other.primaryDark,   t)!,
-      primaryLight:  Color.lerp(primaryLight,  other.primaryLight,  t)!,
-      accent:        Color.lerp(accent,        other.accent,        t)!,
+      primary: Color.lerp(primary, other.primary, t)!,
+      primaryDark: Color.lerp(primaryDark, other.primaryDark, t)!,
+      primaryLight: Color.lerp(primaryLight, other.primaryLight, t)!,
+      accent: Color.lerp(accent, other.accent, t)!,
       appBackground: Color.lerp(appBackground, other.appBackground, t)!,
-      appSurface:    Color.lerp(appSurface,    other.appSurface,    t)!,
-      successBg:     Color.lerp(successBg,     other.successBg,     t)!,
-      successFg:     Color.lerp(successFg,     other.successFg,     t)!,
+      appSurface: Color.lerp(appSurface, other.appSurface, t)!,
+      successBg: Color.lerp(successBg, other.successBg, t)!,
+      successFg: Color.lerp(successFg, other.successFg, t)!,
       successBorder: Color.lerp(successBorder, other.successBorder, t)!,
-      warningBg:     Color.lerp(warningBg,     other.warningBg,     t)!,
-      warningFg:     Color.lerp(warningFg,     other.warningFg,     t)!,
+      warningBg: Color.lerp(warningBg, other.warningBg, t)!,
+      warningFg: Color.lerp(warningFg, other.warningFg, t)!,
       warningBorder: Color.lerp(warningBorder, other.warningBorder, t)!,
-      errorBg:       Color.lerp(errorBg,       other.errorBg,       t)!,
-      errorFg:       Color.lerp(errorFg,       other.errorFg,       t)!,
-      errorBorder:   Color.lerp(errorBorder,   other.errorBorder,   t)!,
-      infoBg:        Color.lerp(infoBg,        other.infoBg,        t)!,
-      infoFg:        Color.lerp(infoFg,        other.infoFg,        t)!,
-      infoBorder:    Color.lerp(infoBorder,    other.infoBorder,    t)!,
-      navActive:     Color.lerp(navActive,     other.navActive,     t)!,
+      errorBg: Color.lerp(errorBg, other.errorBg, t)!,
+      errorFg: Color.lerp(errorFg, other.errorFg, t)!,
+      errorBorder: Color.lerp(errorBorder, other.errorBorder, t)!,
+      infoBg: Color.lerp(infoBg, other.infoBg, t)!,
+      infoFg: Color.lerp(infoFg, other.infoFg, t)!,
+      infoBorder: Color.lerp(infoBorder, other.infoBorder, t)!,
+      navActive: Color.lerp(navActive, other.navActive, t)!,
     );
   }
 }

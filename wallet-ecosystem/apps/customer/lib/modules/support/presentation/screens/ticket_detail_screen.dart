@@ -43,13 +43,15 @@ class _TicketDetailScreenState extends ConsumerState<TicketDetailScreen> {
                 padding: const EdgeInsets.all(AppSpacing.md),
                 children: [
                   Text(ticket.subject, style: AppTypography.headline),
-                  Text('#${ticket.referenceNumber}', style: AppTypography.caption),
+                  Text('#${ticket.referenceNumber}',
+                      style: AppTypography.caption),
                   const Divider(height: AppSpacing.lg),
                   ...ticket.messages.map((m) => _MessageBubble(message: m)),
                 ],
               ),
             ),
-            if (ticket.status != TicketStatus.closed && ticket.status != TicketStatus.resolved)
+            if (ticket.status != TicketStatus.closed &&
+                ticket.status != TicketStatus.resolved)
               Padding(
                 padding: const EdgeInsets.all(AppSpacing.md),
                 child: Row(
@@ -57,7 +59,8 @@ class _TicketDetailScreenState extends ConsumerState<TicketDetailScreen> {
                     Expanded(
                       child: TextFormField(
                         controller: _replyCtrl,
-                        decoration: const InputDecoration(hintText: 'Write a reply...'),
+                        decoration:
+                            const InputDecoration(hintText: 'Write a reply...'),
                         maxLines: 2,
                       ),
                     ),
@@ -101,13 +104,16 @@ class _MessageBubble extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Align(
-        alignment: message.isFromSupport ? Alignment.centerLeft : Alignment.centerRight,
+        alignment: message.isFromSupport
+            ? Alignment.centerLeft
+            : Alignment.centerRight,
         child: Container(
           margin: const EdgeInsets.symmetric(vertical: 4),
-          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.sm),
+          padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.md, vertical: AppSpacing.sm),
           decoration: BoxDecoration(
             color: message.isFromSupport
-                ? Theme.of(context).colorScheme.surfaceContainerHighest
+                ? AppColors.surfaceVariant
                 : AppColors.primary.withValues(alpha: 0.15),
             borderRadius: BorderRadius.circular(12),
           ),
@@ -125,4 +131,3 @@ class _MessageBubble extends StatelessWidget {
         ),
       );
 }
-

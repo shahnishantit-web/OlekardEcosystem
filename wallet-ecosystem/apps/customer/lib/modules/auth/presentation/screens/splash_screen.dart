@@ -45,7 +45,8 @@ class SplashScreen extends ConsumerWidget {
             ),
             SizedBox(height: AppSpacing.lg),
             CircularProgressIndicator(
-              valueColor: AlwaysStoppedAnimation<Color>(AppColors.primary),
+              valueColor: AlwaysStoppedAnimation<Color>(
+                  AppColors.primary),
             ),
           ],
         ),

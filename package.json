@@ -1,0 +1,26 @@
+{
+  "name": "olekardecosystem",
+  "version": "1.0.0",
+  "description": "- Laravel/PHP 8.4+ — Backend APIs - PostgreSQL — Primary relational database - Redis + Laravel Horizon — Cache/queues - Next.js + TypeScript — Admin/Enterprise web - Flutter — Customer and Agent mobile - Shared token-driven design system",
+  "main": "index.js",
+  "directories": {
+    "doc": "docs"
+  },
+  "scripts": {},
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/shahnishantit-web/OlekardEcosystem.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/shahnishantit-web/OlekardEcosystem/issues"
+  },
+  "homepage": "https://github.com/shahnishantit-web/OlekardEcosystem#readme",
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^26.6.12"
+  }
+}

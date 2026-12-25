@@ -42,9 +42,11 @@ class _ForgotPinScreenState extends ConsumerState<ForgotPinScreen> {
                   children: [
                     const CircleAvatar(
                       radius: 32,
-                      backgroundColor: AppColors.primaryLight,
+                      backgroundColor:
+                          AppColors.primaryLight,
                       child: Icon(Icons.lock_reset_rounded,
-                          color: AppColors.primary, size: 30),
+                          color: AppColors.primary,
+                          size: 30),
                     ),
                     const SizedBox(height: 22),
                     Text('Forgot your PIN?',
@@ -55,7 +57,8 @@ class _ForgotPinScreenState extends ConsumerState<ForgotPinScreen> {
                       'Enter the phone number on your OleKard account. We’ll send a verification code to confirm it’s you.',
                       textAlign: TextAlign.center,
                       style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                            color: AppColors.textSecondary,
+                            color:
+                                AppColors.textSecondary,
                           ),
                     ),
                     const SizedBox(height: 26),
@@ -79,7 +82,8 @@ class _ForgotPinScreenState extends ConsumerState<ForgotPinScreen> {
                               Text(
                                 '+267',
                                 style: TextStyle(
-                                  color: AppColors.textPrimary,
+                                  color:
+                                      AppColors.onSurface,
                                   fontWeight: FontWeight.w600,
                                 ),
                               ),
@@ -171,7 +175,8 @@ class _BotswanaFlag extends StatelessWidget {
         decoration: BoxDecoration(
           color: const Color(0xFF75AADB),
           borderRadius: BorderRadius.circular(2),
-          border: Border.all(color: AppColors.outline, width: .5),
+          border: Border.all(
+              color: AppColors.outline, width: .5),
         ),
         child: Center(
           child: Container(

@@ -212,31 +212,44 @@ final class EventOrganisationManagementService
     /** Affiliation to an active Event organisation is effective immediately; it is not a second org approval lifecycle. */
     public function assignStaff(string $organisationId, string $targetUserId, string $actorId, ?string $evidence = null): array
     {
+        return $this->assignStaffBatch($organisationId, [$targetUserId], $actorId, $evidence)[0];
+    }
+
+    /** @param list<string> $targetUserIds
+     *  @return list<array{id:string,organisation_id:string,user_id:string,status:string}>
+     */
+    public function assignStaffBatch(string $organisationId, array $targetUserIds, string $actorId, ?string $evidence = null): array
+    {
         $this->requirePermission($actorId, EventOrganisationPermissions::STAFF_MANAGE);
+        abort_if($targetUserIds === [], 422, 'Choose at least one staff account.');
         $db = DB::connection('community_services');
 
-        return $db->transaction(function () use ($db, $organisationId, $targetUserId, $actorId, $evidence): array {
+        return $db->transaction(function () use ($db, $organisationId, $targetUserIds, $actorId, $evidence): array {
             $org = $db->table('community_services.event_organisations')->where('id', $organisationId)->lockForUpdate()->first();
             abort_if($org === null || $org->status !== 'active', 409, 'Staff can only be assigned to an active Events organisation.');
-            $validAdmin = DB::connection('identity')->table('identity.users as user')
-                ->join('identity.admin_users as admin', 'admin.identity_user_id', '=', 'user.id')
-                ->where('user.id', $targetUserId)->where('user.actor_type', 'ADMIN')->where('user.status', 'active')->where('admin.status', 'active')->exists();
-            $validAgent = DB::connection('identity')->table('identity.users')->where('id', $targetUserId)
-                ->where('actor_type', 'AGENT')->where('status', 'active')->exists()
-                && DB::connection('platform')->table('agent.agents')->where('user_id', $targetUserId)->where('status', 'active')->exists();
-            throw_unless($validAdmin || $validAgent, ValidationException::withMessages(['user_id' => 'Choose an active Admin account or an approved, active Agent account.']));
-            $existing = $db->table('community_services.event_organisation_staff_affiliations')->where('organisation_id', $organisationId)->where('user_id', $targetUserId)->lockForUpdate()->first();
-            abort_if($existing !== null && $existing->status === 'active', 409, 'This account is already assigned to the Events organisation.');
-            $id = $existing?->id ?? (string) Uuid::uuid7();
-            $values = ['status' => 'active', 'evidence_reference' => $evidence, 'requested_by' => $actorId, 'reviewed_by' => $actorId, 'updated_at' => now()];
-            if ($existing === null) {
-                $db->table('community_services.event_organisation_staff_affiliations')->insert($values + ['id' => $id, 'organisation_id' => $organisationId, 'user_id' => $targetUserId, 'created_at' => now()]);
-            } else {
-                $db->table('community_services.event_organisation_staff_affiliations')->where('id', $id)->update($values);
+            $assigned = [];
+            foreach ($targetUserIds as $targetUserId) {
+                $validAdmin = DB::connection('identity')->table('identity.users as user')
+                    ->join('identity.admin_users as admin', 'admin.identity_user_id', '=', 'user.id')
+                    ->where('user.id', $targetUserId)->where('user.actor_type', 'ADMIN')->where('user.status', 'active')->where('admin.status', 'active')->exists();
+                $validAgent = DB::connection('identity')->table('identity.users')->where('id', $targetUserId)
+                    ->where('actor_type', 'AGENT')->where('status', 'active')->exists()
+                    && DB::connection('platform')->table('agent.agents')->where('user_id', $targetUserId)->where('status', 'active')->exists();
+                throw_unless($validAdmin || $validAgent, ValidationException::withMessages(['user_ids' => 'Choose only active Admin accounts or approved, active Agent accounts.']));
+                $existing = $db->table('community_services.event_organisation_staff_affiliations')->where('organisation_id', $organisationId)->where('user_id', $targetUserId)->lockForUpdate()->first();
+                abort_if($existing !== null && $existing->status === 'active', 409, 'A selected account is already assigned to the Events organisation. No staff were assigned.');
+                $id = $existing?->id ?? (string) Uuid::uuid7();
+                $values = ['status' => 'active', 'evidence_reference' => $evidence, 'requested_by' => $actorId, 'reviewed_by' => $actorId, 'updated_at' => now()];
+                if ($existing === null) {
+                    $db->table('community_services.event_organisation_staff_affiliations')->insert($values + ['id' => $id, 'organisation_id' => $organisationId, 'user_id' => $targetUserId, 'created_at' => now()]);
+                } else {
+                    $db->table('community_services.event_organisation_staff_affiliations')->where('id', $id)->update($values);
+                }
+                $this->record($db, 'staff_affiliation', (string) $id, 'assigned', $actorId, $existing?->status, 'active');
+                $assigned[] = ['id' => (string) $id, 'organisation_id' => $organisationId, 'user_id' => $targetUserId, 'status' => 'active'];
             }
-            $this->record($db, 'staff_affiliation', (string) $id, 'assigned', $actorId, $existing?->status, 'active');
 
-            return ['id' => (string) $id, 'organisation_id' => $organisationId, 'user_id' => $targetUserId, 'status' => 'active'];
+            return $assigned;
         });
     }
 

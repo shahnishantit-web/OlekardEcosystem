@@ -165,15 +165,18 @@ class _AgentOnboardingStatusScreenState
                       radius: 32,
                       backgroundColor: AppColors.secondary,
                       child: Icon(Icons.badge_outlined,
-                          color: AppColors.primaryLight, size: 32),
+                          color: AppColors.primaryLight,
+                          size: 32),
                     ),
                     const SizedBox(height: AppSpacing.md),
                     Text('Your Agent application',
                         style: Theme.of(context).textTheme.headlineLarge),
                     const SizedBox(height: AppSpacing.sm),
                     Text('Signed in as ${state.agent?.fullName ?? 'Applicant'}',
-                        style: AppTypography.bodyMedium
-                            .copyWith(color: AppColors.onSurfaceVariant)),
+                        style: AppTypography.bodyMedium.copyWith(
+                            color: Theme.of(context)
+                                .colorScheme
+                                .onSurfaceVariant)),
                     const SizedBox(height: AppSpacing.lg),
                     Card(
                       child: ListTile(
@@ -201,8 +204,10 @@ class _AgentOnboardingStatusScreenState
                           _hasNationalId
                               ? 'Identity document received.'
                               : 'Upload a clear image of the identity document provided to your administrator.',
-                          style: AppTypography.bodyMedium
-                              .copyWith(color: AppColors.onSurfaceVariant)),
+                          style: AppTypography.bodyMedium.copyWith(
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .onSurfaceVariant)),
                       const SizedBox(height: AppSpacing.md),
                       OutlinedButton.icon(
                         onPressed: _busy ? null : _uploadNationalId,

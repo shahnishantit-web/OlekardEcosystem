@@ -33,12 +33,16 @@ class ProfileScreen extends ConsumerWidget {
                           Text(agent.fullName, style: AppTypography.titleLarge),
                           const SizedBox(height: AppSpacing.xs),
                           Text(agent.phoneNumber,
-                              style: AppTypography.bodyMedium
-                                  .copyWith(color: AppColors.onSurfaceVariant)),
+                              style: AppTypography.bodyMedium.copyWith(
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .onSurfaceVariant)),
                           if (agent.email != null)
                             Text(agent.email!,
                                 style: AppTypography.bodyMedium.copyWith(
-                                    color: AppColors.onSurfaceVariant)),
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .onSurfaceVariant)),
                         ],
                       ),
                     ),

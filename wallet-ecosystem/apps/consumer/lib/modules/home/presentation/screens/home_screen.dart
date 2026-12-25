@@ -67,7 +67,8 @@ class HomeScreen extends ConsumerWidget {
                     customBorder: const CircleBorder(),
                     child: CircleAvatar(
                       radius: 23,
-                      backgroundColor: AppColors.primaryLight,
+                      backgroundColor:
+                          AppColors.primaryLight,
                       child: Text(
                         firstName.isEmpty
                             ? 'O'
@@ -89,7 +90,9 @@ class HomeScreen extends ConsumerWidget {
                           '$greeting,',
                           style:
                               Theme.of(context).textTheme.bodySmall?.copyWith(
-                                    color: AppColors.textSecondary,
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .onSurfaceVariant,
                                   ),
                         ),
                         Text(
@@ -114,51 +117,6 @@ class HomeScreen extends ConsumerWidget {
                 _WalletSetupCard(walletPending: summary.walletPending),
               ],
               const SizedBox(height: 24),
-              Row(children: [
-                Expanded(
-                    child: Text('Explore services',
-                        style: Theme.of(context).textTheme.titleLarge)),
-                TextButton(
-                    onPressed: () => context.go('/services'),
-                    child: const Text('View all')),
-              ]),
-              const SizedBox(height: 8),
-              GridView.count(
-                crossAxisCount: 4,
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                mainAxisSpacing: 4,
-                crossAxisSpacing: 4,
-                childAspectRatio: .82,
-                children: [
-                  _HomeServiceCard(
-                    title: 'Events',
-                    icon: Icons.event_available_rounded,
-                    accent: const Color(0xFF7C3AED),
-                    onTap: () => context.go('/events/catalogue'),
-                  ),
-                  _HomeServiceCard(
-                    title: 'Funeral Assistance',
-                    icon: Icons.volunteer_activism_rounded,
-                    accent: const Color(0xFF15803D),
-                    onTap: () => context.push('/services/funeral'),
-                  ),
-                  _HomeServiceCard(
-                    title: 'Community Support',
-                    icon: Icons.volunteer_activism_outlined,
-                    accent: AppColors.communityAccent,
-                    onTap: () =>
-                        context.push('/services/funeral/contributions'),
-                  ),
-                  _HomeServiceCard(
-                    title: 'More',
-                    icon: Icons.grid_view_rounded,
-                    accent: AppColors.shoppingAccent,
-                    onTap: () => context.go('/services'),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 20),
               Consumer(builder: (context, eventRef, _) {
                 final eventsAsync = eventRef.watch(homeUpcomingEventsProvider);
                 return Column(
@@ -228,6 +186,55 @@ class HomeScreen extends ConsumerWidget {
                   ],
                 );
               }),
+              const SizedBox(height: 24),
+              Row(children: [
+                Expanded(
+                    child: Text('Explore services',
+                        style: Theme.of(context).textTheme.titleLarge)),
+                TextButton(
+                    onPressed: () => context.go('/services'),
+                    child: const Text('View all')),
+              ]),
+              const SizedBox(height: 8),
+              GridView.count(
+                // Two columns keep labels and touch targets readable on
+                // compact phones. Wider layouts can use the existing four-up
+                // arrangement without changing the destinations.
+                crossAxisCount: MediaQuery.sizeOf(context).width >= 600 ? 4 : 2,
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                mainAxisSpacing: 8,
+                crossAxisSpacing: 8,
+                childAspectRatio:
+                    MediaQuery.sizeOf(context).width >= 600 ? 1.2 : 1.55,
+                children: [
+                  _HomeServiceCard(
+                    title: 'Events',
+                    icon: Icons.event_available_rounded,
+                    accent: const Color(0xFF7C3AED),
+                    onTap: () => context.go('/events/catalogue'),
+                  ),
+                  _HomeServiceCard(
+                    title: 'Funeral Assistance',
+                    icon: Icons.volunteer_activism_rounded,
+                    accent: const Color(0xFF15803D),
+                    onTap: () => context.push('/services/funeral'),
+                  ),
+                  _HomeServiceCard(
+                    title: 'Community Support',
+                    icon: Icons.volunteer_activism_outlined,
+                    accent: AppColors.communityAccent,
+                    onTap: () =>
+                        context.push('/services/funeral/contributions'),
+                  ),
+                  _HomeServiceCard(
+                    title: 'More',
+                    icon: Icons.grid_view_rounded,
+                    accent: AppColors.shoppingAccent,
+                    onTap: () => context.go('/services'),
+                  ),
+                ],
+              ),
               const SizedBox(height: 26),
               Row(children: [
                 Expanded(
@@ -244,10 +251,10 @@ class HomeScreen extends ConsumerWidget {
                 Padding(
                     padding: const EdgeInsets.symmetric(vertical: 18),
                     child: Text('Your recent wallet activity will appear here.',
-                        style: Theme.of(context)
-                            .textTheme
-                            .bodyMedium
-                            ?.copyWith(color: AppColors.textSecondary)))
+                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                            color: Theme.of(context)
+                                .colorScheme
+                                .onSurfaceVariant)))
               else
                 ...summary.recentTransactions
                     .map((tx) => TransactionListTile(tx: tx)),
@@ -298,7 +305,7 @@ class _HomeServiceCard extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: Theme.of(context).textTheme.labelSmall?.copyWith(
                       fontWeight: FontWeight.w600,
-                      color: AppColors.textPrimary,
+                      color: AppColors.onSurface,
                     ),
               ),
             ],
@@ -318,7 +325,8 @@ class _WalletSetupCard extends StatelessWidget {
         decoration: BoxDecoration(
           color: AppColors.surface,
           borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: AppColors.outline),
+          border:
+              Border.all(color: AppColors.outline),
         ),
         child: Row(
           children: [
@@ -341,16 +349,16 @@ class _WalletSetupCard extends StatelessWidget {
                     walletPending
                         ? 'Wallet setup in progress'
                         : 'Wallet temporarily unavailable',
-                    style: AppTypography.label
-                        .copyWith(color: AppColors.textPrimary),
+                    style: AppTypography.label.copyWith(
+                        color: AppColors.onSurface),
                   ),
                   const SizedBox(height: AppSpacing.xs),
                   Text(
                     walletPending
                         ? 'Your account is ready. Wallet access will appear after verification is complete.'
                         : 'Your other OleKard services are available while we reconnect to your wallet.',
-                    style: AppTypography.caption
-                        .copyWith(color: AppColors.textSecondary),
+                    style: AppTypography.caption.copyWith(
+                        color: AppColors.textSecondary),
                   ),
                 ],
               ),
@@ -385,7 +393,8 @@ class _FeatureLink extends StatelessWidget {
             padding: EdgeInsets.all(wide ? 16 : 14),
             decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: AppColors.outline)),
+                border: Border.all(
+                    color: AppColors.outline)),
             child: wide
                 ? Row(
                     children: [
@@ -396,7 +405,9 @@ class _FeatureLink extends StatelessWidget {
                           color: AppColors.primaryLight,
                           borderRadius: BorderRadius.circular(14),
                         ),
-                        child: Icon(icon, color: AppColors.primary, size: 25),
+                        child: Icon(icon,
+                            color: AppColors.primary,
+                            size: 25),
                       ),
                       const SizedBox(width: 13),
                       Expanded(
@@ -405,33 +416,42 @@ class _FeatureLink extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(title,
-                                style: AppTypography.label
-                                    .copyWith(color: AppColors.textPrimary)),
+                                style: AppTypography.label.copyWith(
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .onSurface)),
                             const SizedBox(height: 4),
                             Text(subtitle,
-                                style: AppTypography.caption
-                                    .copyWith(color: AppColors.textSecondary)),
+                                style: AppTypography.caption.copyWith(
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .onSurfaceVariant)),
                           ],
                         ),
                       ),
                       const SizedBox(width: 8),
                       const Icon(Icons.chevron_right_rounded,
-                          color: AppColors.textSecondary),
+                          color:
+                              AppColors.textSecondary),
                     ],
                   )
                 : Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Icon(icon, color: AppColors.primary, size: 25),
+                      Icon(icon,
+                          color: AppColors.primary,
+                          size: 25),
                       const SizedBox(height: 12),
                       Text(title,
-                          style: AppTypography.label
-                              .copyWith(color: AppColors.textPrimary)),
+                          style: AppTypography.label.copyWith(
+                              color: AppColors.onSurface)),
                       const SizedBox(height: 3),
                       Text(subtitle,
-                          style: AppTypography.caption
-                              .copyWith(color: AppColors.textSecondary)),
+                          style: AppTypography.caption.copyWith(
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .onSurfaceVariant)),
                     ],
                   ),
           ),
@@ -486,7 +506,8 @@ class _HomeEventCard extends StatelessWidget {
                     Text(
                       _homeEventDate(start),
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            color: AppColors.textSecondary,
+                            color:
+                                AppColors.textSecondary,
                           ),
                     ),
                   if (city.isNotEmpty || venue.isNotEmpty)
@@ -497,7 +518,8 @@ class _HomeEventCard extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            color: AppColors.textSecondary,
+                            color:
+                                AppColors.textSecondary,
                           ),
                     ),
                   const SizedBox(height: 3),

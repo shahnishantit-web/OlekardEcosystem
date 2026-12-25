@@ -105,7 +105,8 @@ class _TransactionListScreenState extends ConsumerState<TransactionListScreen>
               children: const [
                 SizedBox(height: 76),
                 Icon(Icons.receipt_long_outlined,
-                    size: 44, color: AppColors.textSecondary),
+                    size: 44,
+                    color: AppColors.textSecondary),
                 SizedBox(height: 12),
                 Center(
                   child:

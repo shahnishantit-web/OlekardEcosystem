@@ -14,13 +14,15 @@ use App\Modules\Wallet\Domain\Contracts\WalletModuleContract;
 use App\Modules\Payment\Infrastructure\Models\PayoutBeneficiaryModel;
 use App\Modules\Payment\Domain\Enums\PayoutBeneficiaryStatus;
 use App\Modules\CommunityFuneral\Domain\Contracts\OrganisationMembershipVerifier;
+use App\Modules\CommunityFuneral\Domain\Permissions\FuneralCasePermissions;
+use App\Modules\Identity\Domain\Contracts\IdentityModuleContract;
 use Ramsey\Uuid\Uuid;
 
 final class FuneralCaseService
 {
     private const SYSTEM_ACTOR = '00000000-0000-0000-0000-000000000000';
 
-    public function __construct(private readonly LedgerModuleContract $ledger, private readonly WalletModuleContract $wallet, private readonly OrganisationMembershipVerifier $organisationMembership) {}
+    public function __construct(private readonly LedgerModuleContract $ledger, private readonly WalletModuleContract $wallet, private readonly OrganisationMembershipVerifier $organisationMembership, private readonly IdentityModuleContract $identity) {}
 
     private function db() { return DB::connection('community_services'); }
 
@@ -59,13 +61,17 @@ final class FuneralCaseService
             ->join('community_services.funeral_communities as m', 'm.id', '=', 'c.community_id')
             ->where('m.city_id', $city)->where('m.status', 'active')->whereIn('m.organisation_id', $organisationIds)
             ->where('c.status', 'open_for_contributions')->whereNotNull('c.published_at')
-            ->whereNotNull('c.payout_recipient_actor_id')->whereColumn('c.payout_recipient_approved_version','c.payout_recipient_version')
+            ->where(function ($query): void {
+                $query->where('c.is_demo', true)->orWhere(function ($recipient): void {
+                    $recipient->whereNotNull('c.payout_recipient_actor_id')->whereColumn('c.payout_recipient_approved_version', 'c.payout_recipient_version');
+                });
+            })
             ->where(function ($q): void { $q->whereNull('c.contribution_deadline')->orWhere('c.contribution_deadline', '>', now()); })
             ->orderByDesc('c.published_at')->get([
                 'c.id','c.community_id','m.display_name as community_name','c.summary','c.public_description',
-                'c.target_amount_minor','c.currency_code','c.contribution_deadline','c.created_at','m.organisation_id',
+                'c.target_amount_minor','c.currency_code','c.contribution_deadline','c.created_at','m.organisation_id','c.is_demo',
             ])->map(function ($row): array {
-                $this->reconcileCasePayments((string) $row->id);
+                if (! (bool) ($row->is_demo ?? false)) $this->reconcileCasePayments((string) $row->id);
                 return [...(array) $row, ...$this->contributionTotals((string) $row->id)];
             })->all();
     }
@@ -81,8 +87,9 @@ final class FuneralCaseService
     /** @return array<string,mixed> */
     public function create(string $communityId, string $actorId, ?string $applicantId, ?string $beneficiaryId,
         string $summary, string $description, string $evidence, string $familyContact, bool $consent,
-        ?int $target, string $currency, ?string $deadline, bool $separateReview): array
+        ?int $target, string $currency, ?string $deadline, bool $separateReview, bool $demoWorkflow = false): array
     {
+        if ($demoWorkflow) $this->assertDemoWorkflowAllowed($actorId);
         if (! $consent) throw ValidationException::withMessages(['consent' => 'Consent is required before family information can be shared.']);
         $community = $this->db()->table('community_services.funeral_communities')->where('id', $communityId)->where('status','active')->first();
         abort_if($community === null, 404);
@@ -103,7 +110,7 @@ final class FuneralCaseService
             'family_contact_encrypted'=>Crypt::encryptString($familyContact),'applicant_actor_id'=>$applicantId ?: $actorId,
             'beneficiary_actor_id'=>$beneficiaryId ?: $applicantId ?: $actorId,'submitted_by_operator_id'=>$actorId,'evidence_reference'=>$evidence,
             'consent_at'=>$now,'target_amount_minor'=>$target,'currency_code'=>$currency,'contribution_deadline'=>$deadline,
-            'approval_workflow'=>$separateReview?'separate_review':'standard','version'=>1,'submitted_version'=>1,
+            'approval_workflow'=>$demoWorkflow?'admin_demo':($separateReview?'separate_review':'standard'),'is_demo'=>$demoWorkflow,'version'=>1,'submitted_version'=>1,
             'created_by'=>$actorId,'created_at'=>$now,'updated_at'=>$now,
         ]);
         $this->audit($id,1,$actorId,'submitted',null,'submitted');
@@ -116,7 +123,8 @@ final class FuneralCaseService
         return $this->db()->transaction(function () use ($caseId,$actorId,$action,$reason): array {
             $case=$this->db()->table('community_services.funeral_cases')->where('id',$caseId)->lockForUpdate()->first();
             abort_if($case===null,404);
-            $this->assertCommunityStaff((string)$case->community_id,$actorId);
+            if ((bool) ($case->is_demo ?? false)) $this->assertDemoWorkflowAllowed($actorId);
+            else $this->assertCommunityStaff((string)$case->community_id,$actorId);
             if (in_array($action,['return','reject'],true) && trim((string)$reason)==='') throw ValidationException::withMessages(['reason'=>'A reason is required.']);
             $from=(string)$case->status; $updates=['updated_at'=>now(),'decision_reason'=>$reason];
             if ($action==='forward') {
@@ -124,8 +132,8 @@ final class FuneralCaseService
                 $updates += ['status'=>'under_review','reviewer_id'=>$actorId,'reviewed_version'=>$case->version];
                 $to='under_review';
             } elseif ($action==='approve') {
-                $standardDirect = $case->approval_workflow === 'standard' && $case->status === 'submitted';
-                abort_unless(($standardDirect || $case->status==='under_review') && $case->created_by!==$actorId,409,'Independent approval is required.');
+                $standardDirect = in_array($case->approval_workflow, ['standard', 'admin_demo'], true) && $case->status === 'submitted';
+                abort_unless(($standardDirect || $case->status==='under_review') && ((bool) ($case->is_demo ?? false) || $case->created_by!==$actorId),409,'Independent approval is required.');
                 if ($case->approval_workflow==='separate_review') abort_unless($case->status==='under_review' && $case->reviewer_id && $case->reviewer_id!==$actorId && $case->reviewer_id!==$case->created_by,409,'Submitter, reviewer, and approver must be distinct.');
                 $updates += ['status'=>'approved','approver_id'=>$actorId,'approved_version'=>$case->version]; $to='approved';
             } elseif ($action==='return') {
@@ -136,7 +144,7 @@ final class FuneralCaseService
                 $updates['status']='rejected'; $to='rejected';
             } elseif ($action==='publish') {
                 abort_unless($case->status==='approved' && (int)$case->approved_version===(int)$case->version,409,'Only the approved case version can be published.');
-                abort_unless($case->payout_recipient_actor_id && $case->payout_recipient_approved_version === $case->payout_recipient_version,409,'An independently verified payout recipient and destination are required before contributions can open.');
+                abort_unless((bool) ($case->is_demo ?? false) || ($case->payout_recipient_actor_id && $case->payout_recipient_approved_version === $case->payout_recipient_version),409,'An independently verified payout recipient and destination are required before contributions can open.');
                 $updates += ['status'=>'open_for_contributions','published_at'=>now()]; $to='open_for_contributions';
             } elseif ($action==='close') {
                 abort_unless($case->status==='open_for_contributions',409,'Case is not open for contributions.');
@@ -163,6 +171,8 @@ final class FuneralCaseService
     public function reserveContribution(string $caseId,string $actorId,int $amount,string $idempotencyKey): array
     {
         $this->publicCase($caseId,$actorId);
+        abort_unless(! (bool) $this->db()->table('community_services.funeral_cases')->where('id', $caseId)->value('is_demo'), 409,
+            'Contributions are disabled for local demo Funeral Assistance cases.');
         abort_unless($amount>0,422,'Contribution amount must be greater than zero.');
         $existing=$this->db()->table('community_services.funeral_case_contributions')->where('contributor_actor_id',$actorId)->where('idempotency_key',$idempotencyKey)->first();
         if ($existing) {
@@ -250,12 +260,13 @@ final class FuneralCaseService
     {
         $this->assertCommunityStaff($communityId,$actorId);
         $rows=$this->db()->table('community_services.funeral_cases')->where('community_id',$communityId)->orderByDesc('created_at')->get();
-        return $rows->map(function($case):array{$this->reconcileCasePayments((string)$case->id);$row=(array)$case;$row['family_contact']=$row['family_contact_encrypted']?Crypt::decryptString($row['family_contact_encrypted']):null;unset($row['family_contact_encrypted']);$row['audit_history']=$this->caseHistory((string)$case->id);$row['payout']=$this->db()->table('community_services.funeral_case_payouts')->where('case_id',$case->id)->first();$row['latest_payout_reconciliation']=$this->db()->table('community_services.funeral_case_reconciliations')->where('case_id',$case->id)->orderByDesc('created_at')->first();$row['payout_hold_resolution']=$this->db()->table('community_services.funeral_case_payout_hold_resolutions')->where('case_id',$case->id)->orderByDesc('created_at')->first();$row['payout_destination_masked']=$this->maskedCaseDestination($row);return array_merge($row,$this->contributionTotals((string)$case->id));})->all();
+        return $rows->map(function($case):array{if(! (bool)($case->is_demo??false))$this->reconcileCasePayments((string)$case->id);$row=(array)$case;$row['family_contact']=$row['family_contact_encrypted']?Crypt::decryptString($row['family_contact_encrypted']):null;unset($row['family_contact_encrypted']);$row['audit_history']=$this->caseHistory((string)$case->id);$row['payout']=$this->db()->table('community_services.funeral_case_payouts')->where('case_id',$case->id)->first();$row['latest_payout_reconciliation']=$this->db()->table('community_services.funeral_case_reconciliations')->where('case_id',$case->id)->orderByDesc('created_at')->first();$row['payout_hold_resolution']=$this->db()->table('community_services.funeral_case_payout_hold_resolutions')->where('case_id',$case->id)->orderByDesc('created_at')->first();$row['payout_destination_masked']=$this->maskedCaseDestination($row);return array_merge($row,$this->contributionTotals((string)$case->id));})->all();
     }
 
     /** @return array<string,mixed> */
     public function verifySettlementAndComplete(string $caseId,string $actorId,string $reference,string $evidenceReference):array
     {
+        $this->assertNotDemoFinancialAction($caseId);
         return $this->db()->transaction(function()use($caseId,$actorId,$reference,$evidenceReference):array{
             $this->reconcileCasePayments($caseId);
             $case=$this->db()->table('community_services.funeral_cases')->where('id',$caseId)->lockForUpdate()->first();abort_if(!$case,404);
@@ -317,6 +328,7 @@ final class FuneralCaseService
     /** Calculate a case-only reconciliation snapshot from confirmed payment, refund, reversal and fee records. */
     public function reconcileCasePayout(string $caseId,string $actorId): array
     {
+        $this->assertNotDemoFinancialAction($caseId);
         $case=$this->db()->table('community_services.funeral_cases')->where('id',$caseId)->first(); abort_if(!$case,404);
         $this->assertCommunityStaff((string)$case->community_id,$actorId);
         $this->reconcileCasePayments($caseId);
@@ -339,6 +351,7 @@ final class FuneralCaseService
 
     public function prepareCasePayout(string $caseId,string $actorId,string $idempotencyKey): array
     {
+        $this->assertNotDemoFinancialAction($caseId);
         return $this->db()->transaction(function()use($caseId,$actorId,$idempotencyKey):array{
             $case=$this->db()->table('community_services.funeral_cases')->where('id',$caseId)->lockForUpdate()->first();abort_if(!$case,404);$this->assertCommunityStaff((string)$case->community_id,$actorId);
             abort_unless($case->status==='closed',409,'Close contributions before preparing a payout.');
@@ -361,6 +374,7 @@ final class FuneralCaseService
     /** Local fake ledger release deliberately ends in test_settled, never live settled/completed. */
     public function approveCasePayout(string $caseId,string $actorId): array
     {
+        $this->assertNotDemoFinancialAction($caseId);
         return $this->db()->transaction(function()use($caseId,$actorId):array{
             $case=$this->db()->table('community_services.funeral_cases')->where('id',$caseId)->lockForUpdate()->first();abort_if(!$case,404);$this->assertCommunityStaff((string)$case->community_id,$actorId);
             $payout=$this->db()->table('community_services.funeral_case_payouts')->where('case_id',$caseId)->lockForUpdate()->first();abort_if(!$payout,404);
@@ -395,6 +409,7 @@ final class FuneralCaseService
 
     public function requestPayoutHoldResolution(string $caseId,string $actorId,int $amount,string $evidenceReference,string $idempotencyKey):array
     {
+        $this->assertNotDemoFinancialAction($caseId);
         return $this->db()->transaction(function()use($caseId,$actorId,$amount,$evidenceReference,$idempotencyKey):array{
             $case=$this->db()->table('community_services.funeral_cases')->where('id',$caseId)->lockForUpdate()->first();abort_if(!$case,404);$this->assertCommunityStaff((string)$case->community_id,$actorId);
             $admin=DB::connection('identity')->table('identity.admin_users')->where('identity_user_id',$actorId)->where('status','active')->exists();abort_unless($admin,403,'An active Admin account is required to resolve a historical custody hold.');
@@ -410,6 +425,7 @@ final class FuneralCaseService
 
     public function approvePayoutHoldResolution(string $caseId,string $actorId):array
     {
+        $this->assertNotDemoFinancialAction($caseId);
         return $this->db()->transaction(function()use($caseId,$actorId):array{
             $case=$this->db()->table('community_services.funeral_cases')->where('id',$caseId)->lockForUpdate()->first();abort_if(!$case,404);$this->assertCommunityStaff((string)$case->community_id,$actorId);
             $admin=DB::connection('identity')->table('identity.admin_users')->where('identity_user_id',$actorId)->where('status','active')->exists();abort_unless($admin,403,'An active Admin account is required.');
@@ -552,6 +568,20 @@ final class FuneralCaseService
             ->where('account.identity_user_id', $actorId)->where('account.status', 'active')
             ->where('user.status', 'active')->where('user.actor_type', 'CUSTOMER')->exists();
         abort_unless($active, 403, 'An active customer account is required for community access.');
+    }
+
+    private function assertDemoWorkflowAllowed(string $actorId): void
+    {
+        $isAdmin = strtoupper((string) DB::connection('identity')->table('identity.users')->where('id', $actorId)->value('actor_type')) === 'ADMIN';
+        abort_unless(app()->environment(['local', 'testing']) && $isAdmin
+            && $this->identity->hasPermission($actorId, FuneralCasePermissions::DEMO_WORKFLOW_MANAGE), 403,
+            'The local demo Funeral Assistance workflow is unavailable or the Admin is not authorized.');
+    }
+
+    private function assertNotDemoFinancialAction(string $caseId): void
+    {
+        abort_unless(! (bool) $this->db()->table('community_services.funeral_cases')->where('id', $caseId)->value('is_demo'), 409,
+            'Payout, disbursement, and settlement actions are disabled for local demo Funeral Assistance cases.');
     }
     private function assertCommunityStaff(string $communityId,string $actorId): void
     {

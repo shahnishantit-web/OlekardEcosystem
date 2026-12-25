@@ -41,6 +41,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
     ref.invalidate(dashboardProvider);
   }
 
+  @override
   Widget build(BuildContext context) {
     final dashboardAsync = ref.watch(dashboardProvider);
     final unreadCount = ref.watch(unreadCountProvider);
@@ -147,18 +148,33 @@ class _ShortcutGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final columns = MediaQuery.sizeOf(context).width >= 600 ? 3 : 2;
     return GridView.count(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
-      crossAxisCount: 2,
+      crossAxisCount: columns,
       mainAxisSpacing: AppSpacing.md,
       crossAxisSpacing: AppSpacing.md,
-      childAspectRatio: 1.5,
+      childAspectRatio: columns == 3 ? 1.25 : 1.5,
       children: [
         _ShortcutTile(
           icon: Icons.qr_code_scanner,
           label: 'Event Gate',
           route: '/events/gate-scan',
+          color: AppColors.primaryLight,
+          enabled: true,
+        ),
+        const _ShortcutTile(
+          icon: Icons.add_card_outlined,
+          label: 'Cash In',
+          route: '/cash-in/search',
+          color: AppColors.primaryLight,
+          enabled: true,
+        ),
+        const _ShortcutTile(
+          icon: Icons.payments_outlined,
+          label: 'Cash Out',
+          route: '/cash-out/scan',
           color: AppColors.primaryLight,
           enabled: true,
         ),
@@ -213,13 +229,14 @@ class _QuickActionTile extends StatelessWidget {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(icon, color: AppColors.primary, size: 20),
+              Icon(icon,
+                  color: AppColors.primary, size: 20),
               const SizedBox(width: AppSpacing.xs),
               Flexible(
                 child: Text(
                   label,
                   style: AppTypography.labelLarge.copyWith(
-                    color: AppColors.textPrimary,
+                    color: AppColors.onSurface,
                   ),
                   textAlign: TextAlign.center,
                   maxLines: 1,
@@ -287,7 +304,9 @@ class _ShortcutTile extends StatelessWidget {
                   Text(
                     label,
                     style: AppTypography.labelLarge.copyWith(
-                      color: enabled ? AppColors.onSurface : AppColors.disabled,
+                      color: enabled
+                          ? AppColors.onSurface
+                          : AppColors.disabled,
                     ),
                     textAlign: TextAlign.center,
                     maxLines: 2,

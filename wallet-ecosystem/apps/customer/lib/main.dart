@@ -87,6 +87,7 @@ class _CustomerAppState extends ConsumerState<CustomerApp> {
       }
     });
   }
+
   @override
   Widget build(BuildContext context) {
     final router = ref.watch(routerProvider);
@@ -94,6 +95,8 @@ class _CustomerAppState extends ConsumerState<CustomerApp> {
     return MaterialApp.router(
       title: 'OleKard',
       theme: AppTheme.light,
+      darkTheme: AppTheme.dark,
+      themeMode: ThemeMode.light,
       routerConfig: router,
       debugShowCheckedModeBanner: false,
     );

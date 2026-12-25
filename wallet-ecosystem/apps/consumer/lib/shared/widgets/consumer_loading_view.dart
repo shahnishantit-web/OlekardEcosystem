@@ -43,10 +43,9 @@ class ConsumerLoadingView extends StatelessWidget {
                     padding: const EdgeInsets.symmetric(horizontal: 28),
                     child: Text(
                       message,
-                      style: Theme.of(context)
-                          .textTheme
-                          .bodyMedium
-                          ?.copyWith(color: AppColors.textSecondary),
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                          color:
+                              AppColors.textSecondary),
                       textAlign: TextAlign.center,
                     ),
                   ),
@@ -72,9 +71,12 @@ class _LoadingWavePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final pale = Paint()..color = AppColors.primaryLight.withValues(alpha: .14);
+    final pale = Paint()
+      ..color =
+          AppColors.primaryLight.withValues(alpha: .14);
     final lighter = Paint()
-      ..color = AppColors.primaryLight.withValues(alpha: .08);
+      ..color =
+          AppColors.primaryLight.withValues(alpha: .08);
     final first = Path()
       ..moveTo(0, size.height * .4)
       ..cubicTo(size.width * .28, size.height * .05, size.width * .48,

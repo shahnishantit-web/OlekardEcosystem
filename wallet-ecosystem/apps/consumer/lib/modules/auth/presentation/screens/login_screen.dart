@@ -150,7 +150,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       Text(
                         '+267',
                         style: TextStyle(
-                          color: AppColors.textPrimary,
+                          color: AppColors.onSurface,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
@@ -164,16 +164,18 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 ),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(AppRadii.input),
-                  borderSide: const BorderSide(color: AppColors.outline),
+                  borderSide: const BorderSide(
+                      color: AppColors.outline),
                 ),
                 enabledBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(AppRadii.input),
-                  borderSide: const BorderSide(color: AppColors.outline),
+                  borderSide: const BorderSide(
+                      color: AppColors.outline),
                 ),
                 focusedBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(AppRadii.input),
-                  borderSide:
-                      const BorderSide(color: AppColors.primary, width: 1.6),
+                  borderSide: const BorderSide(
+                      color: AppColors.primary, width: 1.6),
                 ),
               ),
               validator: (value) {
@@ -200,7 +202,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   padding: EdgeInsets.symmetric(horizontal: 12),
                   child: Text(
                     'or',
-                    style: TextStyle(color: AppColors.textSecondary),
+                    style: TextStyle(
+                        color: AppColors.textSecondary),
                   ),
                 ),
                 Expanded(child: Divider()),
@@ -250,10 +253,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         const SizedBox(height: 8),
         Text('Enter your 6-digit PIN to sign in.',
             textAlign: TextAlign.center,
-            style: Theme.of(context)
-                .textTheme
-                .bodyMedium
-                ?.copyWith(color: AppColors.textSecondary)),
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                color: AppColors.textSecondary)),
         const SizedBox(height: 22),
         PinPadWidget(
           enabled: !verifying,
@@ -366,7 +367,8 @@ class _BotswanaFlag extends StatelessWidget {
         decoration: BoxDecoration(
           color: const Color(0xFF75AADB),
           borderRadius: BorderRadius.circular(2),
-          border: Border.all(color: AppColors.outline, width: .5),
+          border: Border.all(
+              color: AppColors.outline, width: .5),
         ),
         child: Center(
           child: Container(

@@ -66,7 +66,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
                     children: [
                       CircleAvatar(
                         radius: 34,
-                        backgroundColor: AppColors.primaryLight,
+                        backgroundColor:
+                            AppColors.primaryLight,
                         backgroundImage: profile.avatarUrl != null
                             ? NetworkImage(profile.avatarUrl!)
                             : null,
@@ -78,8 +79,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
                                         .trim()
                                         .substring(0, 1)
                                         .toUpperCase(),
-                                style: AppTypography.title
-                                    .copyWith(color: AppColors.primary),
+                                style: AppTypography.title.copyWith(
+                                    color:
+                                        AppColors.primary),
                               )
                             : null,
                       ),

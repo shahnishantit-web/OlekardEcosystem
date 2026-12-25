@@ -207,7 +207,7 @@ final class FuneralReportingAndArchiveHttpTest extends IntegrationTestCase
         $this->withActorToken($reviewer, ['Idempotency-Key' => (string) Uuid::uuid7()]);
         $this->postJson("$url/collections/$collectionId/review")->assertOk();
 
-        $this->withActorToken($reviewer, ['Idempotency-Key' => (string) Uuid::uuid7()]);
+        $this->withActorToken($manager, ['Idempotency-Key' => (string) Uuid::uuid7()]);
         $this->postJson("$url/collections/$collectionId/activate")->assertOk();
 
         $obligationId = (string) DB::connection('community_services')

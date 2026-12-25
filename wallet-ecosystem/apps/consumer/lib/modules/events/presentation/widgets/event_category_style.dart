@@ -58,7 +58,7 @@ class EventCategoryStyle {
         ),
       _ => (
           AppColors.infoBg,
-          AppColors.primaryDark,
+          AppColors.primary,
           const Color(0xFF1E293B),
           const Color(0xFFBFDBFE)
         ),

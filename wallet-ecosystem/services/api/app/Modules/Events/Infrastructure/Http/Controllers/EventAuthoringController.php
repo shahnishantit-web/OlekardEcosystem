@@ -26,8 +26,11 @@ final class EventAuthoringController extends Controller
 
     public function store(Request $request, string $organisationId): JsonResponse
     {
+        $options = $request->validate(['demo_workflow' => ['sometimes', 'boolean']]);
+        $input = $request->except('demo_workflow');
+
         return response()->json(['data' => $this->drafts->create(
-            $organisationId, $this->actor($request), $request->all(),
+            $organisationId, $this->actor($request), $input, (bool) ($options['demo_workflow'] ?? false),
         )], 201);
     }
 

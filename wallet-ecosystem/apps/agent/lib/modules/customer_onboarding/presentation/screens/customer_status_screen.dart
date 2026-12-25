@@ -108,8 +108,8 @@ class _StatusBody extends StatelessWidget {
                 ),
                 const SizedBox(height: AppSpacing.xs),
                 Text(status.phoneNumber,
-                    style: AppTypography.bodyMedium
-                        .copyWith(color: AppColors.onSurfaceVariant)),
+                    style: AppTypography.bodyMedium.copyWith(
+                        color: AppColors.textSecondary)),
                 const SizedBox(height: AppSpacing.md),
                 _InfoRow(label: 'Account Status', value: status.accountStatus),
                 const Divider(height: AppSpacing.lg),
@@ -186,8 +186,8 @@ class _InfoRow extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Text(label,
-              style: AppTypography.bodyMedium
-                  .copyWith(color: AppColors.onSurfaceVariant)),
+              style: AppTypography.bodyMedium.copyWith(
+                  color: AppColors.textSecondary)),
           Text(value.replaceAll('_', ' ').toUpperCase(),
               style: AppTypography.labelMedium),
         ],

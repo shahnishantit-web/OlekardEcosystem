@@ -20,7 +20,13 @@ final class DevFuneralAssistanceUsersSeeder extends Seeder
             'email' => 'funeral.manager@olekard.local',
             'password' => 'LocalFuneralManager2026!',
             'role' => 'local-funeral-manager',
-            'permissions' => ['community.funeral.manage', 'community.funeral.household.read', 'community.funeral.report'],
+            'permissions' => [
+                'community.funeral.manage',
+                'community.funeral.household.read',
+                'community.funeral.report',
+                'payment.payout.view',
+                'payment.payout.manage_beneficiaries',
+            ],
         ],
         'reviewer' => [
             'email' => 'funeral.reviewer@olekard.local',

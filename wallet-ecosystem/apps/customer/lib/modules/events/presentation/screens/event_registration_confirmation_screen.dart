@@ -43,20 +43,28 @@ class EventRegistrationConfirmationScreen extends StatelessWidget {
                                 style: Theme.of(context)
                                     .textTheme
                                     .bodyLarge
-                                    ?.copyWith(color: AppColors.textSecondary)),
+                                    ?.copyWith(
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .onSurfaceVariant)),
                             if (details['category']?.isNotEmpty == true) ...[
                               const SizedBox(height: 20),
                               Container(
                                   padding: const EdgeInsets.all(16),
                                   decoration: BoxDecoration(
-                                      color: AppColors.surface,
+                                      color:
+                                          AppColors.surface,
                                       borderRadius: BorderRadius.circular(16),
-                                      border:
-                                          Border.all(color: AppColors.outline)),
+                                      border: Border.all(
+                                          color: Theme.of(context)
+                                              .colorScheme
+                                              .outlineVariant)),
                                   child: Row(children: [
-                                    const Icon(
+                                    Icon(
                                         Icons.confirmation_number_outlined,
-                                        color: AppColors.primary),
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .primary),
                                     const SizedBox(width: 12),
                                     Expanded(
                                         child: Column(
@@ -68,11 +76,12 @@ class EventRegistrationConfirmationScreen extends StatelessWidget {
                                                   .textTheme
                                                   .titleSmall),
                                           const SizedBox(height: 3),
-                                          const Text(
+                                          Text(
                                               'Your ticket is available in My tickets.',
                                               style: TextStyle(
-                                                  color:
-                                                      AppColors.textSecondary))
+                                                  color: Theme.of(context)
+                                                      .colorScheme
+                                                      .onSurfaceVariant))
                                         ]))
                                   ])),
                             ],

@@ -1,4 +1,5 @@
-export 'package:design_system/design_system.dart' show OkLoadingShimmer, OkLoadingShimmerList;
+export 'package:design_system/design_system.dart'
+    show OkLoadingShimmer, OkLoadingShimmerList;
 
 import 'package:flutter/material.dart';
 import 'package:shimmer/shimmer.dart';
@@ -26,7 +27,8 @@ class ShimmerBox extends StatelessWidget {
         height: height,
         decoration: BoxDecoration(
           color: AppColors.divider,
-          borderRadius: borderRadius ?? BorderRadius.circular(AppSpacing.borderRadiusSm),
+          borderRadius:
+              borderRadius ?? BorderRadius.circular(AppSpacing.borderRadiusSm),
         ),
       ),
     );
@@ -39,7 +41,8 @@ class ShimmerListTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return const Padding(
-      padding: EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.sm),
+      padding: EdgeInsets.symmetric(
+          horizontal: AppSpacing.md, vertical: AppSpacing.sm),
       child: Row(
         children: [
           ShimmerBox(width: 40, height: 40),
@@ -84,7 +87,8 @@ class ShimmerCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.sm),
+      padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.md, vertical: AppSpacing.sm),
       child: ShimmerBox(
         width: double.infinity,
         height: height,

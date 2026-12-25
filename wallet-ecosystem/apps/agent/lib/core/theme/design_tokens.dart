@@ -35,6 +35,9 @@ abstract final class AppColors {
   static const Color onSurfaceVariant = OkTokens.colorBGoldLight;
   static const Color divider = OkTokens.colorBGoldAccent;
   static const Color outline = OkTokens.colorBGoldAccent;
+  static const secondaryContainer = secondary;
+  static const Color outlineVariant = OkTokens.colorBGoldAccent;
+  static const Color surfaceContainerHighest = OkTokens.colorBGoldSurface;
   static const Color disabled = OkTokens.colorNeutral500;
   static const Color offlineBanner = OkTokens.colorBGoldAccent;
   static const Color surfaceVariant = OkTokens.colorBGoldAccent;

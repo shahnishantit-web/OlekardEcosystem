@@ -32,7 +32,9 @@ class TicketListScreen extends ConsumerWidget {
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Icon(Icons.inbox_outlined, size: 64, color: Theme.of(context).colorScheme.onSurfaceVariant),
+                    Icon(Icons.inbox_outlined,
+                        size: 64,
+                        color: AppColors.textSecondary),
                     const SizedBox(height: AppSpacing.md),
                     const Text('No tickets yet.'),
                     const SizedBox(height: AppSpacing.md),

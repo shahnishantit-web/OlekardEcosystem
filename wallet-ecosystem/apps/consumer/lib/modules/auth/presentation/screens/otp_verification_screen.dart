@@ -91,10 +91,8 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
                 const SizedBox(height: AppSpacing.sm),
                 Text(
                     'We sent a code to ${_mask(auth.registrationPhone ?? '')}.',
-                    style: Theme.of(context)
-                        .textTheme
-                        .bodyMedium
-                        ?.copyWith(color: AppColors.textSecondary),
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                        color: AppColors.textSecondary),
                     textAlign: TextAlign.center),
                 const SizedBox(height: AppSpacing.xl),
                 TextField(

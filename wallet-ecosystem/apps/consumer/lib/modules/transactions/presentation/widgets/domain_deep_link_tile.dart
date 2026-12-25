@@ -25,7 +25,8 @@ class DomainDeepLinkTile extends StatelessWidget {
           button: false,
           label: 'Domain link unavailable',
           child: ListTile(
-            leading: Icon(Icons.link_off, color: AppColors.textSecondary),
+            leading: Icon(Icons.link_off,
+                color: AppColors.textSecondary),
             title: Text(
               'Unavailable',
               style: Theme.of(context).textTheme.bodySmall,

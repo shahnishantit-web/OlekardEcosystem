@@ -125,12 +125,14 @@ class _AddMoneyScreenState extends ConsumerState<AddMoneyScreen> {
             decoration: BoxDecoration(
               color: AppColors.surface,
               borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: AppColors.outline),
+              border: Border.all(
+                  color: AppColors.outline),
             ),
             child: Row(
               children: [
                 const Icon(Icons.info_outline_rounded,
-                    size: 18, color: AppColors.textSecondary),
+                    size: 18,
+                    color: AppColors.textSecondary),
                 const SizedBox(width: 9),
                 Expanded(
                   child: Text(
@@ -337,11 +339,14 @@ class _FundingMethodTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Card(
-        color: selected ? AppColors.infoBg : AppColors.surface,
+        color:
+            selected ? AppColors.infoBg : AppColors.surface,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
           side: BorderSide(
-            color: selected ? AppColors.primary : AppColors.outline,
+            color: selected
+                ? AppColors.primary
+                : AppColors.outline,
           ),
         ),
         child: RadioListTile<FundingMethod>(

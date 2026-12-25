@@ -90,11 +90,14 @@ class _RefundPolicy extends StatelessWidget {
       children: [
         Text(
           'Refund Policy',
-          style: AppTypography.label.copyWith(color: AppColors.textSecondary),
+          style: AppTypography.label
+              .copyWith(color: AppColors.textSecondary),
         ),
         const SizedBox(height: AppSpacing.xs),
         Text(
-          policy.isNotEmpty ? policy : 'This purchase is not eligible for a refund.',
+          policy.isNotEmpty
+              ? policy
+              : 'This purchase is not eligible for a refund.',
           style: AppTypography.caption,
         ),
       ],
@@ -137,7 +140,8 @@ class _RefundRequestFormState extends ConsumerState<_RefundRequestForm> {
           .read(refundSubmitProvider(widget.orderId).notifier)
           .request(reason: _reasonController.text.trim());
     } catch (e) {
-      setState(() => _error = 'Failed to submit refund request. Please try again.');
+      setState(
+          () => _error = 'Failed to submit refund request. Please try again.');
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
@@ -152,7 +156,8 @@ class _RefundRequestFormState extends ConsumerState<_RefundRequestForm> {
         const SizedBox(height: AppSpacing.md),
         Text(
           'Reason for Refund',
-          style: AppTypography.label.copyWith(color: AppColors.textSecondary),
+          style: AppTypography.label
+              .copyWith(color: AppColors.textSecondary),
         ),
         const SizedBox(height: AppSpacing.xs),
         TextField(
@@ -196,8 +201,7 @@ class _RefundRequestFormState extends ConsumerState<_RefundRequestForm> {
         SizedBox(
           width: double.infinity,
           child: FilledButton(
-            onPressed:
-                _policyAgreed && !_submitting ? _submit : null,
+            onPressed: _policyAgreed && !_submitting ? _submit : null,
             child: _submitting
                 ? const SizedBox(
                     height: 20,
@@ -243,11 +247,13 @@ class _RefundStatusTile extends StatelessWidget {
       decoration: BoxDecoration(
         color: _statusColour(request.status).withValues(alpha: 0.08),
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: _statusColour(request.status).withValues(alpha: 0.3)),
+        border: Border.all(
+            color: _statusColour(request.status).withValues(alpha: 0.3)),
       ),
       child: Row(
         children: [
-          Icon(_statusIcon(request.status), color: _statusColour(request.status), size: 20),
+          Icon(_statusIcon(request.status),
+              color: _statusColour(request.status), size: 20),
           const SizedBox(width: AppSpacing.sm),
           Expanded(
             child: Column(
@@ -261,7 +267,8 @@ class _RefundStatusTile extends StatelessWidget {
                 ),
                 Text(
                   'Ref: ${request.referenceNumber}',
-                  style: AppTypography.caption.copyWith(color: AppColors.textSecondary),
+                  style: AppTypography.caption.copyWith(
+                      color: AppColors.textSecondary),
                 ),
               ],
             ),
@@ -277,21 +284,21 @@ class _RefundStatusTile extends StatelessWidget {
 
   Color _statusColour(RefundStatus status) {
     return switch (status) {
-      RefundStatus.pending  => AppColors.warning,
+      RefundStatus.pending => AppColors.warning,
       RefundStatus.approved => AppColors.info,
-      RefundStatus.settled  => AppColors.success,
+      RefundStatus.settled => AppColors.success,
       RefundStatus.rejected => AppColors.error,
-      RefundStatus.failed   => AppColors.textSecondary,
+      RefundStatus.failed => AppColors.textSecondary,
     };
   }
 
   IconData _statusIcon(RefundStatus status) {
     return switch (status) {
-      RefundStatus.pending  => Icons.hourglass_empty,
+      RefundStatus.pending => Icons.hourglass_empty,
       RefundStatus.approved => Icons.check_circle_outline,
-      RefundStatus.settled  => Icons.check_circle,
+      RefundStatus.settled => Icons.check_circle,
       RefundStatus.rejected => Icons.cancel_outlined,
-      RefundStatus.failed   => Icons.error_outline,
+      RefundStatus.failed => Icons.error_outline,
     };
   }
 }

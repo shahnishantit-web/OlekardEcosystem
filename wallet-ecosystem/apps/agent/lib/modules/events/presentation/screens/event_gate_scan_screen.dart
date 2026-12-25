@@ -361,8 +361,8 @@ class _EventGateScanScreenState extends ConsumerState<EventGateScanScreen> {
                   _scannerStep
                       ? 'Scan a ticket QR code or enter its credential.'
                       : 'Choose an assigned event and gate to begin.',
-                  style: AppTypography.bodyMedium
-                      .copyWith(color: AppColors.textSecondary),
+                  style: AppTypography.bodyMedium.copyWith(
+                      color: AppColors.textSecondary),
                 ),
               ],
             ),
@@ -380,12 +380,15 @@ class _EventGateScanScreenState extends ConsumerState<EventGateScanScreen> {
                           width: 42,
                           height: 42,
                           decoration: BoxDecoration(
-                            color: AppColors.primary.withValues(alpha: 0.14),
+                            color: Theme.of(context)
+                                .colorScheme
+                                .primary
+                                .withValues(alpha: 0.14),
                             borderRadius: BorderRadius.circular(
                                 AppSpacing.borderRadiusSm),
                           ),
-                          child: const Icon(Icons.event_available_outlined,
-                              color: AppColors.primaryLight),
+                          child: Icon(Icons.event_available_outlined,
+                              color: Theme.of(context).colorScheme.primary),
                         ),
                         const SizedBox(width: AppSpacing.md),
                         Expanded(
@@ -396,8 +399,10 @@ class _EventGateScanScreenState extends ConsumerState<EventGateScanScreen> {
                                   style: AppTypography.titleLarge),
                               Text(
                                 'Choose your assigned admission point.',
-                                style: AppTypography.bodySmall
-                                    .copyWith(color: AppColors.textSecondary),
+                                style: AppTypography.bodySmall.copyWith(
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .onSurfaceVariant),
                               ),
                             ],
                           ),
@@ -466,8 +471,10 @@ class _EventGateScanScreenState extends ConsumerState<EventGateScanScreen> {
                           ),
                           child: Text(
                             '${selectedEvent.modeLabel}\nScheduled: ${selectedEvent.scheduleLabel}',
-                            style: AppTypography.bodySmall
-                                .copyWith(color: AppColors.textSecondary),
+                            style: AppTypography.bodySmall.copyWith(
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .onSurfaceVariant),
                           ),
                         ),
                       ],
@@ -571,8 +578,10 @@ class _EventGateScanScreenState extends ConsumerState<EventGateScanScreen> {
                           Text(_activeEventLabel,
                               style: AppTypography.titleMedium),
                           Text(_activeGateLabel,
-                              style: AppTypography.bodySmall
-                                  .copyWith(color: AppColors.textSecondary)),
+                              style: AppTypography.bodySmall.copyWith(
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .onSurfaceVariant)),
                         ],
                       ),
                     ),
@@ -622,8 +631,10 @@ class _EventGateScanScreenState extends ConsumerState<EventGateScanScreen> {
                         const SizedBox(height: AppSpacing.xs),
                         Text(
                           'Position the QR code inside the frame.',
-                          style: AppTypography.bodySmall
-                              .copyWith(color: AppColors.textSecondary),
+                          style: AppTypography.bodySmall.copyWith(
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .onSurfaceVariant),
                         ),
                       ],
                     ),
@@ -664,7 +675,8 @@ class _EventGateScanScreenState extends ConsumerState<EventGateScanScreen> {
                     color: AppColors.surface,
                     borderRadius:
                         BorderRadius.circular(AppSpacing.borderRadius),
-                    border: Border.all(color: AppColors.outline),
+                    border: Border.all(
+                        color: AppColors.outline),
                   ),
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(
@@ -702,7 +714,9 @@ class _EventGateScanScreenState extends ConsumerState<EventGateScanScreen> {
                                         'Allow camera access in device settings, or enter the ticket credential manually.',
                                         textAlign: TextAlign.center,
                                         style: AppTypography.bodySmall.copyWith(
-                                          color: AppColors.textSecondary,
+                                          color: Theme.of(context)
+                                              .colorScheme
+                                              .onSurfaceVariant,
                                         ),
                                       ),
                                       const SizedBox(height: AppSpacing.xs),
@@ -726,7 +740,8 @@ class _EventGateScanScreenState extends ConsumerState<EventGateScanScreen> {
                             top: AppSpacing.sm,
                             child: DecoratedBox(
                               decoration: BoxDecoration(
-                                color: AppColors.background
+                                color: Theme.of(context)
+                                    .scaffoldBackgroundColor
                                     .withValues(alpha: 0.82),
                                 borderRadius: BorderRadius.circular(20),
                               ),
@@ -750,7 +765,9 @@ class _EventGateScanScreenState extends ConsumerState<EventGateScanScreen> {
                                     Text(
                                       'LIVE SCANNER',
                                       style: AppTypography.labelSmall.copyWith(
-                                        color: AppColors.textPrimary,
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .onSurface,
                                       ),
                                     ),
                                   ],
@@ -764,7 +781,9 @@ class _EventGateScanScreenState extends ConsumerState<EventGateScanScreen> {
                               height: 164,
                               decoration: BoxDecoration(
                                 border: Border.all(
-                                  color: AppColors.primaryLight,
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .primaryContainer,
                                   width: 3,
                                 ),
                                 borderRadius: BorderRadius.circular(18),
@@ -822,8 +841,9 @@ class _EventGateScanScreenState extends ConsumerState<EventGateScanScreen> {
                       const SizedBox(height: AppSpacing.xs),
                       Text(
                         'Use this when the ticket QR cannot be scanned.',
-                        style: AppTypography.bodySmall
-                            .copyWith(color: AppColors.textSecondary),
+                        style: AppTypography.bodySmall.copyWith(
+                            color:
+                                AppColors.textSecondary),
                       ),
                       const SizedBox(height: AppSpacing.md),
                       TextField(
@@ -867,8 +887,8 @@ class _EventGateScanScreenState extends ConsumerState<EventGateScanScreen> {
                   Expanded(
                     child: Text(
                       _inputError!,
-                      style: AppTypography.bodySmall
-                          .copyWith(color: AppColors.textPrimary),
+                      style: AppTypography.bodySmall.copyWith(
+                          color: AppColors.onSurface),
                     ),
                   ),
                 ],

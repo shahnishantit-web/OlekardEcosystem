@@ -185,7 +185,8 @@ class _DetailContent extends StatelessWidget {
                 children: [
                   CircleAvatar(
                     radius: 28,
-                    backgroundColor: AppColors.primaryLight,
+                    backgroundColor:
+                        AppColors.primaryLight,
                     child: Icon(_purposeIcon(item.purposeType),
                         color: AppColors.primary, size: 27),
                   ),
@@ -204,7 +205,7 @@ class _DetailContent extends StatelessWidget {
                     style: AppTypography.amount.copyWith(
                       color: item.direction == PaymentDirection.credit
                           ? AppColors.success
-                          : AppColors.textPrimary,
+                          : AppColors.onSurface,
                     ),
                   ),
                   const SizedBox(height: 10),

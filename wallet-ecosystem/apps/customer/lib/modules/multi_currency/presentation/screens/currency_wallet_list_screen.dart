@@ -1,3 +1,4 @@
+import '../../../../core/theme/design_tokens.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../domain/entities/currency_wallet.dart';
@@ -90,11 +91,14 @@ class _WalletTile extends StatelessWidget {
             style: const TextStyle(fontWeight: FontWeight.bold),
           ),
         ),
-        title: Text(wallet.currencyCode, style: const TextStyle(fontWeight: FontWeight.w600)),
+        title: Text(wallet.currencyCode,
+            style: const TextStyle(fontWeight: FontWeight.w600)),
         subtitle: Text('Balance: ${wallet.symbol}${wallet.balance}'),
         trailing: wallet.isActive
             ? null
-            : const Chip(label: Text('Inactive'), backgroundColor: AppColors.outline),
+            : const Chip(
+                label: Text('Inactive'),
+                backgroundColor: AppColors.outline),
       ),
     );
   }

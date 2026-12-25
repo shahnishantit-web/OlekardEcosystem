@@ -186,7 +186,7 @@ class _ReferenceCard extends StatelessWidget {
           Text(
             'Reference Number',
             style: AppTypography.bodySmall.copyWith(
-              color: AppColors.onSurfaceVariant,
+              color: AppColors.textSecondary,
             ),
           ),
           const SizedBox(height: AppSpacing.xs),
@@ -222,7 +222,7 @@ class _InfoRow extends StatelessWidget {
             child: Text(
               label,
               style: AppTypography.bodyMedium.copyWith(
-                color: AppColors.onSurfaceVariant,
+                color: AppColors.textSecondary,
               ),
             ),
           ),

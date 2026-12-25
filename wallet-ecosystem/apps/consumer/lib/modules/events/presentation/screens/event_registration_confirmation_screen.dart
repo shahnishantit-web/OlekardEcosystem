@@ -83,10 +83,8 @@ class EventRegistrationConfirmationScreen extends StatelessWidget {
                 const SizedBox(height: 8),
                 Text(description,
                     textAlign: TextAlign.center,
-                    style: Theme.of(context)
-                        .textTheme
-                        .bodyLarge
-                        ?.copyWith(color: AppColors.textSecondary)),
+                    style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                        color: AppColors.textSecondary)),
                 if (_hasSummary) ...[
                   const SizedBox(height: 22),
                   Card(
@@ -94,7 +92,8 @@ class EventRegistrationConfirmationScreen extends StatelessWidget {
                     elevation: 0,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(18),
-                      side: const BorderSide(color: AppColors.outline),
+                      side: const BorderSide(
+                          color: AppColors.outline),
                     ),
                     child: Padding(
                       padding: const EdgeInsets.all(16),

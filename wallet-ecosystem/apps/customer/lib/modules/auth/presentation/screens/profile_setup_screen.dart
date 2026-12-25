@@ -100,10 +100,8 @@ class _ProfileSetupScreenState extends ConsumerState<ProfileSetupScreen> {
           const SizedBox(height: AppSpacing.sm),
           Text(
               'Review your name and create the private PIN you’ll use to sign in.',
-              style: Theme.of(context)
-                  .textTheme
-                  .bodyMedium
-                  ?.copyWith(color: AppColors.textSecondary),
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  color: AppColors.textSecondary),
               textAlign: TextAlign.center),
           const SizedBox(height: AppSpacing.lg),
           TextFormField(

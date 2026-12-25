@@ -11,7 +11,8 @@ class NotificationsScreen extends ConsumerStatefulWidget {
   const NotificationsScreen({super.key});
 
   @override
-  ConsumerState<NotificationsScreen> createState() => _NotificationsScreenState();
+  ConsumerState<NotificationsScreen> createState() =>
+      _NotificationsScreenState();
 }
 
 class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
@@ -31,7 +32,8 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
   }
 
   void _onScroll() {
-    if (_scrollController.position.pixels >= _scrollController.position.maxScrollExtent - 200) {
+    if (_scrollController.position.pixels >=
+        _scrollController.position.maxScrollExtent - 200) {
       final current = ref.read(notificationsProvider(_page));
       current.whenData((r) {
         if (r.hasNextPage) setState(() => _page++);
@@ -117,7 +119,9 @@ class _NotificationTile extends StatelessWidget {
     };
 
     return ListTile(
-      tileColor: notification.isRead ? null : AppColors.primary.withValues(alpha: 0.05),
+      tileColor: notification.isRead
+          ? null
+          : AppColors.primary.withValues(alpha: 0.05),
       leading: CircleAvatar(child: Icon(icon)),
       title: Text(
         notification.title,

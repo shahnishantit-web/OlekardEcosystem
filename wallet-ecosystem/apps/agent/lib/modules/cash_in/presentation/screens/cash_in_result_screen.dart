@@ -20,7 +20,13 @@ class CashInResultScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('Cash In Complete')),
       body: TransactionStepFlow(
-        steps: const ['Find Customer', 'Enter Amount', 'Review Fees', 'Confirm', 'Result'],
+        steps: const [
+          'Find Customer',
+          'Enter Amount',
+          'Review Fees',
+          'Confirm',
+          'Result'
+        ],
         currentStep: 4,
         child: Padding(
           padding: const EdgeInsets.all(AppSpacing.lg),
@@ -126,8 +132,8 @@ class _Row extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Text(label,
-              style: AppTypography.bodyMedium
-                  .copyWith(color: AppColors.onSurfaceVariant)),
+              style: AppTypography.bodyMedium.copyWith(
+                  color: AppColors.textSecondary)),
           Text(value, style: AppTypography.bodyMedium),
         ],
       ),
@@ -157,8 +163,8 @@ class _AmountRow extends StatelessWidget {
             label,
             style: bold
                 ? AppTypography.titleSmall
-                : AppTypography.bodyMedium
-                    .copyWith(color: AppColors.onSurfaceVariant),
+                : AppTypography.bodyMedium.copyWith(
+                    color: AppColors.textSecondary),
           ),
           AmountDisplay(
             minorUnits: minorUnits,

@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -37,10 +36,6 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
       }
     } catch (_) {
       if (mounted) context.go('/login');
-    } finally {
-      if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-        WidgetsBinding.instance.allowFirstFrame();
-      }
     }
   }
 

@@ -173,7 +173,7 @@ final class FuneralAssistanceFlowTest extends IntegrationTestCase
         [$service, $context] = $this->approvedCollection();
         $outsider = $this->actor('CUSTOMER');
         $service->addRepresentative($context['household_id'], $outsider->id, 'restricted-test-only', $context['manager_id']);
-        $first = $service->activateCollection($context['collection_id'], $context['reviewer_id']);
+        $first = $service->activateCollection($context['collection_id'], $context['manager_id']);
 
         $this->assertSame(1, $first['eligible_count']);
         $this->assertSame(0, $first['exempt_count']);
@@ -185,7 +185,7 @@ final class FuneralAssistanceFlowTest extends IntegrationTestCase
         $audit = DB::connection('community_services')->table('community_services.funeral_audit_events')
             ->where('resource_id', $context['collection_id'])->where('action', 'collection.activated')->first();
         $this->assertNotNull($audit);
-        $this->assertSame($context['reviewer_id'], $audit->actor_id);
+        $this->assertSame($context['manager_id'], $audit->actor_id);
         $platformAudit = DB::connection('platform')->table('platform.audit_events')
             ->where('correlation_id', $audit->id)->first();
         $this->assertNotNull($platformAudit);
@@ -239,13 +239,13 @@ final class FuneralAssistanceFlowTest extends IntegrationTestCase
         $this->assertNull($collection->reviewed_by);
 
         $this->expectException(ValidationException::class);
-        $service->activateCollection($context['collection_id'], $context['reviewer_id']);
+        $service->activateCollection($context['collection_id'], $context['manager_id']);
     }
 
     public function test_duplicate_confirmation_fulfils_once_and_extra_capture_becomes_open_liability(): void
     {
         [$service, $context] = $this->approvedCollection();
-        $service->activateCollection($context['collection_id'], $context['reviewer_id']);
+        $service->activateCollection($context['collection_id'], $context['manager_id']);
         $obligation = $this->obligation($context['collection_id']);
 
         $first = $this->confirmedPayment($obligation->id, $context['organisation_id'], $context['customer_id']);
@@ -264,7 +264,7 @@ final class FuneralAssistanceFlowTest extends IntegrationTestCase
     public function test_after_close_capture_stays_under_review_and_archive_needs_independent_carry_forward(): void
     {
         [$service, $context] = $this->approvedCollection();
-        $service->activateCollection($context['collection_id'], $context['reviewer_id']);
+        $service->activateCollection($context['collection_id'], $context['manager_id']);
         $obligation = $this->obligation($context['collection_id']);
         $service->closeCollection($context['collection_id'], $context['manager_id']);
         $event = $this->confirmedPayment($obligation->id, $context['organisation_id'], $context['customer_id']);
@@ -301,7 +301,7 @@ final class FuneralAssistanceFlowTest extends IntegrationTestCase
         [$service, $context] = $this->approvedCollection();
         config(['payment.mock_bank.local_funeral_ledger_enabled' => true]);
         $walletId = (string) Uuid::uuid7();
-        $service->activateCollection($context['collection_id'], $context['reviewer_id']);
+        $service->activateCollection($context['collection_id'], $context['manager_id']);
         $obligation = $this->obligation($context['collection_id']);
         DB::connection('community_services')->table('community_services.funeral_payment_receipts')->insert([
             'id' => (string) Uuid::uuid7(), 'obligation_id' => $obligation->id, 'payment_intent_id' => (string) Uuid::uuid7(),
@@ -363,7 +363,7 @@ final class FuneralAssistanceFlowTest extends IntegrationTestCase
             'currency_code' => 'BWP', 'status' => 'verified', 'verified_at' => now(),
             'verification_reference' => 'POC-VERIFIED', 'created_by' => $context['manager_id'],
         ]);
-        $service->activateCollection($context['collection_id'], $context['reviewer_id']);
+        $service->activateCollection($context['collection_id'], $context['manager_id']);
         $obligation = $this->obligation($context['collection_id']);
         DB::connection('community_services')->table('community_services.funeral_payment_receipts')->insert([
             'id' => (string) Uuid::uuid7(), 'obligation_id' => $obligation->id, 'payment_intent_id' => (string) Uuid::uuid7(),
@@ -403,7 +403,7 @@ final class FuneralAssistanceFlowTest extends IntegrationTestCase
     public function test_offline_contribution_is_audited_reviewed_and_reported_separately_from_ledger_funds(): void
     {
         [$service, $context] = $this->approvedCollection();
-        $service->activateCollection($context['collection_id'], $context['reviewer_id']);
+        $service->activateCollection($context['collection_id'], $context['manager_id']);
         $record = $service->recordOfflineContribution(
             $context['collection_id'], $context['household_id'], 2000, 'CASH-RECEIPT-001', 'signed-receipt-001', null, $context['manager_id'],
         );
@@ -427,7 +427,7 @@ final class FuneralAssistanceFlowTest extends IntegrationTestCase
     public function test_transaction_history_classifies_failed_cancelled_full_partial_and_reversed_payments(): void
     {
         [$service, $context] = $this->approvedCollection();
-        $service->activateCollection($context['collection_id'], $context['reviewer_id']);
+        $service->activateCollection($context['collection_id'], $context['manager_id']);
         $obligation = $this->obligation($context['collection_id']);
         $expected = [];
 
@@ -483,7 +483,7 @@ final class FuneralAssistanceFlowTest extends IntegrationTestCase
     public function test_unaccounted_or_mismatched_payment_event_cannot_fulfil(): void
     {
         [$service, $context] = $this->approvedCollection();
-        $service->activateCollection($context['collection_id'], $context['reviewer_id']);
+        $service->activateCollection($context['collection_id'], $context['manager_id']);
         $obligation = $this->obligation($context['collection_id']);
         $event = $this->confirmedPayment($obligation->id, $context['organisation_id'], $context['customer_id']);
         $event['organisation_id'] = (string) Uuid::uuid7();

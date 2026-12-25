@@ -159,7 +159,7 @@ class _AgentOnboardingStartScreenState
                               ? 'Your PIN protects your Agent account. Keep it private.'
                               : 'Your account setup is complete. Sign in with your phone number and new PIN to check your application status.',
                       style: AppTypography.bodyMedium.copyWith(
-                        color: AppColors.onSurfaceVariant,
+                        color: AppColors.textSecondary,
                       ),
                     ),
                     const SizedBox(height: AppSpacing.xl),
