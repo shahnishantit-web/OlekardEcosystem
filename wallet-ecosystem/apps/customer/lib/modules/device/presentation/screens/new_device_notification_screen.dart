@@ -57,7 +57,8 @@ class _NewDeviceNotificationScreenState
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Icon(Icons.devices_other, size: 48, color: AppColors.warning),
+                  const Icon(Icons.devices_other,
+                      size: 48, color: AppColors.warning),
                   const SizedBox(height: 16),
                   Text(
                     'New device detected',
@@ -89,7 +90,8 @@ class _NewDeviceNotificationScreenState
                               Expanded(
                                 child: Text(
                                   device.deviceName,
-                                  style: const TextStyle(fontWeight: FontWeight.w600),
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.w600),
                                 ),
                               ),
                               DeviceStatusBadge(status: device.status),
@@ -98,11 +100,17 @@ class _NewDeviceNotificationScreenState
                           const SizedBox(height: 8),
                           Text(
                             'Platform: ${device.platform}',
-                            style: Theme.of(context).textTheme.bodySmall?.copyWith(fontSize: 13),
+                            style: Theme.of(context)
+                                .textTheme
+                                .bodySmall
+                                ?.copyWith(fontSize: 13),
                           ),
                           Text(
                             'Registered: ${device.createdAt.day}/${device.createdAt.month}/${device.createdAt.year}',
-                            style: Theme.of(context).textTheme.bodySmall?.copyWith(fontSize: 13),
+                            style: Theme.of(context)
+                                .textTheme
+                                .bodySmall
+                                ?.copyWith(fontSize: 13),
                           ),
                         ],
                       ),
@@ -123,9 +131,10 @@ class _NewDeviceNotificationScreenState
                     child: OutlinedButton.icon(
                       onPressed: () => _acknowledge(approved: false),
                       icon: const Icon(Icons.block, color: AppColors.error),
-                      label: const Text(
+                      label: Text(
                         "No, block this device",
-                        style: TextStyle(color: Theme.of(context).colorScheme.error),
+                        style: TextStyle(
+                            color: Theme.of(context).colorScheme.error),
                       ),
                     ),
                   ),

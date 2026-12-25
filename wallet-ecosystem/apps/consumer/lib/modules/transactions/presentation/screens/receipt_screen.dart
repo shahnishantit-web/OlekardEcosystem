@@ -179,7 +179,8 @@ class _ReceiptContent extends StatelessWidget {
                 children: [
                   const CircleAvatar(
                     radius: 28,
-                    backgroundColor: AppColors.primaryLight,
+                    backgroundColor:
+                        AppColors.primaryLight,
                     child: Icon(Icons.receipt_long_outlined,
                         color: AppColors.primary, size: 28),
                   ),

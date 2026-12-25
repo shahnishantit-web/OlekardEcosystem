@@ -56,7 +56,9 @@ class TransactionListTile extends StatelessWidget {
               amountMinorUnits: tx.amountMinorUnits,
               currencyCode: tx.currencyCode,
               style: AppTypography.label.copyWith(
-                color: isCredit ? AppColors.success : AppColors.textPrimary,
+                color: isCredit
+                    ? AppColors.success
+                    : AppColors.onSurface,
               ),
             ),
           ),
@@ -94,8 +96,14 @@ class _StatusChip extends StatelessWidget {
       PaymentStatus.processing => ('Processing', AppColors.info),
       PaymentStatus.completed => ('Completed', AppColors.success),
       PaymentStatus.failed => ('Failed', AppColors.error),
-      PaymentStatus.reversed => ('Reversed', AppColors.textSecondary),
-      PaymentStatus.cancelled => ('Cancelled', AppColors.textSecondary),
+      PaymentStatus.reversed => (
+          'Reversed',
+          AppColors.textSecondary
+        ),
+      PaymentStatus.cancelled => (
+          'Cancelled',
+          AppColors.textSecondary
+        ),
     };
 
     return Container(

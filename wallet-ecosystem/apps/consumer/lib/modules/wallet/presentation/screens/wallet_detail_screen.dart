@@ -96,8 +96,10 @@ class _WalletDetailScreenState extends ConsumerState<WalletDetailScreen>
             children: [
               WalletBalanceCard(wallet: wallet),
               const SizedBox(height: 12),
-              Row(
-                children: [
+              _WalletQuickActions(
+                compact: MediaQuery.sizeOf(context).width < 420 ||
+                    MediaQuery.textScalerOf(context).scale(14) > 16,
+                actions: [
                   _WalletShortcut(
                     icon: Icons.add_rounded,
                     label: 'Add Money',
@@ -172,8 +174,11 @@ class _WalletDetailScreenState extends ConsumerState<WalletDetailScreen>
                                   contentPadding: const EdgeInsets.symmetric(
                                       horizontal: 14, vertical: 2),
                                   leading: CircleAvatar(
-                                    backgroundColor: AppColors.primaryLight,
-                                    foregroundColor: AppColors.primary,
+                                    backgroundColor: Theme.of(context)
+                                        .colorScheme
+                                        .primaryContainer,
+                                    foregroundColor:
+                                        AppColors.primary,
                                     child: Text(
                                       currencyWallet.symbol.isNotEmpty
                                           ? currencyWallet.symbol
@@ -285,7 +290,8 @@ class _WalletShortcut extends StatelessWidget {
                       color: AppColors.primaryLight,
                       shape: BoxShape.circle,
                     ),
-                    child: Icon(icon, color: AppColors.primary, size: 21),
+                    child: Icon(icon,
+                        color: AppColors.primary, size: 21),
                   ),
                   const SizedBox(height: 5),
                   Text(
@@ -301,6 +307,26 @@ class _WalletShortcut extends StatelessWidget {
           ),
         ),
       );
+}
+
+class _WalletQuickActions extends StatelessWidget {
+  const _WalletQuickActions({required this.compact, required this.actions});
+
+  final bool compact;
+  final List<Widget> actions;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!compact) return Row(children: actions);
+
+    return Column(
+      children: [
+        Row(children: actions.take(2).toList()),
+        const SizedBox(height: 8),
+        Row(children: actions.skip(2).toList()),
+      ],
+    );
+  }
 }
 
 class _WalletNumberCard extends StatelessWidget {
@@ -320,7 +346,8 @@ class _WalletNumberCard extends StatelessWidget {
         decoration: BoxDecoration(
           color: AppColors.surface,
           borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: AppColors.outline),
+          border:
+              Border.all(color: AppColors.outline),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,

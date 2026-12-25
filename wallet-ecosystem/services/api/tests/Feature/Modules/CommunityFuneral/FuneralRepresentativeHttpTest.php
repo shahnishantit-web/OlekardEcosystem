@@ -141,7 +141,7 @@ final class FuneralRepresentativeHttpTest extends IntegrationTestCase
         $this->withActorToken($reviewer, ['Idempotency-Key' => (string) Uuid::uuid7()]);
         $this->postJson("$url/collections/$collectionId/review")->assertOk();
 
-        $this->withActorToken($reviewer, ['Idempotency-Key' => (string) Uuid::uuid7()]);
+        $this->withActorToken($manager, ['Idempotency-Key' => (string) Uuid::uuid7()]);
         $this->postJson("$url/collections/$collectionId/activate")->assertOk();
 
         // Verified representative fetches their obligations

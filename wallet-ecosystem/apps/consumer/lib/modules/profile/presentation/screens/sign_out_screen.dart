@@ -53,10 +53,9 @@ class _SignOutScreenState extends ConsumerState<SignOutScreen> {
                     Text(
                       'You will need your phone number and PIN to sign in again.',
                       textAlign: TextAlign.center,
-                      style: Theme.of(context)
-                          .textTheme
-                          .bodyLarge
-                          ?.copyWith(color: AppColors.textSecondary),
+                      style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                          color:
+                              AppColors.textSecondary),
                     ),
                     const SizedBox(height: 32),
                     FilledButton(

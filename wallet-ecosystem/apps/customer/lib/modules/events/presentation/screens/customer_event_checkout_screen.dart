@@ -1,3 +1,4 @@
+import '../../../../core/theme/design_tokens.dart';
 import 'dart:async';
 
 import 'package:dio/dio.dart';
@@ -524,7 +525,7 @@ class _EventCheckoutScreenState extends State<EventCheckoutScreen>
     return PopScope(
       canPop: !_busy,
       child: Material(
-        color: Theme.of(context).colorScheme.surface,
+        color: AppColors.surface,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
         clipBehavior: Clip.antiAlias,
         child: SafeArea(

@@ -118,7 +118,7 @@ final class DevCustomerFuneralCommunitiesSeeder extends Seeder
                 $collection->status = 'approved';
             }
             if ($collection->status === 'approved') {
-                $service->activateCollection((string) $collection->id, (string) $reviewerId);
+                $service->activateCollection((string) $collection->id, (string) $creatorId);
             } elseif ($collection->status !== 'active') {
                 throw new \RuntimeException("The existing local demo collection for {$fixture['community']} is {$collection->status}; it was left unchanged.");
             }

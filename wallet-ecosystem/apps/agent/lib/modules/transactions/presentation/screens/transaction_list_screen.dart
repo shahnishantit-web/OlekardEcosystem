@@ -23,8 +23,7 @@ class TransactionListScreen extends ConsumerStatefulWidget {
       _TransactionListScreenState();
 }
 
-class _TransactionListScreenState
-    extends ConsumerState<TransactionListScreen> {
+class _TransactionListScreenState extends ConsumerState<TransactionListScreen> {
   final _scrollController = ScrollController();
 
   @override
@@ -57,8 +56,9 @@ class _TransactionListScreenState
           const OfflineBanner(),
           HistoryFilterBar(
             currentFilter: const PaymentHistoryFilter(),
-            onFilterChanged: (f) =>
-                ref.read(paymentHistoryProvider('agent').notifier).applyFilter(f),
+            onFilterChanged: (f) => ref
+                .read(paymentHistoryProvider('agent').notifier)
+                .applyFilter(f),
           ),
           Expanded(
             child: historyAsync.when(
@@ -69,8 +69,7 @@ class _TransactionListScreenState
               ),
               error: (e, _) => ErrorView(
                 message: 'Failed to load transactions.',
-                onRetry: () =>
-                    ref.invalidate(paymentHistoryProvider('agent')),
+                onRetry: () => ref.invalidate(paymentHistoryProvider('agent')),
               ),
               data: (state) => _buildState(context, state),
             ),
@@ -104,7 +103,8 @@ class _TransactionListScreenState
         child: _ItemList(
           items: state.items,
           scrollController: _scrollController,
-          staleBanner: state.isStale ? _StaleBanner(staleAt: state.cachedAt) : null,
+          staleBanner:
+              state.isStale ? _StaleBanner(staleAt: state.cachedAt) : null,
         ),
       );
     }
@@ -156,8 +156,8 @@ class _StaleBanner extends StatelessWidget {
         color: Colors.orange.shade100,
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
         child: Text(label,
-            style: AppTypography.bodySmall
-                .copyWith(color: AppColors.onSurfaceVariant)),
+            style: AppTypography.bodySmall.copyWith(
+                color: AppColors.textSecondary)),
       ),
     );
   }
@@ -187,7 +187,7 @@ class _TransactionTile extends StatelessWidget {
         subtitle: Text(
           '${tx.purposeType.name} · ${DateFormat('d MMM, HH:mm').format(tx.createdAt)}',
           style: AppTypography.bodySmall
-              .copyWith(color: AppColors.onSurfaceVariant),
+              .copyWith(color: AppColors.textSecondary),
         ),
         trailing: AmountDisplay(
           minorUnits: tx.amountMinorUnits,

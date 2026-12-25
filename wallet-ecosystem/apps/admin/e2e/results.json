@@ -1,0 +1,3799 @@
+{
+  "config": {
+    "argv": [
+      "C:\\Program Files\\nodejs\\node.exe",
+      "C:\\Projects\\OleKardEcosystem\\wallet-ecosystem\\apps\\admin\\node_modules\\@playwright\\test\\cli.js",
+      "test",
+      "--list"
+    ],
+    "configFile": "C:\\Projects\\OleKardEcosystem\\wallet-ecosystem\\apps\\admin\\playwright.config.ts",
+    "rootDir": "C:/Projects/OleKardEcosystem/wallet-ecosystem/apps/admin/e2e",
+    "failOnFlakyTests": false,
+    "forbidOnly": false,
+    "fullyParallel": false,
+    "globalSetup": "C:\\Projects\\OleKardEcosystem\\wallet-ecosystem\\apps\\admin\\playwright\\global-setup.ts",
+    "globalTeardown": null,
+    "globalTimeout": 0,
+    "grep": {},
+    "grepInvert": null,
+    "maxFailures": 0,
+    "metadata": {},
+    "preserveOutput": "always",
+    "projects": [
+      {
+        "outputDir": "C:/Projects/OleKardEcosystem/wallet-ecosystem/apps/admin/test-results",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {},
+        "id": "chromium",
+        "name": "chromium",
+        "testDir": "C:/Projects/OleKardEcosystem/wallet-ecosystem/apps/admin/e2e",
+        "testIgnore": [],
+        "testMatch": [
+          "**/*.@(spec|test).?(c|m)[jt]s?(x)"
+        ],
+        "timeout": 30000
+      }
+    ],
+    "filteredProjects": [
+      {
+        "grep": {},
+        "grepInvert": null,
+        "outputDir": "C:\\Projects\\OleKardEcosystem\\wallet-ecosystem\\apps\\admin\\test-results",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {},
+        "name": "chromium",
+        "testDir": "C:\\Projects\\OleKardEcosystem\\wallet-ecosystem\\apps\\admin\\e2e",
+        "snapshotDir": "C:\\Projects\\OleKardEcosystem\\wallet-ecosystem\\apps\\admin\\e2e",
+        "testIgnore": [],
+        "testMatch": "**/*.@(spec|test).?(c|m)[jt]s?(x)",
+        "timeout": 30000,
+        "use": {
+          "baseURL": "http://localhost:3000",
+          "headless": true,
+          "screenshot": "only-on-failure",
+          "video": "off",
+          "storageState": "C:\\Projects\\OleKardEcosystem\\wallet-ecosystem\\apps\\admin\\playwright\\.auth\\admin.json",
+          "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/161.0.8219.4 Safari/537.36",
+          "viewport": {
+            "width": 1280,
+            "height": 720
+          },
+          "deviceScaleFactor": 1,
+          "isMobile": false,
+          "hasTouch": false,
+          "defaultBrowserType": "chromium",
+          "screen": {
+            "width": 1920,
+            "height": 1080
+          }
+        },
+        "dependencies": [],
+        "ignoreSnapshots": false,
+        "webServer": [],
+        "__projectId": "chromium"
+      }
+    ],
+    "quiet": false,
+    "reporter": [
+      [
+        "list",
+        null
+      ],
+      [
+        "json",
+        {
+          "outputFile": "e2e/results.json"
+        }
+      ]
+    ],
+    "reportSlowTests": {
+      "max": 5,
+      "threshold": 300000
+    },
+    "shard": null,
+    "tags": [],
+    "updateSnapshots": "default",
+    "updateSourceMethod": "patch",
+    "version": "1.66.1",
+    "workers": 4,
+    "webServer": null
+  },
+  "suites": [
+    {
+      "title": "admin-fixture-p1018-security.spec.ts",
+      "file": "admin-fixture-p1018-security.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "risk queue and complete investigation workflow",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "fbeb13f2d53479fd9e41-fd61a2ee070415054004",
+          "file": "admin-fixture-p1018-security.spec.ts",
+          "line": 90,
+          "column": 1
+        },
+        {
+          "title": "freeze dialog keyboard flow and separate checker approval",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "fbeb13f2d53479fd9e41-648beb3ee3a076b37910",
+          "file": "admin-fixture-p1018-security.spec.ts",
+          "line": 118,
+          "column": 1
+        },
+        {
+          "title": "findings lifecycle overview and denied route",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "fbeb13f2d53479fd9e41-b654ab311303d74d75e7",
+          "file": "admin-fixture-p1018-security.spec.ts",
+          "line": 141,
+          "column": 1
+        }
+      ]
+    },
+    {
+      "title": "admin-fixture-p1019-notifications.spec.ts",
+      "file": "admin-fixture-p1019-notifications.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "templates edit preview keyboard and self-test",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "3cbd9f5103d3c4348647-54c05d35d59e74445928",
+          "file": "admin-fixture-p1019-notifications.spec.ts",
+          "line": 48,
+          "column": 1
+        },
+        {
+          "title": "delivery filters retry and narrow layout",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "3cbd9f5103d3c4348647-e9d1886ec020138daff4",
+          "file": "admin-fixture-p1019-notifications.spec.ts",
+          "line": 69,
+          "column": 1
+        },
+        {
+          "title": "optional rules toggle mandatory locked and route denied",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "3cbd9f5103d3c4348647-5eedf48586135797953a",
+          "file": "admin-fixture-p1019-notifications.spec.ts",
+          "line": 92,
+          "column": 1
+        }
+      ]
+    },
+    {
+      "title": "admin-fixture-p1020-integrations.spec.ts",
+      "file": "admin-fixture-p1020-integrations.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "partner client create secret once rotate and revoke",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "0d9c40377e40bac0c214-4e885597f1105392a29c",
+          "file": "admin-fixture-p1020-integrations.spec.ts",
+          "line": 46,
+          "column": 1
+        },
+        {
+          "title": "callback filters retry and responsive log",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "0d9c40377e40bac0c214-d70390d30d2c1ab906e6",
+          "file": "admin-fixture-p1020-integrations.spec.ts",
+          "line": 69,
+          "column": 1
+        },
+        {
+          "title": "provider health chart errors keyboard data and permission gate",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "0d9c40377e40bac0c214-18250c97ed6fc3be0140",
+          "file": "admin-fixture-p1020-integrations.spec.ts",
+          "line": 85,
+          "column": 1
+        }
+      ]
+    },
+    {
+      "title": "admin-fixture-p1021-support.spec.ts",
+      "file": "admin-fixture-p1021-support.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "queue filters detail notes escalation and narrow layout",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "4dd43ab26141781b3ac0-85f7be46dece42d5aed0",
+          "file": "admin-fixture-p1021-support.spec.ts",
+          "line": 53,
+          "column": 1
+        },
+        {
+          "title": "refund requires MFA confirmation and stable financial request",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "4dd43ab26141781b3ac0-c1292bfab3b4919c929f",
+          "file": "admin-fixture-p1021-support.spec.ts",
+          "line": 54,
+          "column": 1
+        },
+        {
+          "title": "permission gate prevents case fetch",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "4dd43ab26141781b3ac0-bca7665b474c29814a86",
+          "file": "admin-fixture-p1021-support.spec.ts",
+          "line": 55,
+          "column": 1
+        }
+      ]
+    },
+    {
+      "title": "admin-fixture-p1022-fx.spec.ts",
+      "file": "admin-fixture-p1022-fx.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "currency maker and checker controls desktop and mobile",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "ecc2ba9ad79a4dd8567b-e142a7992827c9e307d7",
+          "file": "admin-fixture-p1022-fx.spec.ts",
+          "line": 52,
+          "column": 1
+        },
+        {
+          "title": "rate history chart and provider failure are explicit",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "ecc2ba9ad79a4dd8567b-9a40067dbbe118b65f0a",
+          "file": "admin-fixture-p1022-fx.spec.ts",
+          "line": 53,
+          "column": 1
+        },
+        {
+          "title": "unauthorized route is gated",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "ecc2ba9ad79a4dd8567b-db9730b311956b5ec90a",
+          "file": "admin-fixture-p1022-fx.spec.ts",
+          "line": 56,
+          "column": 1
+        }
+      ]
+    },
+    {
+      "title": "admin-fixture-p1023-security.spec.ts",
+      "file": "admin-fixture-p1023-security.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "policy provenance and responsive layout",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "7b000081fe26eb1e19f8-ca5c0b6f4da3050e78d4",
+          "file": "admin-fixture-p1023-security.spec.ts",
+          "line": 38,
+          "column": 1
+        },
+        {
+          "title": "finding investigation and audited remediation",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "7b000081fe26eb1e19f8-871cb692f4a414e89741",
+          "file": "admin-fixture-p1023-security.spec.ts",
+          "line": 39,
+          "column": 1
+        },
+        {
+          "title": "security events filters and authenticated SIEM download",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "7b000081fe26eb1e19f8-5a38c0916b3472ec7228",
+          "file": "admin-fixture-p1023-security.spec.ts",
+          "line": 40,
+          "column": 1
+        },
+        {
+          "title": "security events route requires permission",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "7b000081fe26eb1e19f8-5883325b876c37eca71e",
+          "file": "admin-fixture-p1023-security.spec.ts",
+          "line": 41,
+          "column": 1
+        }
+      ]
+    },
+    {
+      "title": "admin-live-audit.spec.ts",
+      "file": "admin-live-audit.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "real browser login",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-db0943b321d108f79a13",
+          "file": "admin-live-audit.spec.ts",
+          "line": 23,
+          "column": 1
+        },
+        {
+          "title": "live route /admin-portal/agents",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-626238f59bc5f86ab8d1",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /admin-portal/dashboard",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-c2bd4f8d4bd98fda37fb",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /admin-portal/float",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-e3e0487a6c9351a9e964",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /admin-portal/roles",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-d334f7dd21a073306171",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /admin-portal/transactions",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-4f6e920098557587826b",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /admin-portal/users",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-c3d78f1086b457f3c639",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /admin-portal/wallets",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-ce41dd1a807ad65c8c95",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /agents",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-823920647dcf44a2feb5",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /audit",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-37cbd70ccc5f1fa8d75e",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /compliance",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-570d39a71d85dc885569",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /compliance/retention",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-e0ff38aae5073e2652cf",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /configuration/approvals",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-a57ed467947ee642249e",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /configuration",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-98fc76f944b0661770ad",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /dashboard",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-bad3dd0d4b2ed0eb9678",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /devices",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-47f0ef6052c824fa0018",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /fees/rules/create",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-af96a29e37a061663f5d",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /fees/rules",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-dd9753c05e29fd704d2a",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /financial-dashboard",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-f665c8b67a9bdd1cc4b6",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /integrations/clients",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-e8688b24a471041756f1",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /integrations",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-98cbcaccf39274a9595a",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /integrations/providers",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-1bf16ae64ed576474c50",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /integrations/webhooks",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-6b4bfa3d84158ee3ef95",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /kyc",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-2bb10305045faf0cb682",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /multi-currency/currencies",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-5bd39ebba0cf5e407eeb",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /multi-currency/fx-rates",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-421eb0bbd99ccc0a26aa",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /notifications/log",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-3c5acb34e67ad70f5860",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /notifications",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-ece3beb10224cc2faf40",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /notifications/rules",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-6d742fdaf19837987331",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /notifications/templates",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-5e07c0d64a6595ff2a29",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /operations/dead-letter",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-dc5075ca4719093c75da",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /ops/alert-rules",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-06c6dbb8895032e89717",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /ops/alerts",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-eddfeb8b3de09a0a5562",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /ops/backup-jobs",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-e91fc333f04a269beda9",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /ops/db-monitoring",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-cca08ebc94d9b1a580f6",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /ops/deployments",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-b0bc6ea197499b41576d",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /ops/logs",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-882a993ef3d8a02fedf4",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /ops/metrics",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-25292a4a8a131c367fbd",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /ops",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-6219a9a62fd0e059e7c5",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /ops/providers",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-30a53e46e7496020b27e",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /ops/queue-monitoring",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-3ca3577abbef1dca5442",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /platform/security-config",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-83ec81e3a3586b8258b2",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /profile/notifications",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-1a8fb909bd325d27029a",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /profile",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-075bca7fbb78c440b4a3",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /profile/security",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-b022537478e6d85d34e3",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /profile/sessions",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-e296fb43cbcf7a11f941",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /qa",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-9757d11f93b2c12c516f",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /reconciliation/batches",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-cf8154719c3ddc034dc1",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /reconciliation/settlements",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-be1ccf278450993215bf",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /reports",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-c94fa17ad546002e301f",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /reports/reconciliation",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-13573d3358a7e83e197e",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /reports/schedules",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-448f32d3dc2dd31eb250",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /reports/settlement",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-b8cb5d2c949c7bd5b9ac",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /risk-dashboard",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-22254e5498f973867b54",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /security/dashboard",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-dfc316ef77296fcf8ce3",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /security/events",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-bcc7f2ae68e5c1e4c0dd",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /security/findings",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-f76edbd6dfd52b481107",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /security/overview",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-40fd1bc1e208e2d52d7f",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /sessions",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-7cce3283f94341b2111b",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /support/cases",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-6a5414a40d94d045913b",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /401",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-e4e09df39843f81dd670",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /403",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-63995d1094ee58fdbadc",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /429",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-b36f2c708d25c2ffa3aa",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /503",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-a2620cfdc618718ab9f5",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /504",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-94830c9d4890a655e332",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /account-disabled",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-a1320a2c472f5ccb5da4",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /account-locked",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-b1e2a87c139513384e46",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /forgot-password",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-82dc1691bf32c82f6cc8",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /maintenance",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-94a778a875cdfdc1eff1",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /mfa-enrollment",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-93a66296da4360ef53ed",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /offline",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-75e5113140e127a5eea5",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-2fbc146c3c1eb0101051",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /reset-password",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-a8c00b0c08ed4a1d89a9",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /unsupported-browser",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-c14c205e4a89181f82b4",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        },
+        {
+          "title": "live route /verify-email",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "aed016b09d79f1a6f8c8-37d26f91754c28bd5648",
+          "file": "admin-live-audit.spec.ts",
+          "line": 34,
+          "column": 2
+        }
+      ]
+    },
+    {
+      "title": "admin-live-read-models.spec.ts",
+      "file": "admin-live-read-models.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "authenticated user list reaches API and detail renders its read model",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "26c43f13bc5854c1ad9b-da42d8b43a19d43eee4f",
+          "file": "admin-live-read-models.spec.ts",
+          "line": 24,
+          "column": 1
+        },
+        {
+          "title": "authenticated agent list reaches API, detail renders, and reversible status action succeeds",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "26c43f13bc5854c1ad9b-4ece868bb2d9e155c5f6",
+          "file": "admin-live-read-models.spec.ts",
+          "line": 112,
+          "column": 1
+        }
+      ]
+    },
+    {
+      "title": "admin-live-workflows.spec.ts",
+      "file": "admin-live-workflows.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "live detail /admin-portal/agents/[id]",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "e20e968b23da72de8ca9-768a898e87d30a179704",
+          "file": "admin-live-workflows.spec.ts",
+          "line": 54,
+          "column": 42
+        },
+        {
+          "title": "live detail /admin-portal/roles/[id]",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "e20e968b23da72de8ca9-f5d44de7aca8eccfa255",
+          "file": "admin-live-workflows.spec.ts",
+          "line": 54,
+          "column": 42
+        },
+        {
+          "title": "live detail /admin-portal/transactions/[id]",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "e20e968b23da72de8ca9-8c21eee561cacf96fd3f",
+          "file": "admin-live-workflows.spec.ts",
+          "line": 54,
+          "column": 42
+        },
+        {
+          "title": "live detail /admin-portal/users/[id]",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "e20e968b23da72de8ca9-e751f524347ada4993ea",
+          "file": "admin-live-workflows.spec.ts",
+          "line": 54,
+          "column": 42
+        },
+        {
+          "title": "live detail /admin-portal/wallets/[id]",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "e20e968b23da72de8ca9-acb16b861006283860d7",
+          "file": "admin-live-workflows.spec.ts",
+          "line": 54,
+          "column": 42
+        },
+        {
+          "title": "live detail /agents/[id]",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "e20e968b23da72de8ca9-306b9d5613fdfd9a5374",
+          "file": "admin-live-workflows.spec.ts",
+          "line": 54,
+          "column": 42
+        },
+        {
+          "title": "live detail /configuration/approvals/[id]",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "e20e968b23da72de8ca9-00d01b4ec4dbcf9499d2",
+          "file": "admin-live-workflows.spec.ts",
+          "line": 54,
+          "column": 42
+        },
+        {
+          "title": "live detail /configuration/[domain]/[key]",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "e20e968b23da72de8ca9-e45ba1220aa2f0488282",
+          "file": "admin-live-workflows.spec.ts",
+          "line": 54,
+          "column": 42
+        },
+        {
+          "title": "live detail /fees/rules/[id]",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "e20e968b23da72de8ca9-dcc623b9027bd95d46f1",
+          "file": "admin-live-workflows.spec.ts",
+          "line": 54,
+          "column": 42
+        },
+        {
+          "title": "live detail /integrations/providers/[id]/health",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "e20e968b23da72de8ca9-64f4d1bfadb00f49c3b7",
+          "file": "admin-live-workflows.spec.ts",
+          "line": 54,
+          "column": 42
+        },
+        {
+          "title": "live detail /integrations/[id]",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "e20e968b23da72de8ca9-8fc07e4ef94bb556dc61",
+          "file": "admin-live-workflows.spec.ts",
+          "line": 54,
+          "column": 42
+        },
+        {
+          "title": "live detail /kyc/[id]",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "e20e968b23da72de8ca9-3372d3153edae0362382",
+          "file": "admin-live-workflows.spec.ts",
+          "line": 54,
+          "column": 42
+        },
+        {
+          "title": "live detail /qa/runs/[id]",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "e20e968b23da72de8ca9-528053317208bd95e4cb",
+          "file": "admin-live-workflows.spec.ts",
+          "line": 54,
+          "column": 42
+        },
+        {
+          "title": "live detail /reconciliation/batches/[id]",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "e20e968b23da72de8ca9-e62016951cd7ba7f434d",
+          "file": "admin-live-workflows.spec.ts",
+          "line": 54,
+          "column": 42
+        },
+        {
+          "title": "live detail /reconciliation/settlements/[id]",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "e20e968b23da72de8ca9-5f40fc422dc0ffc31001",
+          "file": "admin-live-workflows.spec.ts",
+          "line": 54,
+          "column": 42
+        },
+        {
+          "title": "live detail /reports/[id]",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "e20e968b23da72de8ca9-6c6681a9c9ed80311d17",
+          "file": "admin-live-workflows.spec.ts",
+          "line": 54,
+          "column": 42
+        },
+        {
+          "title": "live detail /security/alerts/[id]",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "e20e968b23da72de8ca9-d94773addc900166e992",
+          "file": "admin-live-workflows.spec.ts",
+          "line": 54,
+          "column": 42
+        },
+        {
+          "title": "live detail /security/findings/[id]",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "e20e968b23da72de8ca9-5909b2bda2b230be77aa",
+          "file": "admin-live-workflows.spec.ts",
+          "line": 54,
+          "column": 42
+        },
+        {
+          "title": "live detail /support/cases/[id]",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "e20e968b23da72de8ca9-2bcd015cea41cba11365",
+          "file": "admin-live-workflows.spec.ts",
+          "line": 54,
+          "column": 42
+        },
+        {
+          "title": "live role creation persists after reload and detail navigation",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "e20e968b23da72de8ca9-5dfb30e412e33553d12a",
+          "file": "admin-live-workflows.spec.ts",
+          "line": 126,
+          "column": 1
+        },
+        {
+          "title": "live FX unavailable provider stays actionable without replay",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "e20e968b23da72de8ca9-81b9aca138a942a94dc4",
+          "file": "admin-live-workflows.spec.ts",
+          "line": 147,
+          "column": 1
+        },
+        {
+          "title": "live full-permission session reloads, navigates and clears chunks on logout",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "e20e968b23da72de8ca9-11b6b6a38027afaacba7",
+          "file": "admin-live-workflows.spec.ts",
+          "line": 158,
+          "column": 1
+        },
+        {
+          "title": "live full-permission MFA enrollment gate remains enforced",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "e20e968b23da72de8ca9-242de966bde7ed07997a",
+          "file": "admin-live-workflows.spec.ts",
+          "line": 165,
+          "column": 1
+        },
+        {
+          "title": "live expired chunked session returns to login",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "e20e968b23da72de8ca9-145d576609e19741e8dd",
+          "file": "admin-live-workflows.spec.ts",
+          "line": 169,
+          "column": 1
+        },
+        {
+          "title": "live tampered chunked token is rejected by API and cleared",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "e20e968b23da72de8ca9-b36b2828ab898a2745b3",
+          "file": "admin-live-workflows.spec.ts",
+          "line": 173,
+          "column": 1
+        }
+      ]
+    },
+    {
+      "title": "admin-status-regression.spec.ts",
+      "file": "admin-status-regression.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "standalone HTTP routes preserve codes and recovery actions",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "2f75cc58a171126a8cd0-69a162f8ae809c3fe441",
+          "file": "admin-status-regression.spec.ts",
+          "line": 7,
+          "column": 1
+        },
+        {
+          "title": "authenticated proxy errors retain shell without replay",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "2f75cc58a171126a8cd0-1a65fa6f2671801cfa6c",
+          "file": "admin-status-regression.spec.ts",
+          "line": 13,
+          "column": 1
+        },
+        {
+          "title": "offline state and connection recovery preserve shell",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "2f75cc58a171126a8cd0-1e91f5c022fca943c515",
+          "file": "admin-status-regression.spec.ts",
+          "line": 32,
+          "column": 1
+        },
+        {
+          "title": "legacy browser has a script-free no-JS fallback",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "2f75cc58a171126a8cd0-dad1584d375e8bae968f",
+          "file": "admin-status-regression.spec.ts",
+          "line": 33,
+          "column": 1
+        },
+        {
+          "title": "repaired role dialog keeps layout, keyboard dismissal and action payload",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "2f75cc58a171126a8cd0-e28313c7234501c81435",
+          "file": "admin-status-regression.spec.ts",
+          "line": 35,
+          "column": 1
+        }
+      ]
+    },
+    {
+      "title": "p1018-security.spec.ts",
+      "file": "p1018-security.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "risk queue and complete investigation workflow",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "53ef58817618c1c0c42a-456d8713559b20192bad",
+          "file": "p1018-security.spec.ts",
+          "line": 90,
+          "column": 1
+        },
+        {
+          "title": "freeze dialog keyboard flow and separate checker approval",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "53ef58817618c1c0c42a-c33ee8d231133122a441",
+          "file": "p1018-security.spec.ts",
+          "line": 118,
+          "column": 1
+        },
+        {
+          "title": "findings lifecycle overview and denied route",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "53ef58817618c1c0c42a-0022f6605af736a0e529",
+          "file": "p1018-security.spec.ts",
+          "line": 141,
+          "column": 1
+        }
+      ]
+    },
+    {
+      "title": "p1019-notifications.spec.ts",
+      "file": "p1019-notifications.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "templates edit preview keyboard and self-test",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "0cb5e9841df8a805ca61-c7c45524fd46433c1b31",
+          "file": "p1019-notifications.spec.ts",
+          "line": 48,
+          "column": 1
+        },
+        {
+          "title": "delivery filters retry and narrow layout",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "0cb5e9841df8a805ca61-c04200bfcf4203cf3a87",
+          "file": "p1019-notifications.spec.ts",
+          "line": 69,
+          "column": 1
+        },
+        {
+          "title": "optional rules toggle mandatory locked and route denied",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "0cb5e9841df8a805ca61-726ce41eb41a1e8ba77a",
+          "file": "p1019-notifications.spec.ts",
+          "line": 92,
+          "column": 1
+        }
+      ]
+    },
+    {
+      "title": "p1020-integrations.spec.ts",
+      "file": "p1020-integrations.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "partner client create secret once rotate and revoke",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "2504f8e60450d7c6ec72-35e49d4b0dbfd929ac56",
+          "file": "p1020-integrations.spec.ts",
+          "line": 46,
+          "column": 1
+        },
+        {
+          "title": "callback filters retry and responsive log",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "2504f8e60450d7c6ec72-064683f55e9251d71123",
+          "file": "p1020-integrations.spec.ts",
+          "line": 69,
+          "column": 1
+        },
+        {
+          "title": "provider health chart errors keyboard data and permission gate",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "2504f8e60450d7c6ec72-2ab6a89307b90dc06da0",
+          "file": "p1020-integrations.spec.ts",
+          "line": 85,
+          "column": 1
+        }
+      ]
+    },
+    {
+      "title": "p1021-support.spec.ts",
+      "file": "p1021-support.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "queue filters detail notes escalation and narrow layout",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "e9f701ec2efede4efa4d-4b2b63346c9c299819e4",
+          "file": "p1021-support.spec.ts",
+          "line": 53,
+          "column": 1
+        },
+        {
+          "title": "refund requires MFA confirmation and stable financial request",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "e9f701ec2efede4efa4d-cbd69320fac3ecf6bdab",
+          "file": "p1021-support.spec.ts",
+          "line": 54,
+          "column": 1
+        },
+        {
+          "title": "permission gate prevents case fetch",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "e9f701ec2efede4efa4d-a32c5e6d8c4a9464ddee",
+          "file": "p1021-support.spec.ts",
+          "line": 55,
+          "column": 1
+        }
+      ]
+    },
+    {
+      "title": "p1022-fx.spec.ts",
+      "file": "p1022-fx.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "currency maker and checker controls desktop and mobile",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "cee3bb4c6d6285c92247-efc66b97dd6caeb2ba3f",
+          "file": "p1022-fx.spec.ts",
+          "line": 52,
+          "column": 1
+        },
+        {
+          "title": "rate history chart and provider failure are explicit",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "cee3bb4c6d6285c92247-740cb7f19e48965df064",
+          "file": "p1022-fx.spec.ts",
+          "line": 53,
+          "column": 1
+        },
+        {
+          "title": "unauthorized route is gated",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "cee3bb4c6d6285c92247-46d7ed55c9c34c0aaa7d",
+          "file": "p1022-fx.spec.ts",
+          "line": 56,
+          "column": 1
+        }
+      ]
+    },
+    {
+      "title": "p1023-security.spec.ts",
+      "file": "p1023-security.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "policy provenance and responsive layout",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "1b1daf5403c8f96bfa1b-982925d3880ac1751a11",
+          "file": "p1023-security.spec.ts",
+          "line": 38,
+          "column": 1
+        },
+        {
+          "title": "finding investigation and audited remediation",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "1b1daf5403c8f96bfa1b-d28256992e0bd0999b3c",
+          "file": "p1023-security.spec.ts",
+          "line": 39,
+          "column": 1
+        },
+        {
+          "title": "security events filters and authenticated SIEM download",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "1b1daf5403c8f96bfa1b-2c1d468b8534c2b18d35",
+          "file": "p1023-security.spec.ts",
+          "line": 40,
+          "column": 1
+        },
+        {
+          "title": "security events route requires permission",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "1b1daf5403c8f96bfa1b-be7d3f9d5cc1e84cc052",
+          "file": "p1023-security.spec.ts",
+          "line": 41,
+          "column": 1
+        }
+      ]
+    },
+    {
+      "title": "p2001-maintenance.spec.ts",
+      "file": "p2001-maintenance.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "maintenance intercepts navigation and securely bypasses only maintenance",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "343b82dbf3a215f04ae4-c7d9ce7570db57c07634",
+          "file": "p2001-maintenance.spec.ts",
+          "line": 5,
+          "column": 1
+        }
+      ]
+    },
+    {
+      "title": "p2001-system.spec.ts",
+      "file": "p2001-system.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "standalone HTTP routes preserve codes and recovery actions",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "c21fb2dd0e42feea3143-57a48df75a5b74552845",
+          "file": "p2001-system.spec.ts",
+          "line": 7,
+          "column": 1
+        },
+        {
+          "title": "authenticated proxy errors retain shell without replay",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "c21fb2dd0e42feea3143-b9a2a9e3bea29cc57fb4",
+          "file": "p2001-system.spec.ts",
+          "line": 13,
+          "column": 1
+        },
+        {
+          "title": "offline state and connection recovery preserve shell",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "c21fb2dd0e42feea3143-e1b26f96ab7d8587f89f",
+          "file": "p2001-system.spec.ts",
+          "line": 32,
+          "column": 1
+        },
+        {
+          "title": "legacy browser has a script-free no-JS fallback",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "c21fb2dd0e42feea3143-4298101f256ec091951c",
+          "file": "p2001-system.spec.ts",
+          "line": 33,
+          "column": 1
+        },
+        {
+          "title": "repaired role dialog keeps layout, keyboard dismissal and action payload",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "c21fb2dd0e42feea3143-f2cb03a2c94e59ed443c",
+          "file": "p2001-system.spec.ts",
+          "line": 35,
+          "column": 1
+        }
+      ]
+    },
+    {
+      "title": "p26-free-journey.spec.ts",
+      "file": "p26-free-journey.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "P26 focused customer login submits PIN from the Flutter Web UI",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "803b1b02ba523aff4f37-fd097d1dd6fca1367838",
+          "file": "p26-free-journey.spec.ts",
+          "line": 337,
+          "column": 1
+        },
+        {
+          "title": "Admin, customer and gate operator journey preserves scope and financial invariants",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "803b1b02ba523aff4f37-a91535764a4b5b242bc3",
+          "file": "p26-free-journey.spec.ts",
+          "line": 435,
+          "column": 1
+        }
+      ]
+    },
+    {
+      "title": "t065-t067-validation.spec.ts",
+      "file": "t065-t067-validation.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [],
+      "suites": [
+        {
+          "title": "T065 — Responsive Layout",
+          "file": "t065-t067-validation.spec.ts",
+          "line": 21,
+          "column": 6,
+          "specs": [
+            {
+              "title": "no horizontal overflow at mobile-390",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [],
+                  "status": "skipped"
+                }
+              ],
+              "id": "dd3436a0026c70447e2d-c8a3c8aa04d546b00da8",
+              "file": "t065-t067-validation.spec.ts",
+              "line": 30,
+              "column": 5
+            },
+            {
+              "title": "no horizontal overflow at tablet-768",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [],
+                  "status": "skipped"
+                }
+              ],
+              "id": "dd3436a0026c70447e2d-c23f37ace640211e94d5",
+              "file": "t065-t067-validation.spec.ts",
+              "line": 30,
+              "column": 5
+            },
+            {
+              "title": "no horizontal overflow at desktop-1440",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [],
+                  "status": "skipped"
+                }
+              ],
+              "id": "dd3436a0026c70447e2d-9edac0356cf2c4c076ba",
+              "file": "t065-t067-validation.spec.ts",
+              "line": 30,
+              "column": 5
+            },
+            {
+              "title": "no horizontal overflow at ultrawide-2560",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [],
+                  "status": "skipped"
+                }
+              ],
+              "id": "dd3436a0026c70447e2d-08da6affbb410e04f796",
+              "file": "t065-t067-validation.spec.ts",
+              "line": 30,
+              "column": 5
+            },
+            {
+              "title": "sidebar expanded width is 252px ±4px at 1440",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [],
+                  "status": "skipped"
+                }
+              ],
+              "id": "dd3436a0026c70447e2d-1469be806326cb96c67c",
+              "file": "t065-t067-validation.spec.ts",
+              "line": 57,
+              "column": 3
+            },
+            {
+              "title": "no horizontal overflow on users list at mobile 390",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [],
+                  "status": "skipped"
+                }
+              ],
+              "id": "dd3436a0026c70447e2d-c4f2f56995ff735b735c",
+              "file": "t065-t067-validation.spec.ts",
+              "line": 78,
+              "column": 3
+            },
+            {
+              "title": "header height is 62–70px at 1440",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [],
+                  "status": "skipped"
+                }
+              ],
+              "id": "dd3436a0026c70447e2d-b415d0be2096da66273a",
+              "file": "t065-t067-validation.spec.ts",
+              "line": 98,
+              "column": 3
+            },
+            {
+              "title": "content max-width ≤1520px on 2560 viewport",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [],
+                  "status": "skipped"
+                }
+              ],
+              "id": "dd3436a0026c70447e2d-26d15b93c984ce1eeee0",
+              "file": "t065-t067-validation.spec.ts",
+              "line": 119,
+              "column": 3
+            }
+          ]
+        },
+        {
+          "title": "T066 — Accessibility",
+          "file": "t065-t067-validation.spec.ts",
+          "line": 143,
+          "column": 6,
+          "specs": [
+            {
+              "title": "tab navigation reaches sidebar nav links within 15 presses",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [],
+                  "status": "skipped"
+                }
+              ],
+              "id": "dd3436a0026c70447e2d-4f0efe2bbaa9287c13ce",
+              "file": "t065-t067-validation.spec.ts",
+              "line": 144,
+              "column": 3
+            },
+            {
+              "title": "interactive elements carry focus-visible class",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [],
+                  "status": "skipped"
+                }
+              ],
+              "id": "dd3436a0026c70447e2d-a63f6e09dbefa579e723",
+              "file": "t065-t067-validation.spec.ts",
+              "line": 160,
+              "column": 3
+            },
+            {
+              "title": "axe-core: 0 critical violations on /dashboard",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [],
+                  "status": "skipped"
+                }
+              ],
+              "id": "dd3436a0026c70447e2d-3d1bff0c2eda21d4b751",
+              "file": "t065-t067-validation.spec.ts",
+              "line": 172,
+              "column": 3
+            },
+            {
+              "title": "prefers-reduced-motion media query present in stylesheets",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [],
+                  "status": "skipped"
+                }
+              ],
+              "id": "dd3436a0026c70447e2d-25816d47ab079b78eb29",
+              "file": "t065-t067-validation.spec.ts",
+              "line": 210,
+              "column": 3
+            },
+            {
+              "title": "dashboard main content area is visible",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [],
+                  "status": "skipped"
+                }
+              ],
+              "id": "dd3436a0026c70447e2d-e52396de90ca323a90ad",
+              "file": "t065-t067-validation.spec.ts",
+              "line": 227,
+              "column": 3
+            }
+          ]
+        },
+        {
+          "title": "T067 — Business Workflow Smoke Tests",
+          "file": "t065-t067-validation.spec.ts",
+          "line": 242,
+          "column": 6,
+          "specs": [
+            {
+              "title": "authenticated: /dashboard shows admin sidebar",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [],
+                  "status": "skipped"
+                }
+              ],
+              "id": "dd3436a0026c70447e2d-5eaea869ca5192a7ae81",
+              "file": "t065-t067-validation.spec.ts",
+              "line": 243,
+              "column": 3
+            },
+            {
+              "title": "sidebar active indicator on /dashboard",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [],
+                  "status": "skipped"
+                }
+              ],
+              "id": "dd3436a0026c70447e2d-fdf001760be5a0808b1a",
+              "file": "t065-t067-validation.spec.ts",
+              "line": 250,
+              "column": 3
+            },
+            {
+              "title": "user search page: loads and has a search input",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [],
+                  "status": "skipped"
+                }
+              ],
+              "id": "dd3436a0026c70447e2d-48d8a228fa798b6f75ae",
+              "file": "t065-t067-validation.spec.ts",
+              "line": 258,
+              "column": 3
+            },
+            {
+              "title": "transaction list: loads without hard error",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [],
+                  "status": "skipped"
+                }
+              ],
+              "id": "dd3436a0026c70447e2d-c39118c2c1545cc1f00b",
+              "file": "t065-t067-validation.spec.ts",
+              "line": 273,
+              "column": 3
+            },
+            {
+              "title": "audit events: loads without hard error",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [],
+                  "status": "skipped"
+                }
+              ],
+              "id": "dd3436a0026c70447e2d-0da8ff39cf2a499b81c1",
+              "file": "t065-t067-validation.spec.ts",
+              "line": 281,
+              "column": 3
+            },
+            {
+              "title": "reconciliation batches: loads without hard error",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [],
+                  "status": "skipped"
+                }
+              ],
+              "id": "dd3436a0026c70447e2d-a7b83825955b33ac624a",
+              "file": "t065-t067-validation.spec.ts",
+              "line": 289,
+              "column": 3
+            },
+            {
+              "title": "fee rules: loads and sidebar nav active",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [],
+                  "status": "skipped"
+                }
+              ],
+              "id": "dd3436a0026c70447e2d-071fad6b90b20ee9c9a7",
+              "file": "t065-t067-validation.spec.ts",
+              "line": 297,
+              "column": 3
+            },
+            {
+              "title": "KYC page: loads without hard 500 error",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [],
+                  "status": "skipped"
+                }
+              ],
+              "id": "dd3436a0026c70447e2d-53dc5adef594e0394676",
+              "file": "t065-t067-validation.spec.ts",
+              "line": 308,
+              "column": 3
+            },
+            {
+              "title": "sign-out: clearing cookies redirects to login",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [],
+                  "status": "skipped"
+                }
+              ],
+              "id": "dd3436a0026c70447e2d-dfee3d67638b8a71280b",
+              "file": "t065-t067-validation.spec.ts",
+              "line": 326,
+              "column": 3
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2026-12-23T05:54:52.559Z",
+    "duration": 1619.5780000000004,
+    "expected": 0,
+    "skipped": 175,
+    "unexpected": 0,
+    "flaky": 0
+  }
+}

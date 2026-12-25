@@ -28,14 +28,18 @@ class SuccessView extends StatelessWidget {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          const Icon(Icons.check_circle_outline, size: 80, color: AppColors.success),
+          const Icon(Icons.check_circle_outline,
+              size: 80, color: AppColors.success),
           const SizedBox(height: AppSpacing.md),
           if (successMessage != null) ...[
-            Text(successMessage!, style: AppTypography.headlineMedium, textAlign: TextAlign.center),
+            Text(successMessage!,
+                style: AppTypography.headlineMedium,
+                textAlign: TextAlign.center),
             const SizedBox(height: AppSpacing.lg),
           ],
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg, vertical: AppSpacing.md),
+            padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.lg, vertical: AppSpacing.md),
             decoration: BoxDecoration(
               color: AppColors.successLight,
               borderRadius: BorderRadius.circular(AppSpacing.borderRadius),
@@ -43,10 +47,12 @@ class SuccessView extends StatelessWidget {
             child: Column(
               children: [
                 Text('Reference Number',
-                    style: AppTypography.bodySmall.copyWith(color: AppColors.onSurfaceVariant)),
+                    style: AppTypography.bodySmall.copyWith(
+                        color: AppColors.textSecondary)),
                 const SizedBox(height: AppSpacing.xs),
                 Text(referenceNumber,
-                    style: AppTypography.titleLarge.copyWith(color: AppColors.success, letterSpacing: 1),
+                    style: AppTypography.titleLarge
+                        .copyWith(color: AppColors.success, letterSpacing: 1),
                     semanticsLabel: 'Reference number: $referenceNumber'),
               ],
             ),
@@ -61,14 +67,18 @@ class SuccessView extends StatelessWidget {
               onPressed: onShareReceipt,
               icon: const Icon(Icons.share_outlined),
               label: const Text('Share Receipt'),
-              style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(AppSpacing.minTouchTarget)),
+              style: OutlinedButton.styleFrom(
+                  minimumSize:
+                      const Size.fromHeight(AppSpacing.minTouchTarget)),
             ),
             const SizedBox(height: AppSpacing.md),
           ],
           if (onDone != null)
             ElevatedButton(
               onPressed: onDone,
-              style: ElevatedButton.styleFrom(minimumSize: const Size.fromHeight(AppSpacing.minTouchTarget)),
+              style: ElevatedButton.styleFrom(
+                  minimumSize:
+                      const Size.fromHeight(AppSpacing.minTouchTarget)),
               child: Text(doneLabel),
             ),
         ],

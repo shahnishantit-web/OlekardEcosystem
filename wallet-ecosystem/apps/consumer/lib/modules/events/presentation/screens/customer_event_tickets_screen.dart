@@ -215,7 +215,9 @@ class _CustomerEventTicketsScreenState
                     children: [
                       const SizedBox(height: 110),
                       const Icon(Icons.confirmation_number_outlined,
-                          size: 44, color: AppColors.textSecondary),
+                          size: 44,
+                          color:
+                              AppColors.textSecondary),
                       const SizedBox(height: 14),
                       Center(
                           child: Text(
@@ -232,7 +234,10 @@ class _CustomerEventTicketsScreenState
                           style: Theme.of(context)
                               .textTheme
                               .bodyMedium
-                              ?.copyWith(color: AppColors.textSecondary),
+                              ?.copyWith(
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .onSurfaceVariant),
                         ),
                       ),
                     ],
@@ -249,7 +254,10 @@ class _CustomerEventTicketsScreenState
                           style: Theme.of(context)
                               .textTheme
                               .bodyMedium
-                              ?.copyWith(color: AppColors.textSecondary)),
+                              ?.copyWith(
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .onSurfaceVariant)),
                       const SizedBox(height: 18),
                       ...rows.map(_ticketCard),
                     ],
@@ -289,7 +297,9 @@ class _CustomerEventTicketsScreenState
                     children: [
                       const SizedBox(height: 110),
                       const Icon(Icons.mail_outline_rounded,
-                          size: 44, color: AppColors.textSecondary),
+                          size: 44,
+                          color:
+                              AppColors.textSecondary),
                       const SizedBox(height: 14),
                       Center(
                           child: Text('No event invitations',
@@ -303,7 +313,10 @@ class _CustomerEventTicketsScreenState
                           style: Theme.of(context)
                               .textTheme
                               .bodyMedium
-                              ?.copyWith(color: AppColors.textSecondary),
+                              ?.copyWith(
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .onSurfaceVariant),
                         ),
                       ),
                     ],
@@ -365,7 +378,9 @@ class _CustomerEventTicketsScreenState
                           overflow: TextOverflow.ellipsis,
                           style:
                               Theme.of(context).textTheme.bodySmall?.copyWith(
-                                    color: AppColors.textSecondary,
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .onSurfaceVariant,
                                   ),
                         ),
                     ],
@@ -451,7 +466,10 @@ class _CustomerEventTicketsScreenState
                           style: Theme.of(context)
                               .textTheme
                               .labelMedium
-                              ?.copyWith(color: AppColors.textSecondary),
+                              ?.copyWith(
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .onSurfaceVariant),
                         ),
                       const SizedBox(height: 4),
                       Text(
@@ -465,7 +483,9 @@ class _CustomerEventTicketsScreenState
                         _ticketPositionLabel(ticket),
                         style:
                             Theme.of(context).textTheme.labelMedium?.copyWith(
-                                  color: AppColors.textSecondary,
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .onSurfaceVariant,
                                 ),
                       ),
                       if (status != 'valid') ...[
@@ -489,7 +509,7 @@ class _CustomerEventTicketsScreenState
           CustomPaint(
             painter: _TicketDividerPainter(
               lineColor: AppColors.outline,
-              notchColor: Theme.of(context).scaffoldBackgroundColor,
+              notchColor: AppColors.background,
             ),
             child: const SizedBox(height: 18, width: double.infinity),
           ),
@@ -502,7 +522,8 @@ class _CustomerEventTicketsScreenState
                   const Padding(
                     padding: EdgeInsets.only(top: 2),
                     child: Icon(Icons.place_outlined,
-                        size: 18, color: AppColors.textSecondary),
+                        size: 18,
+                        color: AppColors.textSecondary),
                   ),
                   const SizedBox(width: 8),
                   Expanded(
@@ -511,7 +532,8 @@ class _CustomerEventTicketsScreenState
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            color: AppColors.textSecondary,
+                            color:
+                                AppColors.textSecondary,
                           ),
                     ),
                   ),
@@ -610,10 +632,8 @@ class _TicketDetailScreenState extends ConsumerState<_TicketDetailScreen> {
                 Text(
                   _formatDate(start),
                   textAlign: TextAlign.center,
-                  style: Theme.of(context)
-                      .textTheme
-                      .titleSmall
-                      ?.copyWith(color: AppColors.textSecondary),
+                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                      color: AppColors.textSecondary),
                 ),
               const SizedBox(height: 10),
               Text(
@@ -641,7 +661,9 @@ class _TicketDetailScreenState extends ConsumerState<_TicketDetailScreen> {
                       decoration: BoxDecoration(
                         color: Colors.white,
                         borderRadius: BorderRadius.circular(22),
-                        border: Border.all(color: AppColors.outline),
+                        border: Border.all(
+                            color:
+                                AppColors.outline),
                       ),
                       child: QrImageView(
                         data: credential,
@@ -701,20 +723,16 @@ class _TicketDetailScreenState extends ConsumerState<_TicketDetailScreen> {
                   Text(
                     _ticket['category'].toString(),
                     textAlign: TextAlign.center,
-                    style: Theme.of(context)
-                        .textTheme
-                        .bodySmall
-                        ?.copyWith(color: AppColors.textSecondary),
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: AppColors.textSecondary),
                   ),
                 if (_ticketLocation(_ticket).isNotEmpty) ...[
                   const SizedBox(height: 4),
                   Text(
                     _ticketLocation(_ticket),
                     textAlign: TextAlign.center,
-                    style: Theme.of(context)
-                        .textTheme
-                        .bodySmall
-                        ?.copyWith(color: AppColors.textSecondary),
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: AppColors.textSecondary),
                   ),
                 ],
                 const SizedBox(height: 8),
@@ -787,12 +805,14 @@ class _TicketMessage extends StatelessWidget {
         width: double.infinity,
         padding: const EdgeInsets.all(24),
         decoration: BoxDecoration(
-          color: Theme.of(context).colorScheme.surface,
+          color: AppColors.surface,
           borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: AppColors.outline),
+          border:
+              Border.all(color: AppColors.outline),
         ),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Icon(icon, size: 34, color: AppColors.textSecondary),
+          Icon(icon,
+              size: 34, color: AppColors.textSecondary),
           const SizedBox(height: 12),
           Text(message, textAlign: TextAlign.center),
           if (action != null) ...[const SizedBox(height: 8), action!],
@@ -837,10 +857,8 @@ class _DateLine extends StatelessWidget {
         const SizedBox(width: 8),
         Expanded(
             child: Text(_formatDate(date),
-                style: Theme.of(context)
-                    .textTheme
-                    .bodyMedium
-                    ?.copyWith(color: AppColors.textSecondary)))
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: AppColors.textSecondary)))
       ]);
 }
 

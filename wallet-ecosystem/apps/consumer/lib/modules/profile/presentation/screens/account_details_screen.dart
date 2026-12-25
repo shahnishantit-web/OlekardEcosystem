@@ -45,7 +45,8 @@ class AccountDetailsScreen extends ConsumerWidget {
                     children: [
                       CircleAvatar(
                         radius: 38,
-                        backgroundColor: AppColors.primaryLight,
+                        backgroundColor:
+                            AppColors.primaryLight,
                         backgroundImage: profile.avatarUrl == null
                             ? null
                             : NetworkImage(profile.avatarUrl!),
@@ -57,8 +58,9 @@ class AccountDetailsScreen extends ConsumerWidget {
                                         .trim()
                                         .substring(0, 1)
                                         .toUpperCase(),
-                                style: AppTypography.headline
-                                    .copyWith(color: AppColors.primary),
+                                style: AppTypography.headline.copyWith(
+                                    color:
+                                        AppColors.primary),
                               )
                             : null,
                       ),
@@ -149,10 +151,8 @@ class _AccountDetailRow extends StatelessWidget {
             Expanded(
               flex: 5,
               child: Text(label,
-                  style: Theme.of(context)
-                      .textTheme
-                      .bodySmall
-                      ?.copyWith(color: AppColors.textSecondary)),
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: AppColors.textSecondary)),
             ),
             const SizedBox(width: 12),
             Expanded(

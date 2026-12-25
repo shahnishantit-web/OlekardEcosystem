@@ -52,6 +52,8 @@ Route::prefix('api/v1/community/funeral')->middleware(['identity.auth', FuneralR
         ->middleware(['identity.require-actor-type:agent','identity.require-permission:community.funeral.manage','idempotency:require-identity']);
     Route::get('/communities/{communityId}/cases', [FuneralAssistanceController::class, 'communityCases'])
         ->middleware(['identity.admin-account','identity.require-permission:community.funeral.manage']);
+    Route::get('/communities/{communityId}/review-cases', [FuneralAssistanceController::class, 'communityCases'])
+        ->middleware(['identity.admin-account','identity.require-permission:community.funeral.review']);
     Route::get('/communities/{communityId}/customer-candidates', [FuneralAssistanceController::class, 'caseCustomerCandidates'])
         ->middleware(['identity.admin-account','identity.require-permission:community.funeral.manage']);
     Route::post('/cases/{caseId}/decisions/{action}', [FuneralAssistanceController::class, 'decideCase'])
@@ -97,7 +99,7 @@ Route::prefix('api/v1/community/funeral')->middleware(['identity.auth', FuneralR
     Route::post('/collections/{collectionId}/review', [FuneralAssistanceController::class, 'approve'])
         ->middleware(['identity.require-permission:community.funeral.review', 'idempotency:require-identity']);
     Route::post('/collections/{collectionId}/activate', [FuneralAssistanceController::class, 'activate'])
-        ->middleware(['identity.require-permission:community.funeral.review', 'idempotency:require-identity']);
+        ->middleware(['identity.require-permission:community.funeral.manage', 'idempotency:require-identity']);
     Route::get('/my/obligations', [FuneralAssistanceController::class, 'myObligations'])
         ->middleware('identity.require-permission:community.funeral.household.read');
     Route::post('/invitations/claim', [FuneralAssistanceController::class, 'claimHouseholdInvitation']);

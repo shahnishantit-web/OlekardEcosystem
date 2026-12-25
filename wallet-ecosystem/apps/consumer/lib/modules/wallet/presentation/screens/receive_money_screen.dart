@@ -58,7 +58,8 @@ class _ReceiveMoneyScreenState extends ConsumerState<ReceiveMoneyScreen> {
               decoration: BoxDecoration(
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(24),
-                border: Border.all(color: AppColors.outline),
+                border: Border.all(
+                    color: AppColors.outline),
                 boxShadow: [
                   BoxShadow(
                     color: const Color(0xFF0F172A).withValues(alpha: .05),
@@ -94,7 +95,8 @@ class _ReceiveMoneyScreenState extends ConsumerState<ReceiveMoneyScreen> {
                     decoration: BoxDecoration(
                       color: Colors.white,
                       borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: AppColors.outline),
+                      border: Border.all(
+                          color: AppColors.outline),
                     ),
                     child: QrImageView(
                       data: wallet.walletNumber,
@@ -103,11 +105,11 @@ class _ReceiveMoneyScreenState extends ConsumerState<ReceiveMoneyScreen> {
                       backgroundColor: Colors.white,
                       eyeStyle: const QrEyeStyle(
                         eyeShape: QrEyeShape.square,
-                        color: AppColors.textPrimary,
+                        color: AppColors.onSurface,
                       ),
                       dataModuleStyle: const QrDataModuleStyle(
                         dataModuleShape: QrDataModuleShape.square,
-                        color: AppColors.textPrimary,
+                        color: AppColors.onSurface,
                       ),
                     ),
                   ),
@@ -164,7 +166,7 @@ class _ReceiveMoneyScreenState extends ConsumerState<ReceiveMoneyScreen> {
                     child: Text(
                       'Only share your wallet details with people you trust.',
                       style: AppTypography.caption.copyWith(
-                        color: AppColors.textPrimary,
+                        color: AppColors.onSurface,
                       ),
                     ),
                   ),

@@ -188,7 +188,9 @@ class _CustomerEventCatalogueScreenState
                     padding: const EdgeInsets.all(24),
                     child: Column(mainAxisSize: MainAxisSize.min, children: [
                       const Icon(Icons.cloud_off_outlined,
-                          size: 40, color: AppColors.textSecondary),
+                          size: 40,
+                          color:
+                              AppColors.textSecondary),
                       const SizedBox(height: 12),
                       Text(_error!, textAlign: TextAlign.center),
                       const SizedBox(height: 8),
@@ -312,20 +314,25 @@ class _CustomerEventCatalogueScreenState
                           padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
                           children: [
                             if (_staleData)
-                              const Padding(
+                              Padding(
                                 padding: EdgeInsets.only(bottom: 12),
                                 child: Text(
                                   'Showing saved events while we refresh. Pull down to retry.',
-                                  style:
-                                      TextStyle(color: AppColors.textSecondary),
+                                  style: TextStyle(
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .onSurfaceVariant),
                                 ),
                               ),
                             if (visibleEvents.isEmpty)
-                              const Padding(
+                              Padding(
                                 padding: EdgeInsets.only(top: 72),
                                 child: Column(children: [
                                   Icon(Icons.event_busy_outlined,
-                                      size: 42, color: AppColors.textSecondary),
+                                      size: 42,
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .onSurfaceVariant),
                                   SizedBox(height: 12),
                                   Text('No events match your filters.'),
                                 ]),
@@ -637,10 +644,8 @@ class _SectionHeading extends StatelessWidget {
             child: Text(title, style: Theme.of(context).textTheme.titleLarge)),
         if (count != null)
           Text('$count',
-              style: Theme.of(context)
-                  .textTheme
-                  .labelMedium
-                  ?.copyWith(color: AppColors.textSecondary)),
+              style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                  color: AppColors.textSecondary)),
       ]);
 }
 
@@ -733,7 +738,10 @@ class _EventCarouselCard extends StatelessWidget {
                       padding: const EdgeInsets.symmetric(
                           horizontal: 9, vertical: 5),
                       decoration: BoxDecoration(
-                        color: AppColors.surface.withValues(alpha: .94),
+                        color: Theme.of(context)
+                            .colorScheme
+                            .surface
+                            .withValues(alpha: .94),
                         borderRadius: BorderRadius.circular(20),
                       ),
                       child: Text('Sponsored · ${sponsor['name'] ?? 'Partner'}',
@@ -809,7 +817,10 @@ class _EventCarouselCard extends StatelessWidget {
                               style: Theme.of(context)
                                   .textTheme
                                   .titleMedium
-                                  ?.copyWith(color: AppColors.primary),
+                                  ?.copyWith(
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .primary),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
@@ -998,7 +1009,8 @@ class _EventPricePill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = soldOut ? AppColors.warning : AppColors.primary;
+    final color =
+        soldOut ? AppColors.warning : AppColors.primary;
     final background = soldOut ? AppColors.warningBg : AppColors.infoBg;
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 150),
@@ -1027,7 +1039,8 @@ class _CatalogueMeta extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
       padding: const EdgeInsets.only(top: 7),
       child: Row(children: [
-        Icon(icon, size: 16, color: AppColors.textSecondary),
+        Icon(icon,
+            size: 16, color: AppColors.textSecondary),
         const SizedBox(width: 7),
         Expanded(
             child: Text(text,
@@ -1347,9 +1360,11 @@ class _CustomerEventDetailsScreenState
         child: Container(
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 10),
           decoration: BoxDecoration(
-            color: Theme.of(context).colorScheme.surface,
+            color: AppColors.surface,
             border: const Border(
-                top: BorderSide(color: AppColors.outline, width: .7)),
+                top: BorderSide(
+                    color: AppColors.outline,
+                    width: .7)),
           ),
           child: FilledButton(
             onPressed: !_ticketLookupComplete
@@ -1581,8 +1596,11 @@ class _CustomerEventDetailsScreenState
                             child: Row(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  const Icon(Icons.circle,
-                                      size: 7, color: AppColors.primary),
+                                  Icon(Icons.circle,
+                                      size: 7,
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .primary),
                                   const SizedBox(width: 10),
                                   Expanded(child: Text(line)),
                                 ]),
@@ -1771,7 +1789,10 @@ class _CustomerEventDetailsScreenState
                                   style: Theme.of(context)
                                       .textTheme
                                       .titleSmall
-                                      ?.copyWith(color: AppColors.primary)),
+                                      ?.copyWith(
+                                          color: Theme.of(context)
+                                              .colorScheme
+                                              .primary)),
                             ]),
                         const SizedBox(height: 5),
                         Text(
@@ -1790,7 +1811,10 @@ class _CustomerEventDetailsScreenState
                           style: Theme.of(context)
                               .textTheme
                               .bodySmall
-                              ?.copyWith(color: AppColors.textSecondary),
+                              ?.copyWith(
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .onSurfaceVariant),
                         ),
                         if (isPaid) ...[
                           const SizedBox(height: 10),
@@ -1799,7 +1823,10 @@ class _CustomerEventDetailsScreenState
                                 style: Theme.of(context)
                                     .textTheme
                                     .bodySmall
-                                    ?.copyWith(color: AppColors.textSecondary))
+                                    ?.copyWith(
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .onSurfaceVariant))
                           else if (!categoryUnavailable && maximumQuantity > 1)
                             Row(children: [
                               IconButton(

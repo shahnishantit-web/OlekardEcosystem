@@ -158,7 +158,10 @@ class _PinResetScreenState extends ConsumerState<PinResetScreen> {
                   ),
                 ] else ...[
                   Card(
-                    color: AppColors.primaryLight.withValues(alpha: .45),
+                    color: Theme.of(context)
+                        .colorScheme
+                        .primaryContainer
+                        .withValues(alpha: .45),
                     child: const Padding(
                       padding: EdgeInsets.all(14),
                       child: Row(
@@ -288,13 +291,17 @@ class _PinResetScreenState extends ConsumerState<PinResetScreen> {
           Icon(
             met ? Icons.check_circle_rounded : Icons.circle_outlined,
             size: 18,
-            color: met ? AppColors.success : AppColors.textSecondary,
+            color: met
+                ? AppColors.success
+                : AppColors.textSecondary,
           ),
           const SizedBox(width: 8),
           Text(
             label,
             style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: met ? AppColors.success : AppColors.textSecondary,
+                  color: met
+                      ? AppColors.success
+                      : AppColors.textSecondary,
                 ),
           ),
         ],

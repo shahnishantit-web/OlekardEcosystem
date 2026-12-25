@@ -67,7 +67,7 @@ class CommissionsScreen extends ConsumerWidget {
                           minorUnits: balance.pendingMinorUnits,
                           currencyCode: balance.currencyCode,
                           size: AmountSize.medium,
-                          color: AppColors.onSurfaceVariant,
+                          color: AppColors.textSecondary,
                         ),
                       ],
                     ),
@@ -139,13 +139,17 @@ class CommissionsScreen extends ConsumerWidget {
                                 Text(
                                   entry.referenceNumber,
                                   style: AppTypography.bodySmall.copyWith(
-                                      color: AppColors.onSurfaceVariant),
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .onSurfaceVariant),
                                 ),
                                 Text(
                                   DateFormat('d MMM yyyy')
                                       .format(entry.createdAt),
                                   style: AppTypography.bodySmall.copyWith(
-                                      color: AppColors.onSurfaceVariant),
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .onSurfaceVariant),
                                 ),
                               ],
                             ),
@@ -206,7 +210,9 @@ class _DateRangeButton extends StatelessWidget {
       avatar: Icon(
         Icons.date_range,
         size: 16,
-        color: hasRange ? AppColors.primary : AppColors.onSurfaceVariant,
+        color: hasRange
+            ? AppColors.primary
+            : AppColors.textSecondary,
       ),
       label: Text(
         hasRange ? 'Date Range ×' : 'Date Range',

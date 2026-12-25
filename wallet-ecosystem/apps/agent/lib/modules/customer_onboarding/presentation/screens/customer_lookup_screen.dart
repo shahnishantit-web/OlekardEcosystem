@@ -122,8 +122,9 @@ class _CustomerLookupScreenState extends ConsumerState<CustomerLookupScreen> {
                     _errorMessage == null) ...[
                   const SizedBox(height: AppSpacing.lg),
                   Text('No linked customers match this search.',
-                      style: AppTypography.bodyMedium
-                          .copyWith(color: AppColors.onSurfaceVariant)),
+                      style: AppTypography.bodyMedium.copyWith(
+                          color:
+                              AppColors.textSecondary)),
                 ],
               ],
             ),
@@ -170,8 +171,8 @@ class _CustomerResultCard extends StatelessWidget {
                 style: AppTypography.titleLarge),
             const SizedBox(height: AppSpacing.xs),
             Text(_maskedPhone(customer.phoneNumber),
-                style: AppTypography.bodyMedium
-                    .copyWith(color: AppColors.onSurfaceVariant)),
+                style: AppTypography.bodyMedium.copyWith(
+                    color: AppColors.textSecondary)),
             const SizedBox(height: AppSpacing.sm),
             Chip(
               label: Text('Status: ${customer.status.replaceAll('_', ' ')}'),

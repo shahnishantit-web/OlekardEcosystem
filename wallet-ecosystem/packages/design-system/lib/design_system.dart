@@ -1,5 +1,6 @@
 export 'src/tokens.dart';
 export 'src/ok_theme_extension.dart';
+export 'src/ok_app_theme.dart';
 export 'src/widgets/ok_error_view.dart';
 export 'src/widgets/ok_loading_shimmer.dart';
 export 'src/widgets/ok_offline_banner.dart';

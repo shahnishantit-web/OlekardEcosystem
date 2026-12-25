@@ -93,8 +93,10 @@ class _CashOutFormScreenState extends ConsumerState<CashOutFormScreen> {
                       Text(widget.customerName,
                           style: AppTypography.titleLarge),
                       Text(widget.maskedWalletNumber,
-                          style: AppTypography.bodyMedium
-                              .copyWith(color: AppColors.onSurfaceVariant)),
+                          style: AppTypography.bodyMedium.copyWith(
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .onSurfaceVariant)),
                       const SizedBox(height: AppSpacing.xl),
                       TextFormField(
                         controller: _amountController,

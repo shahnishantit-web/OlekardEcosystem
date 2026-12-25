@@ -128,7 +128,8 @@ class FuneralPublicCase {
       required this.currency,
       required this.confirmedMinor,
       required this.targetMinor,
-      required this.deadline});
+      required this.deadline,
+      required this.isDemo});
   final String id,
       organisationId,
       communityName,
@@ -138,6 +139,7 @@ class FuneralPublicCase {
   final int confirmedMinor;
   final int? targetMinor;
   final DateTime? deadline;
+  final bool isDemo;
   factory FuneralPublicCase.fromJson(Map<String, dynamic> r) =>
       FuneralPublicCase(
           id: r['id']?.toString() ?? '',
@@ -148,6 +150,7 @@ class FuneralPublicCase {
           currency: r['currency_code']?.toString() ?? 'BWP',
           confirmedMinor: (r['confirmed_amount_minor'] as num?)?.toInt() ?? 0,
           targetMinor: (r['target_amount_minor'] as num?)?.toInt(),
+          isDemo: r['is_demo'] == true,
           deadline:
               DateTime.tryParse(r['contribution_deadline']?.toString() ?? ''));
 }
@@ -286,8 +289,7 @@ class FuneralPublicCaseCatalogue extends ConsumerWidget {
                                       _correctReturnedCase(context, ref, r),
                                 )
                               : null,
-                          subtitle: Text(
-                              _funeralCaseStatusLine(r))))
+                          subtitle: Text(_funeralCaseStatusLine(r))))
                       .toList()),
           loading: () => const LinearProgressIndicator(),
           error: (_, __) => const Text('Could not load your requests.'))
@@ -478,6 +480,14 @@ class FuneralPublicCaseCatalogue extends ConsumerWidget {
 
   Future<void> _contribute(
       BuildContext context, WidgetRef ref, FuneralPublicCase item) async {
+    if (item.isDemo) {
+      await showDialog<void>(context: context, builder: (context) => AlertDialog(
+        title: Text(item.summary),
+        content: Text('${item.description}\n\nDEMO CASE · This case is shown for demonstration only. Contributions and payouts are disabled.'),
+        actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close'))],
+      ));
+      return;
+    }
     final amount = TextEditingController();
     final minor = await showDialog<int>(
         context: context,
@@ -1653,7 +1663,7 @@ class _CaseDetailRow extends StatelessWidget {
       Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(label,
             style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                color: Theme.of(context).colorScheme.onSurfaceVariant)),
+                color: AppColors.textSecondary)),
         const SizedBox(height: 3),
         Text(value, style: Theme.of(context).textTheme.bodyMedium),
       ]);
@@ -1677,7 +1687,7 @@ class _SupportErrorView extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 60),
         children: [
           Icon(Icons.cloud_off_outlined,
-              size: 42, color: Theme.of(context).colorScheme.onSurfaceVariant),
+              size: 42, color: AppColors.textSecondary),
           const SizedBox(height: 14),
           Text('Community support is unavailable right now',
               textAlign: TextAlign.center,
@@ -1709,7 +1719,7 @@ class _SupportEmptyView extends StatelessWidget {
                   ? Icons.volunteer_activism_outlined
                   : Icons.groups_outlined,
               size: 42,
-              color: Theme.of(context).colorScheme.onSurfaceVariant),
+              color: AppColors.textSecondary),
           const SizedBox(height: 12),
           Text(
             contributions
@@ -1727,7 +1737,7 @@ class _SupportEmptyView extends StatelessWidget {
                 : 'New requests for your household will appear here when available.',
             textAlign: TextAlign.center,
             style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: Theme.of(context).colorScheme.onSurfaceVariant),
+                color: AppColors.textSecondary),
           ),
         ]),
       );

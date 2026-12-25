@@ -38,6 +38,13 @@ final class EventDraftService
     /** @return list<array{id: string, display_name: string, registry_reference: string, status: string}> */
     public function authoringOrganisations(string $actorId): array
     {
+        if ($this->canManageDemoWorkflows($actorId)) {
+            return $this->db()->table('community_services.event_organisations')
+                ->where('status', 'active')->orderBy('display_name')
+                ->get(['id', 'display_name', 'registry_reference', 'status'])
+                ->map(static fn ($row): array => (array) $row)->all();
+        }
+
         $canCreate = $this->identity->hasPermission($actorId, EventPermissions::CREATE);
         $canRead = $this->identity->hasPermission($actorId, EventPermissions::READ);
         $canManageOrganisationStaff = $this->identity->hasPermission($actorId, EventOrganisationPermissions::STAFF_MANAGE);
@@ -95,20 +102,26 @@ final class EventDraftService
     }
 
     /** @param array<string, mixed> $input @return array<string, mixed> */
-    public function create(string $organisationId, string $actorId, array $input): array
+    public function create(string $organisationId, string $actorId, array $input, bool $demoWorkflow = false): array
     {
-        $this->membership->assertActiveStaffAffiliation($actorId, $organisationId);
-        $this->authorizer->assertCanCreate($actorId, $organisationId);
+        if ($demoWorkflow) {
+            $this->assertDemoWorkflowAllowed($actorId);
+            abort_unless($this->db()->table('community_services.event_organisations')->where('id', $organisationId)->where('status', 'active')->exists(), 404,
+                'An active approved event organisation is required.');
+        } else {
+            $this->membership->assertActiveStaffAffiliation($actorId, $organisationId);
+            $this->authorizer->assertCanCreate($actorId, $organisationId);
+        }
         $data = $this->validateDraft($input);
         $start = $this->parseEventInstant($data['starts_at'], (string) $data['timezone'], 'starts_at');
         if ($start <= new DateTimeImmutable('now', new DateTimeZone('UTC'))) {
             throw ValidationException::withMessages(['starts_at' => 'The event start must be in the future. Events cannot be created for past dates or times.']);
         }
         $id = (string) Uuid::uuid7();
-        $this->db()->transaction(function () use ($id, $organisationId, $actorId, $data): void {
+        $this->db()->transaction(function () use ($id, $organisationId, $actorId, $data, $demoWorkflow): void {
             $this->db()->table('community_services.event_drafts')->insert($this->fields($data) + [
                 'id' => $id, 'organisation_id' => $organisationId, 'created_by' => $actorId,
-                'version' => 1, 'created_at' => now(), 'updated_at' => now(),
+                'is_demo' => $demoWorkflow, 'version' => 1, 'created_at' => now(), 'updated_at' => now(),
             ]);
             $this->recordVersionContributors($id, 1, [$actorId]);
             $this->insertCategories($id, $data['categories']);
@@ -131,8 +144,12 @@ final class EventDraftService
                 'A submitted or approved version is locked. Return it for changes before creating another version.');
             abort_if($revision !== null && in_array((string) $revision->workflow_state, ['pending_review', 'pending_approval', 'approved'], true), 409,
                 'A submitted or approved version is locked. Return it for changes before creating another version.');
-            $this->membership->assertActiveStaffAffiliation($actorId, (string) $draft->organisation_id);
-            $this->authorizer->assertCanUpdate($actorId, (string) $draft->organisation_id, $eventId);
+            if ((bool) ($draft->is_demo ?? false)) {
+                $this->assertDemoWorkflowAllowed($actorId);
+            } else {
+                $this->membership->assertActiveStaffAffiliation($actorId, (string) $draft->organisation_id);
+                $this->authorizer->assertCanUpdate($actorId, (string) $draft->organisation_id, $eventId);
+            }
             $currentVersion = $revision === null ? (int) $draft->version : (int) $revision->version;
             if ($currentVersion !== $expectedVersion) {
                 abort(409, 'Event draft has changed; reload before editing.');
@@ -246,8 +263,12 @@ final class EventDraftService
     {
         $draft = $this->db()->table('community_services.event_drafts')->where('id', $eventId)->first();
         abort_if($draft === null, 404);
-        $this->authorizer->assertCanRead($actorId, (string) $draft->organisation_id, $eventId);
-        $this->membership->assertActiveStaffAffiliation($actorId, (string) $draft->organisation_id);
+        if ((bool) ($draft->is_demo ?? false)) {
+            $this->assertDemoWorkflowAllowed($actorId);
+        } else {
+            $this->authorizer->assertCanRead($actorId, (string) $draft->organisation_id, $eventId);
+            $this->membership->assertActiveStaffAffiliation($actorId, (string) $draft->organisation_id);
+        }
 
         return $this->present($eventId);
     }
@@ -255,13 +276,21 @@ final class EventDraftService
     /** @return list<array<string, mixed>> */
     public function listForOrganisation(string $organisationId, string $actorId, ?string $search = null): array
     {
-        $this->membership->assertActiveStaffAffiliation($actorId, $organisationId);
-        $this->authorizer->assertCanList($actorId, $organisationId);
-        $this->reportUnverifiedCreators($organisationId);
+        $demoOnly = $this->canManageDemoWorkflows($actorId);
+        if ($demoOnly) {
+            abort_unless($this->db()->table('community_services.event_organisations')->where('id', $organisationId)->where('status', 'active')->exists(), 404,
+                'An active approved event organisation is required.');
+        } else {
+            $this->membership->assertActiveStaffAffiliation($actorId, $organisationId);
+            $this->authorizer->assertCanList($actorId, $organisationId);
+            $this->reportUnverifiedCreators($organisationId);
+        }
 
         $query = $this->db()->table('community_services.event_drafts as event')
             ->where('event.organisation_id', $organisationId);
-        if ($this->isCreatorScopedActor($actorId)) {
+        if ($demoOnly) {
+            $query->where('event.is_demo', true);
+        } elseif ($this->isCreatorScopedActor($actorId)) {
             $query->where('event.created_by', $actorId);
         } else {
             $query->where(static function ($scope) use ($actorId, $organisationId): void {
@@ -294,10 +323,24 @@ final class EventDraftService
         $rows = $query->orderByDesc('event.updated_at')->orderBy('event.id')->get(['event.id']);
         $events = [];
         foreach ($rows as $row) {
-            $this->authorizer->assertCanRead($actorId, $organisationId, (string) $row->id);
+            if (! $demoOnly) {
+                $this->authorizer->assertCanRead($actorId, $organisationId, (string) $row->id);
+            }
             $events[] = $this->present((string) $row->id);
         }
         return $events;
+    }
+
+    private function canManageDemoWorkflows(string $actorId): bool
+    {
+        return app()->environment(['local', 'testing'])
+            && $this->identity->hasPermission($actorId, EventPermissions::DEMO_WORKFLOW_MANAGE);
+    }
+
+    private function assertDemoWorkflowAllowed(string $actorId): void
+    {
+        abort_unless($this->canManageDemoWorkflows($actorId), 403,
+            'The local demo event workflow is unavailable or the Admin is not authorized.');
     }
 
     private function isCreatorScopedActor(string $actorId): bool
@@ -432,7 +475,7 @@ final class EventDraftService
             'starts_at' => ['required', 'date'], 'ends_at' => ['required', 'date', 'after:starts_at'],
             'expiry_on' => ['required', 'date_format:Y-m-d'],
             'ticketing_mode' => ['sometimes', 'required', 'in:single_day,full_event,separate_days'],
-            'scheduled_days' => ['sometimes', 'array', 'min:1', 'max:60'],
+            'scheduled_days' => ['sometimes', 'array', 'max:60'],
             'scheduled_days.*' => ['required', 'date_format:Y-m-d', 'distinct'],
             'sales_start_at' => ['required', 'date'], 'sales_end_at' => ['required', 'date', 'after:sales_start_at'],
             'max_tickets_per_order' => ['required', 'integer', 'min:1'],

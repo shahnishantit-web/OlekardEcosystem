@@ -1,3 +1,4 @@
+import '../../../../core/theme/design_tokens.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -384,7 +385,7 @@ class _EventOperationsHomeScreenState
   Widget _messageCard(String message, bool isError) => Card(
         color: isError
             ? Theme.of(context).colorScheme.errorContainer
-            : Theme.of(context).colorScheme.secondaryContainer,
+            : AppColors.secondaryContainer,
         child: Padding(
           padding: const EdgeInsets.all(12),
           child: Text(message),

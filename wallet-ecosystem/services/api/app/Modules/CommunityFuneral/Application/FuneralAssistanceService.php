@@ -281,7 +281,7 @@ final class FuneralAssistanceService
                 throw ValidationException::withMessages(['collection' => 'Only an independently approved collection can be activated.']);
             }
             $community = $this->community((string) $collection->community_id);
-            $this->assertCommunityReviewer((string) $community->id, $actorId, (string) $community->created_by);
+            $this->assertCommunityManager((string) $community->id, $actorId, (string) $community->created_by);
             $this->assertVerifiedBeneficiary((string) $collection->beneficiary_id, (string) $community->organisation_id);
 
             $households = $this->db()->table('community_services.funeral_households')

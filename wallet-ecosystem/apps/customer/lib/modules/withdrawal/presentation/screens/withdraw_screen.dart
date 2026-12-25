@@ -8,6 +8,7 @@ import '../../../../core/security/screenshot_guard.dart';
 import '../../../../core/theme/design_tokens.dart';
 import '../../../../modules/wallet/presentation/wallet_providers.dart';
 import '../../../../shared/widgets/amount_display.dart';
+import '../../../../shared/widgets/offline_banner.dart';
 import '../../../../shared/widgets/pin_pad_widget.dart';
 import '../../../../shared/widgets/primary_button.dart';
 import '../../../../shared/widgets/success_view.dart';

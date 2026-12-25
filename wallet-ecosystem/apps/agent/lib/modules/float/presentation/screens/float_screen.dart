@@ -60,8 +60,10 @@ class FloatScreen extends ConsumerWidget {
                             subtitle: Text(
                               DateFormat('d MMM yyyy, HH:mm')
                                   .format(tx.createdAt),
-                              style: AppTypography.bodySmall
-                                  .copyWith(color: AppColors.onSurfaceVariant),
+                              style: AppTypography.bodySmall.copyWith(
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .onSurfaceVariant),
                             ),
                             trailing: AmountDisplay(
                               minorUnits: tx.amountMinorUnits,
@@ -88,7 +90,9 @@ class _BalanceCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Card(
       margin: const EdgeInsets.all(AppSpacing.md),
-      color: balance.isLow ? AppColors.errorLight : AppColors.surface,
+      color: balance.isLow
+          ? AppColors.errorLight
+          : AppColors.surface,
       child: Padding(
         padding: const EdgeInsets.all(AppSpacing.lg),
         child: Column(

@@ -151,7 +151,8 @@ class _ServicesHomeScreenState extends ConsumerState<ServicesHomeScreen> {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                const Icon(Icons.grid_view, size: 32, color: AppColors.primary),
+                const Icon(Icons.grid_view,
+                    size: 32, color: AppColors.primary),
                 const SizedBox(height: AppSpacing.sm),
                 Text(
                   category.name,

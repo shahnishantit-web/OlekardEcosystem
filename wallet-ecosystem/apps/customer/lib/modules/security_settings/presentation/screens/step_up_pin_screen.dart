@@ -25,7 +25,8 @@ class _StepUpPinScreenState extends ConsumerState<StepUpPinScreen> {
         child: Column(
           children: [
             const SizedBox(height: AppSpacing.xl),
-            const Icon(Icons.security, size: 48, color: AppColors.primary),
+            const Icon(Icons.security,
+                size: 48, color: AppColors.primary),
             const SizedBox(height: AppSpacing.md),
             const Text(
               'This action requires your PIN for extra security',

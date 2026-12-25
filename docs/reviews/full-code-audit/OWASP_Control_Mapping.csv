@@ -1,0 +1,7 @@
+Issue ID,Standard,Control ID,Applicability,Evidence,Status
+SEC-01,OWASP ASVS 5.0.0,V3.3.4 Cookie Setup,Admin web,document.cookie admin_token lacks HttpOnly and is client-script set,Confirmed static gap
+SEC-01,OWASP ASVS 5.0.0,V14 Configuration,Admin web,CSP/XSS deployment configuration needs review,Manual verification
+SEC-02,OWASP ASVS 5.0.0,V3.3.4 Cookie Setup,Admin test harness,global-setup sets cookies httpOnly false,Confirmed harness weakness
+SEC-03,OWASP MASVS 2.1.0,MASVS-STORAGE-1,Flutter web only,Browser persistent storage fallback,Target-dependent
+SEC-03,OWASP ASVS 5.0.0,V3 Session Management,Flutter web only,Browser token storage path,Manual verification
+

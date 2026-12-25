@@ -53,8 +53,25 @@ final class EventOrganisationController extends Controller
 
     public function assignStaff(Request $request, string $id): JsonResponse
     {
-        $data = $request->validate(['user_id' => ['required', 'uuid'], 'evidence_reference' => ['nullable', 'string', 'max:255']]);
-        return response()->json(['data' => $this->organisations->assignStaff($id, $data['user_id'], $this->actor($request), $data['evidence_reference'] ?? null)], 201);
+        if ($request->has('user_id') && $request->has('user_ids')) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'user_ids' => 'Submit either one user_id or a user_ids list, not both.',
+            ]);
+        }
+
+        $data = $request->validate([
+            'user_id' => ['required_without:user_ids', 'uuid'],
+            'user_ids' => ['required_without:user_id', 'array', 'min:1', 'max:100'],
+            'user_ids.*' => ['required', 'uuid', 'distinct'],
+            'evidence_reference' => ['nullable', 'string', 'max:255'],
+        ]);
+        $actorId = $this->actor($request);
+        $evidence = $data['evidence_reference'] ?? null;
+        if (isset($data['user_ids'])) {
+            return response()->json(['data' => $this->organisations->assignStaffBatch($id, $data['user_ids'], $actorId, $evidence)], 201);
+        }
+
+        return response()->json(['data' => $this->organisations->assignStaff($id, $data['user_id'], $actorId, $evidence)], 201);
     }
 
     public function grantGateAttendantRole(Request $request, string $id, string $userId): JsonResponse

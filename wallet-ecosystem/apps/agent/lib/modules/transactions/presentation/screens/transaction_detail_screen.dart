@@ -87,7 +87,9 @@ class TransactionDetailScreen extends ConsumerWidget {
                           children: [
                             Text('Fee',
                                 style: AppTypography.bodyMedium.copyWith(
-                                    color: AppColors.onSurfaceVariant)),
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .onSurfaceVariant)),
                             AmountDisplay(
                               minorUnits: tx.feeMinorUnits,
                               currencyCode: tx.currencyCode,
@@ -155,8 +157,8 @@ class _Row extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Text(label,
-              style: AppTypography.bodyMedium
-                  .copyWith(color: AppColors.onSurfaceVariant)),
+              style: AppTypography.bodyMedium.copyWith(
+                  color: AppColors.textSecondary)),
           Flexible(
             child: Text(value,
                 style: AppTypography.bodyMedium, textAlign: TextAlign.end),

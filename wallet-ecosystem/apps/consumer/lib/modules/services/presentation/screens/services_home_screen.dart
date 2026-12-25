@@ -80,7 +80,10 @@ class _ServicesHomeScreenState extends ConsumerState<ServicesHomeScreen> {
                             style: Theme.of(context)
                                 .textTheme
                                 .labelMedium
-                                ?.copyWith(color: AppColors.textSecondary),
+                                ?.copyWith(
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .onSurfaceVariant),
                           ),
                         ],
                       ),
@@ -95,9 +98,11 @@ class _ServicesHomeScreenState extends ConsumerState<ServicesHomeScreen> {
                                 child: Column(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    const Icon(Icons.search_off_rounded,
+                                    Icon(Icons.search_off_rounded,
                                         size: 38,
-                                        color: AppColors.textSecondary),
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .onSurfaceVariant),
                                     const SizedBox(height: 10),
                                     Text('No services found',
                                         style: Theme.of(context)

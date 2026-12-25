@@ -42,7 +42,7 @@ final class FuneralConcurrencyTest extends LedgerTestCase
 
         $results = ConcurrencyTestHelper::runConcurrently(2, function () use ($service, $context, &$successCount, &$failCount) {
             try {
-                $res = $service->activateCollection($context['collection_id'], $context['reviewer_id']);
+                $res = $service->activateCollection($context['collection_id'], $context['manager_id']);
                 $successCount++;
                 return $res;
             } catch (\Throwable $e) {
@@ -70,7 +70,7 @@ final class FuneralConcurrencyTest extends LedgerTestCase
     public function test_concurrent_duplicate_confirmation_fulfils_obligation_once(): void
     {
         [$service, $context] = $this->setupApprovedCollection();
-        $service->activateCollection($context['collection_id'], $context['reviewer_id']);
+        $service->activateCollection($context['collection_id'], $context['manager_id']);
 
         $obligation = DB::connection('community_services')
             ->table('community_services.funeral_obligations')
@@ -130,6 +130,7 @@ final class FuneralConcurrencyTest extends LedgerTestCase
         return [$service, [
             'collection_id' => $coll['id'],
             'organisation_id' => $orgId,
+            'manager_id' => $manager->id,
             'reviewer_id' => $reviewer->id,
             'customer_id' => $customer->id,
         ]];

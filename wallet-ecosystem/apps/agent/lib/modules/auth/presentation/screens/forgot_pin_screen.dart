@@ -77,7 +77,7 @@ class _ForgotPinScreenState extends ConsumerState<ForgotPinScreen> {
                     Text(
                       'Enter your registered phone number. We\'ll send an OTP to verify your identity.',
                       style: AppTypography.bodyMedium.copyWith(
-                        color: AppColors.onSurfaceVariant,
+                        color: AppColors.textSecondary,
                       ),
                     ),
                     const SizedBox(height: AppSpacing.xl),
@@ -88,16 +88,16 @@ class _ForgotPinScreenState extends ConsumerState<ForgotPinScreen> {
                         labelText: 'Phone Number',
                         prefixIcon: Icon(Icons.phone),
                       ),
-                      validator: (v) =>
-                          (v == null || v.trim().isEmpty)
-                              ? 'Phone number is required'
-                              : null,
+                      validator: (v) => (v == null || v.trim().isEmpty)
+                          ? 'Phone number is required'
+                          : null,
                     ),
                     if (_errorMessage != null) ...[
                       const SizedBox(height: AppSpacing.sm),
                       Text(
                         _errorMessage!,
-                        style: const TextStyle(color: AppColors.error, fontSize: 13),
+                        style: const TextStyle(
+                            color: AppColors.error, fontSize: 13),
                       ),
                     ],
                     const SizedBox(height: AppSpacing.xl),

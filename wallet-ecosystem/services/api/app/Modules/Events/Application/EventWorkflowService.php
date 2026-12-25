@@ -9,13 +9,15 @@ use App\Modules\Events\Domain\Contracts\EventPublicationReadiness;
 use App\Modules\Events\Domain\Contracts\EventWorkflowAuthorizer;
 use App\Modules\Events\Domain\Contracts\OrganiserVerificationContract;
 use App\Modules\Events\Domain\ValueObjects\ComplimentaryAllocationApprovalEvidence;
+use App\Modules\Events\Domain\Permissions\EventPermissions;
+use App\Modules\Identity\Domain\Contracts\IdentityModuleContract;
 use DateTimeImmutable;
 use Illuminate\Database\Connection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Ramsey\Uuid\Uuid;
 
-/** Fail-closed event review/publication state transitions. No HTTP surface is registered. */
+/** Fail-closed event review/publication state transitions. */
 final class EventWorkflowService
 {
     public function __construct(
@@ -23,6 +25,7 @@ final class EventWorkflowService
         private readonly EventPublicationReadiness $readiness,
         private readonly OrganiserVerificationContract $organiserVerification,
         private readonly ComplimentaryAllocationApprovalContract $complimentaryApproval,
+        private readonly IdentityModuleContract $identity,
     ) {}
 
     private function db(): Connection
@@ -34,14 +37,15 @@ final class EventWorkflowService
     public function submitForReview(string $eventId, string $actorId, int $expectedVersion, bool $separateReview = false): array
     {
         return $this->transition($eventId, $actorId, $expectedVersion, function (object $event) use ($actorId, $separateReview): array {
-            $this->authorize($actorId, (string) $event->organisation_id, (string) $event->id, 'submit');
+            $demo = (bool) ($event->is_demo ?? false);
+            $this->authorize($actorId, (string) $event->organisation_id, (string) $event->id, 'submit', $demo);
             if (! in_array($event->workflow_state, ['draft', 'rejected', 'change_pending'], true)) {
                 $this->invalid('workflow_state', 'Only an editable draft can be submitted for review.');
             }
 
             return [
-                'workflow_state' => $separateReview ? 'pending_review' : 'pending_approval',
-                'approval_workflow' => $separateReview ? 'separate_review' : 'standard',
+                'workflow_state' => ! $demo && $separateReview ? 'pending_review' : 'pending_approval',
+                'approval_workflow' => $demo ? 'admin_demo' : ($separateReview ? 'separate_review' : 'standard'),
                 'submitted_version' => (int) $event->version,
                 'approver_id' => null,
                 'approved_version' => null,
@@ -58,7 +62,7 @@ final class EventWorkflowService
     public function forwardForApproval(string $eventId, string $actorId, int $expectedVersion): array
     {
         return $this->transition($eventId, $actorId, $expectedVersion, function (object $event) use ($actorId): array {
-            $this->authorize($actorId, (string) $event->organisation_id, (string) $event->id, 'publication');
+            $this->authorize($actorId, (string) $event->organisation_id, (string) $event->id, 'publication', (bool) ($event->is_demo ?? false));
             if ($event->workflow_state !== 'pending_review' || $event->approval_workflow !== 'separate_review'
                 || (int) $event->submitted_version !== (int) $event->version) {
                 $this->invalid('workflow_state', 'This submitted version is not awaiting separate review.');
@@ -73,9 +77,12 @@ final class EventWorkflowService
     public function approvePrices(string $eventId, string $actorId, int $expectedVersion): array
     {
         return $this->transition($eventId, $actorId, $expectedVersion, function (object $event) use ($actorId): array {
-            $this->authorize($actorId, (string) $event->organisation_id, (string) $event->id, 'prices');
+            $demo = (bool) ($event->is_demo ?? false);
+            $this->authorize($actorId, (string) $event->organisation_id, (string) $event->id, 'prices', $demo);
             $this->requireReviewable($event);
-            $this->requireNonContributor($event, $actorId, 'A contributor to this event version cannot approve its ticket prices.');
+            if (! $demo) {
+                $this->requireNonContributor($event, $actorId, 'A contributor to this event version cannot approve its ticket prices.');
+            }
             if (($event->event_reviewer_id !== null && $event->event_reviewer_id === $actorId)
                 || ($event->approver_id !== null && $event->approver_id === $actorId)) {
                 $this->invalid('actor_id', 'The event reviewer and Finance price approver must be different people.');
@@ -89,15 +96,18 @@ final class EventWorkflowService
     public function approvePublication(string $eventId, string $actorId, int $expectedVersion): array
     {
         return $this->transition($eventId, $actorId, $expectedVersion, function (object $event) use ($actorId): array {
-            $this->authorize($actorId, (string) $event->organisation_id, (string) $event->id, 'publication');
+            $demo = (bool) ($event->is_demo ?? false);
+            $this->authorize($actorId, (string) $event->organisation_id, (string) $event->id, 'publication', $demo);
             if ($event->workflow_state !== 'pending_approval' || (int) $event->submitted_version !== (int) $event->version) {
                 $this->invalid('workflow_state', 'The current submitted version is not awaiting approval.');
             }
-            $this->requireNonContributor($event, $actorId, 'A contributor to this event version cannot approve its event review.');
-            if ($event->approval_workflow === 'separate_review' && ($event->event_reviewer_id === null || $event->event_reviewer_id === $actorId)) {
+            if (! $demo) {
+                $this->requireNonContributor($event, $actorId, 'A contributor to this event version cannot approve its event review.');
+            }
+            if (! $demo && $event->approval_workflow === 'separate_review' && ($event->event_reviewer_id === null || $event->event_reviewer_id === $actorId)) {
                 $this->invalid('actor_id', 'A separate reviewer must forward this version, and the reviewer and approver must be different people.');
             }
-            if ($event->price_approver_id !== null && $event->price_approver_id === $actorId) {
+            if (! $demo && $event->price_approver_id !== null && $event->price_approver_id === $actorId) {
                 $this->invalid('actor_id', 'The event reviewer and Finance price approver must be different people.');
             }
 
@@ -115,7 +125,8 @@ final class EventWorkflowService
     public function publish(string $eventId, string $actorId, int $expectedVersion): array
     {
         return $this->transition($eventId, $actorId, $expectedVersion, function (object $event) use ($actorId): array {
-            $this->authorize($actorId, (string) $event->organisation_id, (string) $event->id, 'publish');
+            $demo = (bool) ($event->is_demo ?? false);
+            $this->authorize($actorId, (string) $event->organisation_id, (string) $event->id, 'publish', $demo);
             if ($event->expires_at === null || $event->expiry_review_required || $event->schedule_review_required) {
                 $this->invalid('expiry_on', 'A valid expiry date and reviewed schedule are required before publication.');
             }
@@ -127,10 +138,10 @@ final class EventWorkflowService
                 || (int) $approvedVersion !== (int) $event->version
                 || $approvalActorId === null
                 || (int) $event->submitted_version !== (int) $event->version
-                || ($event->approval_workflow === 'separate_review' && $event->event_reviewer_id === $approvalActorId)
+                || (! $demo && $event->approval_workflow === 'separate_review' && $event->event_reviewer_id === $approvalActorId)
                 || (! $freeOnly && ((int) $event->price_approved_version !== (int) $event->version
                     || $event->price_approver_id === null
-                    || $approvalActorId === $event->price_approver_id))) {
+                    || (! $demo && $approvalActorId === $event->price_approver_id)))) {
                 $this->invalid('workflow_state', 'Current-version publication and Finance price approvals are required.');
             }
 
@@ -167,12 +178,15 @@ final class EventWorkflowService
     public function reject(string $eventId, string $actorId, int $expectedVersion, string $reason): array
     {
         return $this->transition($eventId, $actorId, $expectedVersion, function (object $event) use ($actorId, $reason): array {
-            $this->authorize($actorId, (string) $event->organisation_id, (string) $event->id, 'publication');
+            $demo = (bool) ($event->is_demo ?? false);
+            $this->authorize($actorId, (string) $event->organisation_id, (string) $event->id, 'publication', $demo);
             if (! in_array($event->workflow_state, ['pending_review', 'pending_approval'], true)
                 || (int) $event->submitted_version !== (int) $event->version) {
                 $this->invalid('workflow_state', 'Only the current submitted version can be returned for changes.');
             }
-            $this->requireNonContributor($event, $actorId, 'A contributor to this event version cannot approve its event review.');
+            if (! $demo) {
+                $this->requireNonContributor($event, $actorId, 'A contributor to this event version cannot approve its event review.');
+            }
             if (trim($reason) === '') {
                 $this->invalid('reason', 'A rejection reason is required.');
             }
@@ -193,6 +207,7 @@ final class EventWorkflowService
     public function resumeSales(string $eventId, string $actorId, int $expectedVersion): array
     {
         return $this->transition($eventId, $actorId, $expectedVersion, function (object $event) use ($actorId): array {
+            abort_unless(! (bool) ($event->is_demo ?? false), 409, 'Sales cannot be resumed for a local demo event.');
             $this->authorize($actorId, (string) $event->organisation_id, (string) $event->id, 'resume');
             $canResumePublished = $event->workflow_state === 'published'
                 && (int) $event->published_version === (int) $event->version;
@@ -425,8 +440,16 @@ final class EventWorkflowService
             ])->all();
     }
 
-    private function authorize(string $actorId, string $organisationId, string $eventId, string $operation): void
+    private function authorize(string $actorId, string $organisationId, string $eventId, string $operation, bool $demo = false): void
     {
+        if ($demo) {
+            abort_unless(app()->environment(['local', 'testing'])
+                && $this->identity->hasPermission($actorId, EventPermissions::DEMO_WORKFLOW_MANAGE), 403,
+                'The local demo event workflow is unavailable or the Admin is not authorized.');
+
+            return;
+        }
+
         switch ($operation) {
             case 'submit':
                 $this->authorizer->assertCanSubmit($actorId, $organisationId, $eventId);

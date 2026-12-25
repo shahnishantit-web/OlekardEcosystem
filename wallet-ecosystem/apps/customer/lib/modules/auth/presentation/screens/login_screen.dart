@@ -92,7 +92,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               const TextSpan(children: [
                 TextSpan(
                     text: 'Ole',
-                    style: TextStyle(color: AppColors.textPrimary)),
+                    style: TextStyle(
+                        color: AppColors.onSurface)),
                 TextSpan(
                     text: 'Kard', style: TextStyle(color: Color(0xFF0E9F6E))),
               ]),
@@ -119,10 +120,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 style: Theme.of(context).textTheme.headlineMedium),
             const SizedBox(height: 8),
             Text('Sign in to OleKard Ecosystem',
-                style: Theme.of(context)
-                    .textTheme
-                    .bodyLarge
-                    ?.copyWith(color: AppColors.textSecondary)),
+                style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                    color: AppColors.textSecondary)),
             const SizedBox(height: 32),
             TextFormField(
               controller: _phoneController,
@@ -185,17 +184,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         const SizedBox(height: 8),
         Text('Enter your 6-digit PIN to securely access your wallet.',
             textAlign: TextAlign.center,
-            style: Theme.of(context)
-                .textTheme
-                .bodyMedium
-                ?.copyWith(color: AppColors.textSecondary)),
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                color: AppColors.textSecondary)),
         const SizedBox(height: 8),
         Text(_maskedPhone(_phoneController.text.trim()),
             textAlign: TextAlign.center,
-            style: Theme.of(context)
-                .textTheme
-                .labelLarge
-                ?.copyWith(color: AppColors.textSecondary)),
+            style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                color: AppColors.textSecondary)),
         const SizedBox(height: 16),
         PinPadWidget(
           enabled: !verifying,

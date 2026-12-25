@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../support_providers.dart';
 import '../../domain/entities/support_ticket.dart';
@@ -28,7 +28,8 @@ class DisputeDetailScreen extends ConsumerWidget {
             DisputeStatus.open => AppColors.info,
             DisputeStatus.underReview => AppColors.warning,
             DisputeStatus.resolved => AppColors.success,
-            DisputeStatus.closed => AppColors.textSecondary,
+            DisputeStatus.closed =>
+              AppColors.textSecondary,
           };
 
           return SingleChildScrollView(
@@ -50,7 +51,10 @@ class DisputeDetailScreen extends ConsumerWidget {
                   ],
                 ),
                 const SizedBox(height: AppSpacing.lg),
-                _Row('Transaction Ref', Text(dispute.transactionReference, style: AppTypography.body)),
+                _Row(
+                    'Transaction Ref',
+                    Text(dispute.transactionReference,
+                        style: AppTypography.body)),
                 _Row(
                   'Disputed Amount',
                   AmountDisplay(

@@ -29,13 +29,14 @@ class FloatHistoryScreen extends ConsumerWidget {
             child: IconButton(
               icon: Icon(
                 Icons.date_range,
-                color: filter.hasRange ? AppColors.primary : null,
+                color: filter.hasRange
+                    ? AppColors.primary
+                    : null,
               ),
               tooltip: filter.hasRange ? 'Clear date filter' : 'Date range',
               onPressed: filter.hasRange
-                  ? () => ref
-                      .read(floatHistoryFilterProvider.notifier)
-                      .state = const FloatHistoryFilter()
+                  ? () => ref.read(floatHistoryFilterProvider.notifier).state =
+                      const FloatHistoryFilter()
                   : () async {
                       final range = await showDateRangePicker(
                         context: context,
@@ -64,12 +65,13 @@ class FloatHistoryScreen extends ConsumerWidget {
               child: Row(
                 children: [
                   const Icon(Icons.filter_list,
-                      size: 16, color: AppColors.onSurfaceVariant),
+                      size: 16,
+                      color: AppColors.textSecondary),
                   const SizedBox(width: AppSpacing.xs),
                   Text(
                     '${DateFormat('d MMM').format(filter.fromDate!)} – ${DateFormat('d MMM yyyy').format(filter.toDate!)}',
-                    style: AppTypography.bodySmall
-                        .copyWith(color: AppColors.onSurfaceVariant),
+                    style: AppTypography.bodySmall.copyWith(
+                        color: AppColors.textSecondary),
                   ),
                 ],
               ),
@@ -87,10 +89,9 @@ class FloatHistoryScreen extends ConsumerWidget {
                       itemCount: page.data.length,
                       itemBuilder: (ctx, i) {
                         final tx = page.data[i];
-                        final isCredit =
-                            tx.type.contains('top_up') ||
-                                tx.type.contains('credit') ||
-                                tx.type == 'cash_out';
+                        final isCredit = tx.type.contains('top_up') ||
+                            tx.type.contains('credit') ||
+                            tx.type == 'cash_out';
                         final typeLabel = _labelForType(tx.type);
                         return Semantics(
                           label:
@@ -113,7 +114,9 @@ class FloatHistoryScreen extends ConsumerWidget {
                             subtitle: Text(
                               '${tx.referenceNumber} · ${DateFormat('d MMM HH:mm').format(tx.createdAt)}',
                               style: AppTypography.bodySmall.copyWith(
-                                  color: AppColors.onSurfaceVariant),
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .onSurfaceVariant),
                             ),
                             trailing: AmountDisplay(
                               minorUnits: tx.amountMinorUnits,

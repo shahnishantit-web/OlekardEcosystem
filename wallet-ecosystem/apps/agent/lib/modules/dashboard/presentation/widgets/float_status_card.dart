@@ -128,7 +128,7 @@ class FloatStatusCard extends ConsumerWidget {
                   minorUnits: balance.balanceMinorUnits,
                   currencyCode: balance.currencyCode,
                   size: AmountSize.large,
-                  color: AppColors.textPrimary,
+                  color: AppColors.onSurface,
                 ),
                 const SizedBox(height: AppSpacing.sm),
                 Align(

@@ -37,7 +37,9 @@ class AgentDashboardHeader extends ConsumerWidget {
               height: 10,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: isOnline ? AppColors.success : AppColors.onSurfaceVariant,
+                color: isOnline
+                    ? AppColors.success
+                    : AppColors.textSecondary,
               ),
             ),
           ),
@@ -49,7 +51,7 @@ class AgentDashboardHeader extends ConsumerWidget {
                 Text(
                   agent?.fullName ?? 'Agent',
                   style: AppTypography.titleMedium.copyWith(
-                    color: AppColors.textPrimary,
+                    color: AppColors.onSurface,
                   ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,

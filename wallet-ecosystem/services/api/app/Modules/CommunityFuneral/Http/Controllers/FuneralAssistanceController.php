@@ -293,10 +293,10 @@ final class FuneralAssistanceController
         $data=$request->validate(['community_id'=>['required','uuid'],'applicant_id'=>['nullable','uuid'],'beneficiary_id'=>['nullable','uuid'],
             'summary'=>['required','string','max:240'],'public_description'=>['required','string','max:5000'],'evidence_reference'=>['required','string','max:500'],
             'family_contact'=>['required','string','max:1000'],'consent'=>['required','accepted'],'target_amount_minor'=>['nullable','integer','min:1'],
-            'currency_code'=>['required','string','size:3'],'contribution_deadline'=>['nullable','date','after:now'],'separate_review'=>['sometimes','boolean']]);
+            'currency_code'=>['required','string','size:3'],'contribution_deadline'=>['nullable','date','after:now'],'separate_review'=>['sometimes','boolean'],'demo_workflow'=>['sometimes','boolean']]);
         $row=$this->cases->create($data['community_id'],$this->actor($request),$data['applicant_id']??null,$data['beneficiary_id']??null,
             $data['summary'],$data['public_description'],$data['evidence_reference'],$data['family_contact'],(bool)$data['consent'],
-            isset($data['target_amount_minor'])?(int)$data['target_amount_minor']:null,strtoupper($data['currency_code']),$data['contribution_deadline']??null,(bool)($data['separate_review']??false));
+            isset($data['target_amount_minor'])?(int)$data['target_amount_minor']:null,strtoupper($data['currency_code']),$data['contribution_deadline']??null,(bool)($data['separate_review']??false),(bool)($data['demo_workflow']??false));
         return response()->json(['success'=>true,'data'=>$row],201);
     }
 

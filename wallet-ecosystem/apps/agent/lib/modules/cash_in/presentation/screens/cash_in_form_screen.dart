@@ -102,7 +102,7 @@ class _CashInFormScreenState extends ConsumerState<CashInFormScreen> {
                       Text(
                         widget.maskedWalletNumber,
                         style: AppTypography.bodyMedium.copyWith(
-                          color: AppColors.onSurfaceVariant,
+                          color: AppColors.textSecondary,
                         ),
                       ),
                       const SizedBox(height: AppSpacing.xl),

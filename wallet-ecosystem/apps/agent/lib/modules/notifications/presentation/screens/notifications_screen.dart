@@ -145,7 +145,7 @@ class _NotificationTile extends StatelessWidget {
           child: Icon(
             _iconForType(notification.type),
             color: notification.isRead
-                ? AppColors.onSurfaceVariant
+                ? AppColors.textSecondary
                 : AppColors.primary,
           ),
         ),
@@ -162,8 +162,8 @@ class _NotificationTile extends StatelessWidget {
                 maxLines: 2, overflow: TextOverflow.ellipsis),
             Text(
               DateFormat('d MMM yyyy, HH:mm').format(notification.createdAt),
-              style: AppTypography.bodySmall
-                  .copyWith(color: AppColors.onSurfaceVariant),
+              style: AppTypography.bodySmall.copyWith(
+                  color: AppColors.textSecondary),
             ),
           ],
         ),

@@ -50,6 +50,8 @@ final class EventPermissions
 
     public const ASSIGNMENT_REVOKE = 'events.assignment.revoke';
 
+    public const DEMO_WORKFLOW_MANAGE = 'events.demo.workflow.manage';
+
     /** @return list<string> */
     public static function all(): array
     {
@@ -60,7 +62,7 @@ final class EventPermissions
             self::COMPLIMENTARY_APPROVE,
             self::GATE_VALIDATE, self::ATTENDANCE_READ, self::REFUND_REQUEST,
             self::REFUND_EXCEPTION_REVIEW, self::PAYOUT_REQUEST,
-            self::PAYOUT_APPROVE,
+            self::PAYOUT_APPROVE, self::DEMO_WORKFLOW_MANAGE,
         ];
     }
 

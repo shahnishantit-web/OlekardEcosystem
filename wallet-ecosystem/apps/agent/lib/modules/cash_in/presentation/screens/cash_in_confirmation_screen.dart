@@ -176,8 +176,8 @@ class _InfoRow extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Text(label,
-              style: AppTypography.bodyMedium
-                  .copyWith(color: AppColors.onSurfaceVariant)),
+              style: AppTypography.bodyMedium.copyWith(
+                  color: AppColors.textSecondary)),
           Text(value, style: AppTypography.titleMedium),
         ],
       ),
@@ -209,8 +209,8 @@ class _AmountRow extends StatelessWidget {
             label,
             style: bold
                 ? AppTypography.titleMedium
-                : AppTypography.bodyMedium
-                    .copyWith(color: AppColors.onSurfaceVariant),
+                : AppTypography.bodyMedium.copyWith(
+                    color: AppColors.textSecondary),
           ),
           AmountDisplay(
             minorUnits: minorUnits,

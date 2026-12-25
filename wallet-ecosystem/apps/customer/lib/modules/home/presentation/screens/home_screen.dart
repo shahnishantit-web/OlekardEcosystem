@@ -51,10 +51,8 @@ class HomeScreen extends ConsumerWidget {
                   summary.primaryWallet == null
                       ? 'Your account and community services in one place.'
                       : 'A clear view of your money and activity.',
-                  style: Theme.of(context)
-                      .textTheme
-                      .bodyMedium
-                      ?.copyWith(color: AppColors.textSecondary)),
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color: AppColors.textSecondary)),
               const SizedBox(height: 18),
               if (summary.primaryWallet case final wallet?) ...[
                 WalletSummaryCard(wallet: wallet),
@@ -62,24 +60,28 @@ class HomeScreen extends ConsumerWidget {
                 Text('Quick actions',
                     style: Theme.of(context).textTheme.titleLarge),
                 const SizedBox(height: 12),
-                Row(children: [
-                  _Shortcut(
-                      icon: Icons.add_rounded,
-                      label: 'Add money',
-                      onTap: () => context.push('/add-money')),
-                  _Shortcut(
-                      icon: Icons.north_east_rounded,
-                      label: 'Send',
-                      onTap: () => context.push('/send')),
-                  _Shortcut(
-                      icon: Icons.south_west_rounded,
-                      label: 'Withdraw',
-                      onTap: () => context.push('/withdraw')),
-                  _Shortcut(
-                      icon: Icons.qr_code_2_rounded,
-                      label: 'Receive',
-                      onTap: () => context.push('/receive')),
-                ]),
+                _QuickActions(
+                  compact: MediaQuery.sizeOf(context).width < 420 ||
+                      MediaQuery.textScalerOf(context).scale(14) > 16,
+                  actions: [
+                    _Shortcut(
+                        icon: Icons.add_rounded,
+                        label: 'Add money',
+                        onTap: () => context.push('/add-money')),
+                    _Shortcut(
+                        icon: Icons.north_east_rounded,
+                        label: 'Send',
+                        onTap: () => context.push('/send')),
+                    _Shortcut(
+                        icon: Icons.south_west_rounded,
+                        label: 'Withdraw',
+                        onTap: () => context.push('/withdraw')),
+                    _Shortcut(
+                        icon: Icons.qr_code_2_rounded,
+                        label: 'Receive',
+                        onTap: () => context.push('/receive')),
+                  ],
+                ),
               ] else ...[
                 _WalletSetupCard(walletPending: summary.walletPending),
               ],
@@ -145,10 +147,10 @@ class HomeScreen extends ConsumerWidget {
                 Padding(
                     padding: const EdgeInsets.symmetric(vertical: 18),
                     child: Text('Your recent wallet activity will appear here.',
-                        style: Theme.of(context)
-                            .textTheme
-                            .bodyMedium
-                            ?.copyWith(color: AppColors.textSecondary)))
+                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                            color: Theme.of(context)
+                                .colorScheme
+                                .onSurfaceVariant)))
               else
                 ...summary.recentTransactions
                     .map((tx) => TransactionListTile(tx: tx)),
@@ -171,7 +173,8 @@ class _WalletSetupCard extends StatelessWidget {
         decoration: BoxDecoration(
           color: AppColors.surface,
           borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: AppColors.outline),
+          border:
+              Border.all(color: AppColors.outline),
         ),
         child: Row(
           children: [
@@ -194,16 +197,16 @@ class _WalletSetupCard extends StatelessWidget {
                     walletPending
                         ? 'Wallet setup in progress'
                         : 'Wallet temporarily unavailable',
-                    style: AppTypography.label
-                        .copyWith(color: AppColors.textPrimary),
+                    style: AppTypography.label.copyWith(
+                        color: AppColors.onSurface),
                   ),
                   const SizedBox(height: AppSpacing.xs),
                   Text(
                     walletPending
                         ? 'Your account is ready. Wallet access will appear after verification is complete.'
                         : 'Your other OleKard services are available while we reconnect to your wallet.',
-                    style: AppTypography.caption
-                        .copyWith(color: AppColors.textSecondary),
+                    style: AppTypography.caption.copyWith(
+                        color: AppColors.textSecondary),
                   ),
                 ],
               ),
@@ -235,17 +238,40 @@ class _Shortcut extends StatelessWidget {
                         width: 52,
                         height: 52,
                         decoration: const BoxDecoration(
-                            color: AppColors.secondary, shape: BoxShape.circle),
-                        child: Icon(icon, color: AppColors.primary, size: 24)),
+                            color: AppColors.secondary,
+                            shape: BoxShape.circle),
+                        child: Icon(icon,
+                            color: AppColors.primary,
+                            size: 24)),
                     const SizedBox(height: 8),
                     Text(label,
                         style: AppTypography.caption.copyWith(
                             fontWeight: FontWeight.w600,
-                            color: AppColors.textSecondary),
+                            color:
+                                AppColors.textSecondary),
                         textAlign: TextAlign.center),
                   ])),
             )),
       );
+}
+
+class _QuickActions extends StatelessWidget {
+  const _QuickActions({required this.compact, required this.actions});
+
+  final bool compact;
+  final List<Widget> actions;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!compact) return Row(children: actions);
+    return Column(
+      children: [
+        Row(children: actions.take(2).toList()),
+        const SizedBox(height: 8),
+        Row(children: actions.skip(2).toList()),
+      ],
+    );
+  }
 }
 
 class _FeatureLink extends StatelessWidget {
@@ -273,7 +299,8 @@ class _FeatureLink extends StatelessWidget {
             padding: EdgeInsets.all(wide ? 16 : 14),
             decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: AppColors.outline)),
+                border: Border.all(
+                    color: AppColors.outline)),
             child: wide
                 ? Row(
                     children: [
@@ -284,7 +311,9 @@ class _FeatureLink extends StatelessWidget {
                           color: AppColors.primaryLight,
                           borderRadius: BorderRadius.circular(14),
                         ),
-                        child: Icon(icon, color: AppColors.primary, size: 25),
+                        child: Icon(icon,
+                            color: AppColors.primary,
+                            size: 25),
                       ),
                       const SizedBox(width: 13),
                       Expanded(
@@ -293,33 +322,42 @@ class _FeatureLink extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(title,
-                                style: AppTypography.label
-                                    .copyWith(color: AppColors.textPrimary)),
+                                style: AppTypography.label.copyWith(
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .onSurface)),
                             const SizedBox(height: 4),
                             Text(subtitle,
-                                style: AppTypography.caption
-                                    .copyWith(color: AppColors.textSecondary)),
+                                style: AppTypography.caption.copyWith(
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .onSurfaceVariant)),
                           ],
                         ),
                       ),
                       const SizedBox(width: 8),
                       const Icon(Icons.chevron_right_rounded,
-                          color: AppColors.textSecondary),
+                          color:
+                              AppColors.textSecondary),
                     ],
                   )
                 : Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Icon(icon, color: AppColors.primary, size: 25),
+                      Icon(icon,
+                          color: AppColors.primary,
+                          size: 25),
                       const SizedBox(height: 12),
                       Text(title,
-                          style: AppTypography.label
-                              .copyWith(color: AppColors.textPrimary)),
+                          style: AppTypography.label.copyWith(
+                              color: AppColors.onSurface)),
                       const SizedBox(height: 3),
                       Text(subtitle,
-                          style: AppTypography.caption
-                              .copyWith(color: AppColors.textSecondary)),
+                          style: AppTypography.caption.copyWith(
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .onSurfaceVariant)),
                     ],
                   ),
           ),
@@ -370,7 +408,9 @@ class _HomeEventCard extends StatelessWidget {
                       Text(_homeEventDate(start),
                           style:
                               Theme.of(context).textTheme.bodySmall?.copyWith(
-                                    color: AppColors.textSecondary,
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .onSurfaceVariant,
                                   )),
                     if (city.isNotEmpty || venue.isNotEmpty)
                       Text(
@@ -383,7 +423,9 @@ class _HomeEventCard extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                           style:
                               Theme.of(context).textTheme.bodySmall?.copyWith(
-                                    color: AppColors.textSecondary,
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .onSurfaceVariant,
                                   )),
                     Text(
                         opensLater

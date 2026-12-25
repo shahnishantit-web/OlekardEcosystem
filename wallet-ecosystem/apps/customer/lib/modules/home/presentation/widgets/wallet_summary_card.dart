@@ -17,10 +17,10 @@ class WalletSummaryCard extends ConsumerWidget {
     return Container(
       padding: const EdgeInsets.all(AppSpacing.lg),
       decoration: BoxDecoration(
-        color: AppColors.textPrimary,
+        color: AppColors.onSurface,
         borderRadius: BorderRadius.circular(22),
         gradient: const LinearGradient(
-          colors: [AppColors.textPrimary, Color(0xFF172C55)],
+          colors: [AppColors.onSurface, Color(0xFF172C55)],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),

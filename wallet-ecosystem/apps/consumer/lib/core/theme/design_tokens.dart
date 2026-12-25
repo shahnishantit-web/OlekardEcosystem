@@ -11,10 +11,14 @@ abstract final class AppColors {
   static const secondary = Color(0xFFEFF6FF);
   static const alternateSurface = Color(0xFFF8FAFC);
   static const surface = Color(0xFFFFFFFF);
-  static const background = Color(0xFFF4F7FC);
+  static const background = Color(0xFFFFFFFF);
   static const onPrimary = Color(0xFFFFFFFF);
   static const onSurface = textPrimary;
   static const outline = Color(0xFFE2E8F0);
+  static const surfaceVariant = surfaceContainerHighest;
+  static const secondaryContainer = secondary;
+  static const outlineVariant = Color(0xFFCBD5E1);
+  static const surfaceContainerHighest = Color(0xFFEFF6FF);
   static const loadingIndicator = Color(0xFF94A3B8);
   static const loadingTrack = Color(0xFFE2E8F0);
   static const textPrimary = Color(0xFF0F172A);

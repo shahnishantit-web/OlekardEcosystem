@@ -1,3 +1,4 @@
+import '../../../../core/theme/design_tokens.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../multi_currency_providers.dart';
@@ -196,7 +197,7 @@ class _SameCurrencyTransferScreenState
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.check_circle, color: Theme.of(context).colorScheme.primary, size: 64),
+            Icon(Icons.check_circle, color: AppColors.primary, size: 64),
             const SizedBox(height: 16),
             const Text('Transfer Successful',
                 style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),

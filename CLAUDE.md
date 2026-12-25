@@ -1,3 +1,11 @@
+@AGENTS.md
+
+# Claude-specific instructions
+
+- Use relevant project skills.
+- Follow approved engineering standards.
+- Report findings with verification evidence.
+
 # Claude Code Project Instructions
 
 You are implementing the Wallet Ecosystem using Spec-Driven Development.
@@ -12,7 +20,7 @@ Approved stack:
 - PostgreSQL
 - Redis + Laravel Horizon
 - Next.js + TypeScript for Admin/Web
-- Flutter for Customer and Agent mobile applications
+- Flutter for Customer, Consumer and Agent mobile applications; keep the current app targets distinct unless the client approves consolidation
 - Shared design tokens/components
 - REST/OpenAPI
 
@@ -37,3 +45,12 @@ For each implementation cycle:
 4. Run tests.
 5. Review for security, financial integrity, accessibility and regressions.
 6. Update artifacts if implementation reveals a genuine requirement gap; do not silently modify requirements.
+
+## OleKard Product Skills
+
+- Use the canonical product skills in `.agents/skills/`; matching Claude Code copies are under `.claude/skills/`.
+- Select only the primary skill and supporting skills relevant to the task using `docs/ai-governance/skill-routing.md` and `docs/ai-governance/skill-registry.md`.
+- Follow `docs/ai-governance/development-workflow.md` and `docs/ai-governance/quality-gates.md`.
+- Do not overwrite third-party skills. Use `scripts/ai/sync-skills.ps1 -Preview` before synchronizing and `scripts/ai/validate-skills.ps1` afterward.
+- All existing security, financial-integrity, architecture approval and production authorization rules above remain in force.
+

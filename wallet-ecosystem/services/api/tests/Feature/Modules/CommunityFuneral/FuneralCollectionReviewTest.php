@@ -92,6 +92,10 @@ final class FuneralCollectionReviewTest extends IntegrationTestCase
         $this->assertSame('approved', DB::connection('community_services')
             ->table('community_services.funeral_collections')->where('id', $collectionId)->value('status'));
 
+        // Collection review and activation are separate manager/reviewer duties.
+        $this->withActorToken($reviewer, ['Idempotency-Key' => (string) Uuid::uuid7()]);
+        $this->postJson("$url/collections/$collectionId/activate")->assertForbidden();
+
         // 3. Beneficiary edit clears reviewer and returns to under_review
         $this->withActorToken($manager, ['Idempotency-Key' => (string) Uuid::uuid7()]);
         $this->patchJson("$url/collections/$collectionId/beneficiary", [
@@ -105,7 +109,7 @@ final class FuneralCollectionReviewTest extends IntegrationTestCase
         $this->assertSame($beneficiary2->id, $collection->beneficiary_id);
 
         // 4. Activating unapproved collection is rejected
-        $this->withActorToken($reviewer, ['Idempotency-Key' => (string) Uuid::uuid7()]);
+        $this->withActorToken($manager, ['Idempotency-Key' => (string) Uuid::uuid7()]);
         $this->postJson("$url/collections/$collectionId/activate")->assertStatus(422);
     }
 

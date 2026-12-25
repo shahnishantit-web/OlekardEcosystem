@@ -30,8 +30,7 @@ class SecuritySettingsScreen extends StatelessWidget {
                 ListTile(
                   leading: const Icon(Icons.notifications_outlined),
                   title: const Text('Notification Preferences'),
-                  subtitle:
-                      const Text('Manage push notification settings'),
+                  subtitle: const Text('Manage push notification settings'),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () {
                     // Stub: notification preferences managed via device Settings
@@ -49,7 +48,8 @@ class SecuritySettingsScreen extends StatelessWidget {
                 ListTile(
                   leading: const Icon(Icons.devices_outlined),
                   title: const Text('Trusted Devices'),
-                  subtitle: const Text('View and manage devices linked to your account'),
+                  subtitle: const Text(
+                      'View and manage devices linked to your account'),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () {
                     // Stub: trusted device management
@@ -83,7 +83,7 @@ class _SectionHeader extends StatelessWidget {
       child: Text(
         title,
         style: AppTypography.labelLarge
-            .copyWith(color: AppColors.onSurfaceVariant),
+            .copyWith(color: AppColors.textSecondary),
       ),
     );
   }

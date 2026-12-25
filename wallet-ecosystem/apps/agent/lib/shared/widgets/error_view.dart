@@ -23,13 +23,15 @@ class ErrorView extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 64, color: AppColors.onSurfaceVariant),
+            Icon(icon,
+                size: 64,
+                color: AppColors.textSecondary),
             const SizedBox(height: AppSpacing.md),
             Text(
               message,
               textAlign: TextAlign.center,
               style: AppTypography.bodyMedium.copyWith(
-                color: AppColors.onSurfaceVariant,
+                color: AppColors.textSecondary,
               ),
             ),
             if (onRetry != null) ...[

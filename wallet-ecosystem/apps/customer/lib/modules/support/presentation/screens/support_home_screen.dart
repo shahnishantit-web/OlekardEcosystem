@@ -26,19 +26,23 @@ class SupportHomeScreen extends StatelessWidget {
             onTap: () => context.push('/support/disputes'),
           ),
           const SizedBox(height: AppSpacing.xl),
-          const Text('Frequently Asked Questions', style: AppTypography.headline),
+          const Text('Frequently Asked Questions',
+              style: AppTypography.headline),
           const SizedBox(height: AppSpacing.md),
           const _FaqTile(
             question: 'How long does a transfer take?',
-            answer: 'Transfers are typically processed within seconds for wallet-to-wallet transactions.',
+            answer:
+                'Transfers are typically processed within seconds for wallet-to-wallet transactions.',
           ),
           const _FaqTile(
             question: 'How do I dispute a transaction?',
-            answer: 'Tap "Disputes" above and select "Raise Dispute". Provide the transaction reference and reason.',
+            answer:
+                'Tap "Disputes" above and select "Raise Dispute". Provide the transaction reference and reason.',
           ),
           const _FaqTile(
             question: 'How do I reset my PIN?',
-            answer: 'Go to Security Settings → Change PIN. You will need your current PIN to set a new one.',
+            answer:
+                'Go to Security Settings → Change PIN. You will need your current PIN to set a new one.',
           ),
         ],
       ),
@@ -51,7 +55,11 @@ class _SupportCard extends StatelessWidget {
   final String title;
   final String subtitle;
   final VoidCallback onTap;
-  const _SupportCard({required this.icon, required this.title, required this.subtitle, required this.onTap});
+  const _SupportCard(
+      {required this.icon,
+      required this.title,
+      required this.subtitle,
+      required this.onTap});
 
   @override
   Widget build(BuildContext context) => Card(
@@ -75,7 +83,8 @@ class _FaqTile extends StatelessWidget {
         title: Text(question, style: AppTypography.label),
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(AppSpacing.lg, 0, AppSpacing.lg, AppSpacing.md),
+            padding: const EdgeInsets.fromLTRB(
+                AppSpacing.lg, 0, AppSpacing.lg, AppSpacing.md),
             child: Text(answer, style: AppTypography.body),
           ),
         ],

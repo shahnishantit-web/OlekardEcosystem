@@ -19,7 +19,8 @@ class NotificationsScreen extends ConsumerWidget {
         title: const Text('Notifications'),
         actions: [
           TextButton(
-            onPressed: () => ref.read(notificationActionsProvider).markAllRead(),
+            onPressed: () =>
+                ref.read(notificationActionsProvider).markAllRead(),
             child: const Text('Mark all read'),
           ),
         ],
@@ -43,12 +44,21 @@ class NotificationsScreen extends ConsumerWidget {
                   return ListTile(
                     leading: Icon(
                       n.isRead ? Icons.notifications_none : Icons.notifications,
-                      color: n.isRead ? AppColors.textSecondary : AppColors.primary,
+                      color: n.isRead
+                          ? AppColors.textSecondary
+                          : AppColors.primary,
                     ),
                     title: Text(n.title, style: AppTypography.label),
-                    subtitle: Text(n.body, maxLines: 2, overflow: TextOverflow.ellipsis),
-                    tileColor: n.isRead ? null : AppColors.primary.withValues(alpha: 0.05),
-                    onTap: () => ref.read(notificationActionsProvider).markRead(n.id),
+                    subtitle: Text(n.body,
+                        maxLines: 2, overflow: TextOverflow.ellipsis),
+                    tileColor: n.isRead
+                        ? null
+                        : Theme.of(context)
+                            .colorScheme
+                            .primary
+                            .withValues(alpha: 0.05),
+                    onTap: () =>
+                        ref.read(notificationActionsProvider).markRead(n.id),
                   );
                 },
               ),
