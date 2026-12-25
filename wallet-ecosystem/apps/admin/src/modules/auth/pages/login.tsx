@@ -194,6 +194,17 @@ export function AdminLoginPage() {
   useEffect(() => { emailInputRef.current?.focus(); }, []);
 
   useEffect(() => {
+    if (!sessionExpired) {
+      setBannerDismissed(false);
+      return;
+    }
+
+    setBannerDismissed(false);
+    const timeoutId = window.setTimeout(() => setBannerDismissed(true), 5000);
+    return () => window.clearTimeout(timeoutId);
+  }, [sessionExpired]);
+
+  useEffect(() => {
     if (phase === 'mfa_pending') {
       setUiPhase('mfa');
       setTimeout(() => mfaInputRef.current?.focus(), 50);
